@@ -898,6 +898,7 @@ definitions:
       - ADVICE_RECONCILIATION_REASON_SUCCESSOR_ALREADY_RUNNING
       - ADVICE_RECONCILIATION_REASON_INVALID_RECOMMENDATION
       - ADVICE_RECONCILIATION_REASON_UNSUPPORTED_RECOMMENDATION
+      - ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED
     default: ADVICE_RECONCILIATION_REASON_UNSPECIFIED
     description: |-
       AdviceReconciliationReason is a bounded explanation for a reconciliation disposition.
@@ -911,6 +912,7 @@ definitions:
        - ADVICE_RECONCILIATION_REASON_SUCCESSOR_ALREADY_RUNNING: A live successor cannot safely receive the required constraints.
        - ADVICE_RECONCILIATION_REASON_INVALID_RECOMMENDATION: The recommendation has no reconciliation path.
        - ADVICE_RECONCILIATION_REASON_UNSUPPORTED_RECOMMENDATION: The controller cannot implement the recommendation.
+       - ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED: The scheduler rejected the requested action due to job eligibility, scheduler capability, or policy.
   v1AdviceReconciliationStatus:
     type: object
     properties:

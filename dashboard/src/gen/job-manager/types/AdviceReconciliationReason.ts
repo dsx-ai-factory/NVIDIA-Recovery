@@ -11,6 +11,7 @@ export const adviceReconciliationReason = {
   SUCCESSOR_ALREADY_RUNNING: 'SUCCESSOR_ALREADY_RUNNING',
   INVALID_RECOMMENDATION: 'INVALID_RECOMMENDATION',
   UNSUPPORTED_RECOMMENDATION: 'UNSUPPORTED_RECOMMENDATION',
+  ADVICE_REJECTED: 'ADVICE_REJECTED',
 } as const;
 
 export type AdviceReconciliationReasonKey = (typeof adviceReconciliationReason)[keyof typeof adviceReconciliationReason];

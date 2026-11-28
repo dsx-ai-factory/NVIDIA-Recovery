@@ -1271,6 +1271,9 @@ func TestJobClientSource_UpdateAdviceReconciliationStatus(t *testing.T) {
 		if _, present := payload["controllerScope"]; present {
 			t.Error("controllerScope must not be sent")
 		}
+		if payload["reason"] != "ADVICE_REJECTED" {
+			t.Errorf("reason = %v, want ADVICE_REJECTED", payload["reason"])
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(payload)
 	}))
@@ -1283,8 +1286,8 @@ func TestJobClientSource_UpdateAdviceReconciliationStatus(t *testing.T) {
 			HeimdallJobId: "advice-001",
 			Status: &v1.AdviceReconciliationStatus{
 				ObservedGeneration: 3,
-				Disposition:        v1.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_CONVERGED,
-				Reason:             v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_DESIRED_STATE_OBSERVED,
+				Disposition:        v1.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_ABANDONED,
+				Reason:             v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED,
 				ObservedAt:         timestamppb.New(observedAt),
 				TransitionedAt:     timestamppb.New(observedAt),
 			},
@@ -1295,6 +1298,9 @@ func TestJobClientSource_UpdateAdviceReconciliationStatus(t *testing.T) {
 	}
 	if response.GetStatus().GetObservedGeneration() != 3 {
 		t.Fatalf("observed generation = %d, want 3", response.GetStatus().GetObservedGeneration())
+	}
+	if response.GetStatus().GetReason() != v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED {
+		t.Fatalf("reason = %v, want ADVICE_REJECTED", response.GetStatus().GetReason())
 	}
 }
 

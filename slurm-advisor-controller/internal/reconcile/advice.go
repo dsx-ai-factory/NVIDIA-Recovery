@@ -215,9 +215,12 @@ func (c *Controller) applyAdviceForJob(ctx context.Context, advice *pb.Advice, j
 				if errors.Is(err, cluster.ErrJobRequeuePermanent) {
 					// The action audit retains the scheduler rejection. Retire only
 					// this generation through the normal durable status boundary.
+					reason := pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_UNSUPPORTED_RECOMMENDATION
+					if errors.Is(err, cluster.ErrJobRequeueIneligible) {
+						reason = pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED
+					}
 					return terminalAdviceResult(advice, AdviceSkipUnsupportedRecommendation,
-						pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_ABANDONED,
-						pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_UNSUPPORTED_RECOMMENDATION)
+						pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_ABANDONED, reason)
 				}
 				return result, errors.Wrapf(err, "run advice action %s for job %s: requeuehold", advice.GetHeimdallJobId(), advice.GetJobId())
 			}

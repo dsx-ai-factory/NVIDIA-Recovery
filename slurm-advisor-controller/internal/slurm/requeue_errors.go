@@ -25,12 +25,18 @@ func classifyRequeueError(err error) error {
 	for _, diagnostic := range []string{
 		"invalid job id specified",
 		"access/permission denied",
+	} {
+		if strings.Contains(output, diagnostic) {
+			return errors.Join(cluster.ErrJobRequeuePermanent, err)
+		}
+	}
+	for _, diagnostic := range []string{
 		"requested operation is presently disabled",
 		"requested operation not supported on this system",
 		"only batch jobs are accepted or processed",
 	} {
 		if strings.Contains(output, diagnostic) {
-			return errors.Join(cluster.ErrJobRequeuePermanent, err)
+			return errors.Join(cluster.ErrJobRequeuePermanent, cluster.ErrJobRequeueIneligible, err)
 		}
 	}
 	return err

@@ -386,6 +386,39 @@ func TestReconcileAdviceForJobStopsAfterFirstActionFailure(t *testing.T) {
 	}
 }
 
+func TestReconcileAdvicePublishesRejectedAdviceReason(t *testing.T) {
+	advice := newAdvice(t, adviceFixture{
+		adviceID: "restart-100", jobID: "100",
+		state:    adviceState(pb.AdviceState_ADVICE_STATE_RESTARTED),
+		metadata: map[string]any{"scheduler": cluster.SchedulerSlurm},
+	})
+	advice.Generation = 2
+	snapshot := newControllerSnapshot(time.Now())
+	addAdvice(&snapshot, advice)
+	addActiveJob(&snapshot, managedJob(cluster.JobExecutionRecord{JobID: "100", State: cluster.JobStateFailed}))
+
+	executor := newMockJobMutator(t)
+	executor.EXPECT().JobRequeueHold(gomock.Any(), "100").
+		Return(errors.Join(cluster.ErrJobRequeuePermanent, cluster.ErrJobRequeueIneligible))
+	client := &fakeControllerClient{}
+	controller := Controller{
+		HeimdallClient: client, ActionExecutor: executor,
+		ModePolicy: ModePolicy{DefaultMode: cluster.JobModeAct, AllowAct: true},
+	}
+	if _, err := controller.reconcileAdvice(context.Background(), snapshot, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(client.statusUpdates) != 1 {
+		t.Fatalf("status updates = %#v, want one abandonment", client.statusUpdates)
+	}
+	status := client.statusUpdates[0].Status
+	if status.GetObservedGeneration() != 2 ||
+		status.GetDisposition() != pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_ABANDONED ||
+		status.GetReason() != pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED {
+		t.Fatalf("status = %v, want generation 2 abandonment for rejected Advice", status)
+	}
+}
+
 func TestReconcileAdviceAbandonsPermanentRequeueRejectionByGeneration(t *testing.T) {
 	ctx := context.Background()
 	advice := newAdvice(t, adviceFixture{

@@ -2238,15 +2238,15 @@ class TestHttpService(unittest.TestCase):
         stored = AdviceReconciliationStatusRecord(
             advice_id=advice_id,
             observed_generation=2,
-            disposition=AdviceReconciliationDisposition.CONVERGED.value,
-            reason=AdviceReconciliationReason.DESIRED_STATE_OBSERVED.value,
+            disposition=AdviceReconciliationDisposition.ABANDONED.value,
+            reason=AdviceReconciliationReason.ADVICE_REJECTED.value,
             observed_at=observed_at,
             transitioned_at=observed_at,
         )
         payload = {
             "observedGeneration": 2,
-            "disposition": "CONVERGED",
-            "reason": "DESIRED_STATE_OBSERVED",
+            "disposition": "ABANDONED",
+            "reason": "ADVICE_REJECTED",
             "observedAt": observed_at.isoformat(),
             "transitionedAt": observed_at.isoformat(),
         }
@@ -2263,6 +2263,8 @@ class TestHttpService(unittest.TestCase):
         persisted = job_manager_mock.storage.upsert_advice_reconciliation_status.call_args.args[0]
         self.assertEqual(persisted.advice_id, advice_id)
         self.assertEqual(persisted.observed_generation, 2)
+        self.assertEqual(persisted.reason, AdviceReconciliationReason.ADVICE_REJECTED.value)
+        self.assertEqual(response.json()["reason"], "ADVICE_REJECTED")
 
     def test_get_advice_endpoint_with_job_id_filter(self):
         """Test advice list filtered by job_id."""

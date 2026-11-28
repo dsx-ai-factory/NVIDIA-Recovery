@@ -27,20 +27,22 @@ func TestJobRequeueHoldClassifiesCommandFailures(t *testing.T) {
 		name       string
 		diagnostic string
 		permanent  bool
+		ineligible bool
 	}{
-		{"purged job", "Invalid job id specified for job 12345", true},
-		{"wrapped purged job", "scontrol: error: requeue job 12345: INVALID JOB ID SPECIFIED\nConnection closed", true},
-		{"permission", "Access/permission denied for job 12345", true},
-		{"disabled", "Requested operation is presently disabled", true},
-		{"unsupported", "Requested operation not supported on this system", true},
-		{"not batch", "Only batch jobs are accepted or processed", true},
-		{"controller unavailable", "Unable to contact slurm controller (connect failure)", false},
-		{"socket timeout", "Socket timed out on send/recv operation", false},
-		{"rate limit", "Rate limit exceeded, please retry momentarily", false},
-		{"state transition", "Job can not be altered now, try again later", false},
-		{"standby", "Slurm backup controller in standby mode", false},
-		{"SSH failure", "ssh: connect to host scheduler port 22: Connection refused", false},
-		{"unknown", "Unexpected scheduler error", false},
+		{"purged job", "Invalid job id specified for job 12345", true, false},
+		{"wrapped purged job", "scontrol: error: requeue job 12345: INVALID JOB ID SPECIFIED\nConnection closed", true, false},
+		{"permission", "Access/permission denied for job 12345", true, false},
+		{"permission with disabled diagnostic", "Requested operation is presently disabled\nAccess/permission denied", true, false},
+		{"disabled", "Requested operation is presently disabled", true, true},
+		{"unsupported", "Requested operation not supported on this system", true, true},
+		{"not batch", "Only batch jobs are accepted or processed", true, true},
+		{"controller unavailable", "Unable to contact slurm controller (connect failure)", false, false},
+		{"socket timeout", "Socket timed out on send/recv operation", false, false},
+		{"rate limit", "Rate limit exceeded, please retry momentarily", false, false},
+		{"state transition", "Job can not be altered now, try again later", false, false},
+		{"standby", "Slurm backup controller in standby mode", false, false},
+		{"SSH failure", "ssh: connect to host scheduler port 22: Connection refused", false, false},
+		{"unknown", "Unexpected scheduler error", false, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("SAC_TEST_DIAGNOSTIC", tt.diagnostic)
@@ -49,6 +51,9 @@ func TestJobRequeueHoldClassifiesCommandFailures(t *testing.T) {
 			err := adapter.JobRequeueHold(context.Background(), "12345")
 			if got := errors.Is(err, cluster.ErrJobRequeuePermanent); got != tt.permanent {
 				t.Fatalf("permanent = %v, want %v: %v", got, tt.permanent, err)
+			}
+			if got := errors.Is(err, cluster.ErrJobRequeueIneligible); got != tt.ineligible {
+				t.Fatalf("ineligible = %v, want %v: %v", got, tt.ineligible, err)
 			}
 			var exitErr *exec.ExitError
 			if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
