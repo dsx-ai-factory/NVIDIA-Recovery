@@ -48,6 +48,21 @@ Create the name of the service account to use
 {{- end }}
 
 {{- define "api-gateway.validate" -}}
+{{/* The Service connects to the Pod IP, never to the gateway's loopback address. */}}
+{{- if and .Values.auth.trustHeaderBasedIdentity .Values.externalService.enabled }}
+{{- $targets := .Values.externalService.targetPorts | default dict }}
+{{- $rest := toString .Values.ports.rest }}
+{{- $grpc := toString .Values.ports.grpc }}
+{{- range $protocol := list "rest" "grpc" }}
+{{- $target := default $protocol (get $targets $protocol) | toString }}
+{{- if or (eq $target "rest") (eq $target "grpc") (eq $target $rest) (eq $target $grpc) }}
+{{- fail (printf "externalService.targetPorts.%s must target a distinct same-Pod proxy port when auth.trustHeaderBasedIdentity=true; %q targets a loopback-only gateway listener" $protocol $target) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if and .Values.auth.oidc.enabled .Values.auth.oidc.clientIdSecretName .Values.auth.oidc.clientId }}
+{{- fail "auth.oidc.clientId and auth.oidc.clientIdSecretName are mutually exclusive" }}
+{{- end }}
 {{- if .Values.auth.kubernetes.enabled }}
 {{- if eq (.Values.auth.kubernetes.audience | trim) "" }}
 {{- fail "auth.kubernetes.audience is required when auth.kubernetes.enabled=true" }}
