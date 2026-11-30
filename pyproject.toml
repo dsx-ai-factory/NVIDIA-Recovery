@@ -8,10 +8,10 @@ dependencies = []
 [dependency-groups]
 dev = [
     "pre-commit==4.7.0",
-    "ruff==0.17.5",
+    "ruff==0.17.6",
 ]
 e2e = [
-    "httpx==0.28.1",
+    "httpx==0.29.0",
     "opentelemetry-api==1.40.0",
     "opentelemetry-sdk==1.40.0",
     "pytest==9.2.0",
