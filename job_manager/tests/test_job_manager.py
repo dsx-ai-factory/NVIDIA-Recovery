@@ -1912,9 +1912,32 @@ class TestJobManager(unittest.TestCase):
                 storage.read_advice_by_job.reset_mock()
                 storage.read_advice_by_job.return_value = advice
                 storage.read_job_records.side_effect = [([job], 1), ([job], 1), ([], 0)]
-                with patch("job_manager.service.UNEXPECTED_EARLY_STOP_REQUEUE_JOBS_GAUGE") as gauge:
+                with (
+                    patch("job_manager.service.UNEXPECTED_EARLY_STOP_REQUEUE_JOBS_GAUGE") as gauge,
+                    patch("job_manager.service.logger.info") as log,
+                ):
                     self._job_manager.detect_requeue_early_stop(run_once=True)
                     gauge.set.assert_called_once_with(expected)
+                exclusions = [
+                    entry.kwargs["extra"]
+                    for entry in log.call_args_list
+                    if entry.kwargs.get("extra", {}).get("reason") == rejected.value
+                ]
+                if expected == 0:
+                    self.assertEqual(
+                        exclusions,
+                        [
+                            {
+                                "job_id": job.job_id,
+                                "attempt_index": 2,
+                                "advice_id": str(advice.heimdall_id),
+                                "advice_generation": 2,
+                                "reason": rejected.value,
+                            }
+                        ],
+                    )
+                else:
+                    self.assertEqual(exclusions, [])
                 storage.read_advice_by_job.assert_called_once_with(job_id=job.job_id, attempt_index=2)
 
     def test_requeue_early_stop_refreshes_time_window_between_scans(self):

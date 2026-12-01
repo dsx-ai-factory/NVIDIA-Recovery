@@ -497,6 +497,27 @@ func contains(value, substr string) bool {
 	return false
 }
 
+func TestRecorderPublishesAdviceRejectedCounterBeforeFirstEvent(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	recorder := NewRecorder(reg)
+	const metric = "slurm_advisor_controller_advice_status_publications_total"
+	assertCounterValue(t, gatherFamilies(t, reg), metric, 0)
+
+	recorder.ObserveSync(reconcile.SyncObservation{
+		AdviceStatusPublications: []reconcile.AdviceStatusPublicationObservation{{
+			Disposition: "ABANDONED",
+			Reason:      "ADVICE_REJECTED",
+			Outcome:     reconcile.ObservationOutcomeSuccess,
+			Count:       1,
+		}},
+	})
+	families := gatherFamilies(t, reg)
+	assertCounterValue(t, families, metric, 1)
+	if series := len(requireFamily(t, families, metric).GetMetric()); series != 1 {
+		t.Fatalf("status publication series = %d, want the same series before and after the first event", series)
+	}
+}
+
 func TestRecorderCommandTimeoutsHaveBoundedLabels(t *testing.T) {
 	reg := prometheus.NewRegistry()
 	recorder := NewRecorder(reg)

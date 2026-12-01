@@ -2145,6 +2145,16 @@ class JobManager:
                                         for status in advice.reconciliation_statuses
                                     )
                                 ):
+                                    logger.info(
+                                        "Excluded job from unexpected requeue early-stop detection",
+                                        extra={
+                                            "job_id": latest_job_attempt.job_id,
+                                            "attempt_index": latest_job_attempt.job_attempt_index,
+                                            "advice_id": str(advice.heimdall_id),
+                                            "advice_generation": advice.generation,
+                                            "reason": AdviceReconciliationReason.ADVICE_REJECTED.value,
+                                        },
+                                    )
                                     continue
                                 logger.info(
                                     f"Job {latest_job_attempt.job_id}, attempt {latest_job_attempt.job_attempt_index} "
