@@ -29,19 +29,19 @@ func TestJobSetPlacementHandlesEitherInformerOrder(t *testing.T) {
 
 	index := newPlacementIndex(jobSetKind)
 	index.updatePod(nil, pod)
-	if got := index.allocatedNodes(workload, firstJobID, 0); len(got) != 0 {
+	if got := index.execution(workload, firstJobID, 0).nodes; len(got) != 0 {
 		t.Fatalf("placed Pod without a verified parent: %v", got)
 	}
 	index.updateJob(nil, parent)
 	index.updatePod(nil, earlier)
-	if got := index.allocatedNodes(workload, firstJobID, 0); !slices.Equal(got, []string{"node-a", "node-z"}) {
+	if got := index.execution(workload, firstJobID, 0).nodes; !slices.Equal(got, []string{"node-a", "node-z"}) {
 		t.Fatalf("nodes after both informer streams are ready: %v", got)
 	}
 	index.updateJob(parent, nil)
 	replacement := parent.DeepCopy()
 	replacement.SetUID("replacement-batch-uid")
 	index.updateJob(nil, replacement)
-	if got := index.allocatedNodes(workload, firstJobID, 0); len(got) != 0 {
+	if got := index.execution(workload, firstJobID, 0).nodes; len(got) != 0 {
 		t.Fatalf("a replacement parent must not inherit stale Pod placements: %v", got)
 	}
 }

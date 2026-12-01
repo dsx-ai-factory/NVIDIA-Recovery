@@ -216,7 +216,7 @@ def _normalize_job_upsert_timestamps(job_record: SlurmJobExecutionRecord) -> Non
             raise RecoveryStorageInputValidationError(str(error)) from error
 
 
-_KUBERNETES_OUTCOME_FIELDS = ("state", "state_reason", "end_time", "allocated_node_list", "scheduler_metadata")
+_KUBERNETES_OUTCOME_FIELDS = ("state", "state_reason", "allocated_node_list")
 """Fields a direct Kubernetes observation may not rewrite after a final outcome."""
 
 
@@ -274,7 +274,7 @@ def _guard_kubernetes_observation(job_record: SlurmJobExecutionRecord, existing_
     """Keep confirmed Kubernetes outcomes and node evidence under the upsert row lock.
 
     Discovery retries ambiguous writes, so an older observation can commit after
-    a newer one. A stored final outcome therefore wins over any later
+    a newer one. For state and nodes, a stored final outcome wins over any later
     observation, which also prevents reopening. Workers are often removed after
     or while a workload ends, so a final observation retains nodes from the
     last open snapshot alongside newly observed nodes. Open attempts accept node
@@ -284,13 +284,45 @@ def _guard_kubernetes_observation(job_record: SlurmJobExecutionRecord, existing_
     neither open evidence nor an outcome, so a later final observation replaces
     it, and only discovery's verified UID loss writes DELETED.
     """
-    if existing_job.state in _KUBERNETES_FINAL_STATES:
+    final = existing_job.state in _KUBERNETES_FINAL_STATES
+    incoming = job_record.scheduler_metadata or {}
+    stored = existing_job.scheduler_metadata or {}
+    metadata = dict(stored if final else incoming)
+
+    # Keep timestamp evidence across partial or out-of-order observations.
+    # A same-outcome terminal update may fill an end that was initially unknown.
+    start = job_record.start_time
+    end = job_record.end_time if not final or job_record.state == existing_job.state else None
+    if existing_job.end_time is not None:
+        end = existing_job.end_time
+        if "kubernetes_end_time" in stored:
+            metadata["kubernetes_end_time"] = stored["kubernetes_end_time"]
+    elif end is not None and "kubernetes_end_time" in incoming:
+        metadata["kubernetes_end_time"] = incoming["kubernetes_end_time"]
+
+    if start is not None and end is not None and start > end:
+        # A delayed open observation can see a Pod become ready to start containers after the
+        # scheduler had already ended this attempt.
+        start = None
+        metadata.pop("kubernetes_start_time", None)
+
+    if existing_job.start_time is not None and (start is None or existing_job.start_time <= start):
+        start = existing_job.start_time
+        if "kubernetes_start_time" in stored:
+            metadata["kubernetes_start_time"] = stored["kubernetes_start_time"]
+    elif start is not None and "kubernetes_start_time" in incoming:
+        metadata["kubernetes_start_time"] = incoming["kubernetes_start_time"]
+
+    if final:
         for field in _KUBERNETES_OUTCOME_FIELDS:
             setattr(job_record, field, None)
     elif job_record.state in _KUBERNETES_FINAL_STATES:
         job_record.allocated_node_list = sorted(
             set(existing_job.allocated_node_list or ()) | set(job_record.allocated_node_list or ())
         )
+    job_record.start_time = start
+    job_record.end_time = end
+    job_record.scheduler_metadata = metadata
 
 
 def _commit_validated_record(session, record: DataClassBase) -> None:
@@ -556,6 +588,7 @@ class MySQLStorage(BaseStorage):
 
             now = datetime.now(UTC)
             incoming = job_record.scheduler_metadata or {}
+            direct_kubernetes = is_direct_kubernetes_observation(incoming)
 
             if existing_job:
                 stored = existing_job.scheduler_metadata or {}
@@ -566,16 +599,14 @@ class MySQLStorage(BaseStorage):
                 )
                 if has_kubernetes_uid and stored_identity != incoming_identity:
                     raise RecoveryStorageInputValidationError("conflicting stored Kubernetes workload identity")
-                if is_direct_kubernetes_observation(incoming):
+                if direct_kubernetes:
                     # Conflicts are checked before the final-outcome guard,
                     # which would otherwise discard the incoming metadata.
                     repaired = _preserve_kubernetes_lookup(incoming, existing_job)
                     _guard_kubernetes_observation(job_record, existing_job)
-                    if repaired and job_record.scheduler_metadata is None:
-                        # A final row keeps its outcome metadata and gains only
-                        # the lookup keys it never had.
-                        job_record.scheduler_metadata = {**(existing_job.scheduler_metadata or {}), **repaired}
-            elif is_direct_kubernetes_observation(incoming):
+                    if repaired:
+                        job_record.scheduler_metadata = {**(job_record.scheduler_metadata or {}), **repaired}
+            elif direct_kubernetes:
                 _preserve_kubernetes_lookup(incoming, None)
             _preserve_slurm_identity(job_record, existing_job)
 
@@ -604,7 +635,8 @@ class MySQLStorage(BaseStorage):
                         if (
                             field == "start_time"
                             and existing_job.start_time is not None
-                            and (job_record.scheduler_metadata or {}).get("scheduler") != "slurm"
+                            and not direct_kubernetes
+                            and metadata.get("scheduler") != "slurm"
                         ):
                             continue
                         setattr(existing_job, field, new_value)
