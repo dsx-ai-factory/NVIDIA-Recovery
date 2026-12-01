@@ -48,6 +48,8 @@ from recovery_libs.schema.aps_spec.spec import (
 from recovery_libs.schema.event_type import EventType
 from recovery_libs.schema.job_manager.models import (
     Advice,
+    AdviceReconciliationDisposition,
+    AdviceReconciliationReason,
     AdviceState,
     ApplicationIntention,
     ApplicationIntentionDesiredState,
@@ -1982,6 +1984,7 @@ class JobManager:
            - Reached the system level requeue limit
            - Reached the job level requeue limit
            - Was explicitly CANCELLED
+           - Had restart Advice abandoned because the scheduler rejected it due to eligibility, capability, or policy
            - Qualified for checkpoint-based early stop, i.e. the job has failed to reach a checkpoint in Z consecutive
              attempts.
            If none of the conditions are met and the job has been stopped for longer
@@ -2128,6 +2131,31 @@ class JobManager:
                             if latest_job_attempt.end_time and now - latest_job_attempt.end_time >= timedelta(
                                 seconds=threshold
                             ):
+                                advice = self.storage.read_advice_by_job(
+                                    job_id=latest_job_attempt.job_id,
+                                    attempt_index=latest_job_attempt.job_attempt_index,
+                                )
+                                if (
+                                    advice is not None
+                                    and advice.advice_state == AdviceState.RESTARTED.value
+                                    and any(
+                                        status.observed_generation == advice.generation
+                                        and status.disposition == AdviceReconciliationDisposition.ABANDONED.value
+                                        and status.reason == AdviceReconciliationReason.ADVICE_REJECTED.value
+                                        for status in advice.reconciliation_statuses
+                                    )
+                                ):
+                                    logger.info(
+                                        "Excluded job from unexpected requeue early-stop detection",
+                                        extra={
+                                            "job_id": latest_job_attempt.job_id,
+                                            "attempt_index": latest_job_attempt.job_attempt_index,
+                                            "advice_id": str(advice.heimdall_id),
+                                            "advice_generation": advice.generation,
+                                            "reason": AdviceReconciliationReason.ADVICE_REJECTED.value,
+                                        },
+                                    )
+                                    continue
                                 logger.info(
                                     f"Job {latest_job_attempt.job_id}, attempt {latest_job_attempt.job_attempt_index} "
                                     "is run under auto-resume mode REQUEUE with an effective requeue limit of "

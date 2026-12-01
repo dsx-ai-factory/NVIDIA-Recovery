@@ -380,6 +380,8 @@ func NewRecorder(reg prometheus.Registerer) *Recorder {
 	for _, command := range commandTimeoutLabels {
 		recorder.commandTimeouts.WithLabelValues(command)
 	}
+	// Give the dashboard's rejection count a baseline on the first scrape.
+	recorder.adviceStatusPublications.WithLabelValues("ABANDONED", "ADVICE_REJECTED", string(reconcile.ObservationOutcomeSuccess))
 	return recorder
 }
 

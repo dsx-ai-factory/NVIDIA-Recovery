@@ -43,6 +43,8 @@ from recovery_libs.schema.aps_spec.spec import (
 )
 from recovery_libs.schema.event_type import EventType
 from recovery_libs.schema.job_manager.models import (
+    AdviceReconciliationDisposition,
+    AdviceReconciliationReason,
     AdviceState,
     ApplicationIntentionDesiredState,
     ApplicationIntentionInput,
@@ -57,6 +59,7 @@ from recovery_libs.schema.watcher.model import Event as EventWatcher
 from recovery_libs.storage.attribution_storage import AttributionStorage
 from recovery_libs.storage.base import RecoveryStorageException, UpdateJobResult
 from recovery_libs.storage.dataclass import (
+    AdviceReconciliationStatusRecord,
     ApplicationIntentionRecord,
     DagDependency,
     DagDependencyActionStatus,
@@ -106,6 +109,7 @@ class TestJobManager(unittest.TestCase):
         self._config = create_basic_service_config()
         self._job_manager = JobManager(config=self._config, shutdown_event=Event())
         self._job_manager.storage = MagicMock(spec=MySQLStorage)
+        self._job_manager.storage.read_advice_by_job.return_value = None
         self._job_manager.storage.claim_application_intention_audit_attempt.return_value = (None, False)
         self._job_manager.attribution_storage = MagicMock(spec=AttributionStorage)
         self._job_manager.notifications_client = MagicMock(spec=NotificationsApi)
@@ -1867,6 +1871,74 @@ class TestJobManager(unittest.TestCase):
             self.assertGreater(candidate_time_filter.to_time, job_attemps[0].end_time)
 
             early_stop_counter_mock.set.assert_called_once_with(1)
+
+    def test_requeue_early_stop_excludes_only_current_rejected_restart_advice(self):
+        """A scheduler rejection explains a missing restart only for current restart Advice."""
+        self._job_manager.is_leader = True
+        storage = self._job_manager.storage
+        now = datetime.now(UTC)
+        job = create_example_slurm_job_record(
+            job_id="10000",
+            attempt_index=2,
+            end_time=now - timedelta(minutes=11),
+            state="FAILED",
+            auto_resume_mode=AutoResumeModeEnum.REQUEUE,
+            max_requeue_times=5,
+        )
+        storage.read_job_record.return_value = job
+        restarted = AdviceState.RESTARTED
+        rejected = AdviceReconciliationReason.ADVICE_REJECTED
+        unsupported = AdviceReconciliationReason.UNSUPPORTED_RECOMMENDATION
+        cases = [
+            (restarted, 2, rejected, 0),
+            (restarted, 1, rejected, 1),
+            (restarted, 2, unsupported, 1),
+            (AdviceState.TERMINATED, 2, rejected, 1),
+        ]
+        for state, observed_generation, reason, expected in cases:
+            with self.subTest(state=state, observed_generation=observed_generation, reason=reason):
+                advice = create_example_advice_record(job_id=job.job_id, attempt_index=2, advice_state=state.value)
+                advice.generation = 2
+                advice.reconciliation_statuses.append(
+                    AdviceReconciliationStatusRecord(
+                        advice_id=advice.heimdall_id,
+                        observed_generation=observed_generation,
+                        disposition=AdviceReconciliationDisposition.ABANDONED.value,
+                        reason=reason.value,
+                        observed_at=now,
+                        transitioned_at=now,
+                    )
+                )
+                storage.read_advice_by_job.reset_mock()
+                storage.read_advice_by_job.return_value = advice
+                storage.read_job_records.side_effect = [([job], 1), ([job], 1), ([], 0)]
+                with (
+                    patch("job_manager.service.UNEXPECTED_EARLY_STOP_REQUEUE_JOBS_GAUGE") as gauge,
+                    patch("job_manager.service.logger.info") as log,
+                ):
+                    self._job_manager.detect_requeue_early_stop(run_once=True)
+                    gauge.set.assert_called_once_with(expected)
+                exclusions = [
+                    entry.kwargs["extra"]
+                    for entry in log.call_args_list
+                    if entry.kwargs.get("extra", {}).get("reason") == rejected.value
+                ]
+                if expected == 0:
+                    self.assertEqual(
+                        exclusions,
+                        [
+                            {
+                                "job_id": job.job_id,
+                                "attempt_index": 2,
+                                "advice_id": str(advice.heimdall_id),
+                                "advice_generation": 2,
+                                "reason": rejected.value,
+                            }
+                        ],
+                    )
+                else:
+                    self.assertEqual(exclusions, [])
+                storage.read_advice_by_job.assert_called_once_with(job_id=job.job_id, attempt_index=2)
 
     def test_requeue_early_stop_refreshes_time_window_between_scans(self):
         self._job_manager.is_leader = True

@@ -14,6 +14,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 
+	pb "github.com/dsx-ai-factory/nvidia-recovery/api-gateway/gen/go/heimdall/v1"
 	"github.com/dsx-ai-factory/nvidia-recovery/slurm-advisor-controller/internal/loglinks"
 	"github.com/dsx-ai-factory/nvidia-recovery/slurm-advisor-controller/internal/reconcile"
 	"github.com/dsx-ai-factory/nvidia-recovery/slurm-advisor-controller/internal/slurm"
@@ -463,6 +464,13 @@ func assertNoHighCardinalityLabels(t *testing.T, families map[string]*dto.Metric
 	for _, family := range families {
 		for _, metric := range family.GetMetric() {
 			for _, label := range metric.GetLabel() {
+				// Status publications use the bounded Advice reason enum.
+				if family.GetName() == "slurm_advisor_controller_advice_status_publications_total" && label.GetName() == "reason" {
+					if _, ok := pb.AdviceReconciliationReason_value["ADVICE_RECONCILIATION_REASON_"+label.GetValue()]; !ok {
+						t.Fatalf("Advice status publication has an unrecognized reason label %q", label.GetValue())
+					}
+					continue
+				}
 				if _, ok := disallowed[label.GetName()]; ok {
 					t.Fatalf("metric %s uses disallowed label %q", family.GetName(), label.GetName())
 				}
@@ -495,6 +503,27 @@ func contains(value, substr string) bool {
 		}
 	}
 	return false
+}
+
+func TestRecorderPublishesAdviceRejectedCounterBeforeFirstEvent(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	recorder := NewRecorder(reg)
+	const metric = "slurm_advisor_controller_advice_status_publications_total"
+	assertCounterValue(t, gatherFamilies(t, reg), metric, 0)
+
+	recorder.ObserveSync(reconcile.SyncObservation{
+		AdviceStatusPublications: []reconcile.AdviceStatusPublicationObservation{{
+			Disposition: "ABANDONED",
+			Reason:      "ADVICE_REJECTED",
+			Outcome:     reconcile.ObservationOutcomeSuccess,
+			Count:       1,
+		}},
+	})
+	families := gatherFamilies(t, reg)
+	assertCounterValue(t, families, metric, 1)
+	if series := len(requireFamily(t, families, metric).GetMetric()); series != 1 {
+		t.Fatalf("status publication series = %d, want the same series before and after the first event", series)
+	}
 }
 
 func TestRecorderCommandTimeoutsHaveBoundedLabels(t *testing.T) {
