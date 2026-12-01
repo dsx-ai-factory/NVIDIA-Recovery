@@ -912,7 +912,8 @@ definitions:
        - ADVICE_RECONCILIATION_REASON_SUCCESSOR_ALREADY_RUNNING: A live successor cannot safely receive the required constraints.
        - ADVICE_RECONCILIATION_REASON_INVALID_RECOMMENDATION: The recommendation has no reconciliation path.
        - ADVICE_RECONCILIATION_REASON_UNSUPPORTED_RECOMMENDATION: The controller cannot implement the recommendation.
-       - ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED: The scheduler rejected the requested action due to job eligibility, scheduler capability, or policy.
+       - ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED: The scheduler refused the action because the target is ineligible or the action is unavailable.
+      This reason excludes controller authorization failures and missing targets.
   v1AdviceReconciliationStatus:
     type: object
     properties:

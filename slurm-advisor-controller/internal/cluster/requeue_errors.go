@@ -10,6 +10,7 @@ import "github.com/cockroachdb/errors"
 // budget; cancellation of the caller's context is handled separately.
 var ErrJobRequeuePermanent = errors.New("job requeue permanently rejected")
 
-// ErrJobRequeueIneligible identifies an explicit requeue rejection due to job
-// eligibility, scheduler capability, or policy.
+// ErrJobRequeueIneligible identifies a scheduler refusal because the target is
+// ineligible for requeue or requeue is unavailable. Authorization failures and
+// missing targets are excluded.
 var ErrJobRequeueIneligible = errors.New("job is ineligible for requeue")

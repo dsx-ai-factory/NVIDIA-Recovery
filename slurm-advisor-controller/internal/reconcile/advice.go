@@ -57,8 +57,10 @@ const (
 	AdviceSkipFutureAttempt              AdviceSkipReason = "future_attempt"
 	AdviceSkipAlreadySatisfied           AdviceSkipReason = "already_satisfied"
 	AdviceSkipUnsupportedRecommendation  AdviceSkipReason = "unsupported_recommendation"
-	AdviceSkipEmptyRecommendation        AdviceSkipReason = "empty_recommendation"
-	AdviceSkipIgnoredJob                 AdviceSkipReason = "ignored_job"
+	// AdviceSkipAdviceRejected records an explicit scheduler refusal for an ineligible or unavailable action.
+	AdviceSkipAdviceRejected      AdviceSkipReason = "advice_rejected"
+	AdviceSkipEmptyRecommendation AdviceSkipReason = "empty_recommendation"
+	AdviceSkipIgnoredJob          AdviceSkipReason = "ignored_job"
 )
 
 func (c *Controller) reconcileAdvice(ctx context.Context, snapshot ControllerSnapshot, observation *SyncObservation) (AdviceSyncResult, error) {
@@ -215,12 +217,14 @@ func (c *Controller) applyAdviceForJob(ctx context.Context, advice *pb.Advice, j
 				if errors.Is(err, cluster.ErrJobRequeuePermanent) {
 					// The action audit retains the scheduler rejection. Retire only
 					// this generation through the normal durable status boundary.
-					reason := pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_UNSUPPORTED_RECOMMENDATION
 					if errors.Is(err, cluster.ErrJobRequeueIneligible) {
-						reason = pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED
+						return terminalAdviceResult(advice, AdviceSkipAdviceRejected,
+							pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_ABANDONED,
+							pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED)
 					}
 					return terminalAdviceResult(advice, AdviceSkipUnsupportedRecommendation,
-						pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_ABANDONED, reason)
+						pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_ABANDONED,
+						pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_UNSUPPORTED_RECOMMENDATION)
 				}
 				return result, errors.Wrapf(err, "run advice action %s for job %s: requeuehold", advice.GetHeimdallJobId(), advice.GetJobId())
 			}

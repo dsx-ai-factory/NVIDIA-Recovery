@@ -405,8 +405,13 @@ func TestReconcileAdvicePublishesRejectedAdviceReason(t *testing.T) {
 		HeimdallClient: client, ActionExecutor: executor,
 		ModePolicy: ModePolicy{DefaultMode: cluster.JobModeAct, AllowAct: true},
 	}
-	if _, err := controller.reconcileAdvice(context.Background(), snapshot, nil); err != nil {
+	observation := &SyncObservation{}
+	if _, err := controller.reconcileAdvice(context.Background(), snapshot, observation); err != nil {
 		t.Fatal(err)
+	}
+	if len(observation.AdviceSkips) != 1 ||
+		observation.AdviceSkips[0] != (AdviceSkipObservation{Reason: AdviceSkipAdviceRejected, Count: 1}) {
+		t.Fatalf("Advice skips = %#v, want one advice_rejected observation", observation.AdviceSkips)
 	}
 	if len(client.statusUpdates) != 1 {
 		t.Fatalf("status updates = %#v, want one abandonment", client.statusUpdates)

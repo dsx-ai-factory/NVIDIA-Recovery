@@ -417,7 +417,8 @@ const (
 	AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_INVALID_RECOMMENDATION AdviceReconciliationReason = 7
 	// The controller cannot implement the recommendation.
 	AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_UNSUPPORTED_RECOMMENDATION AdviceReconciliationReason = 8
-	// The scheduler rejected the requested action due to job eligibility, scheduler capability, or policy.
+	// The scheduler refused the action because the target is ineligible or the action is unavailable.
+	// This reason excludes controller authorization failures and missing targets.
 	AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED AdviceReconciliationReason = 9
 )
 
