@@ -456,7 +456,7 @@ so log lines can be attributed to the wrong attempt. Keep this option disabled
 for workloads that may be requeued until the follow-up replacement policy and
 collector replay behavior are qualified. Enabling or disabling naming can expose old and new
 links to the same source; plan the collector transition before rollout. See
-[the proposed naming contract](../../../docs/decisions/0060-plan-collector-visible-slurm-log-paths.md).
+[the proposed naming contract](../../../docs/decisions/0062-plan-collector-visible-slurm-log-paths.md).
 
 The chart renders source-root and application-pattern values as JSON arrays so
 commas in paths or regular expressions are preserved. The controller container

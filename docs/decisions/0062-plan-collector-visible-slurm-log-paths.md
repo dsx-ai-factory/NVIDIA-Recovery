@@ -1,4 +1,4 @@
-# ADR 0060: Plan Collector-Visible Slurm Log Paths
+# ADR 0062: Plan Collector-Visible Slurm Log Paths
 
 Status: proposed
 
