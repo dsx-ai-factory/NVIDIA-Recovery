@@ -9,3 +9,8 @@ import "github.com/cockroachdb/errors"
 // repeating the same request. Other command failures receive a bounded retry
 // budget; cancellation of the caller's context is handled separately.
 var ErrJobRequeuePermanent = errors.New("job requeue permanently rejected")
+
+// ErrJobRequeueIneligible identifies a scheduler refusal because the target is
+// ineligible for requeue or requeue is unavailable. Authorization failures and
+// missing targets are excluded.
+var ErrJobRequeueIneligible = errors.New("job is ineligible for requeue")

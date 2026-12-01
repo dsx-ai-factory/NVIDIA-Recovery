@@ -2122,7 +2122,8 @@
                     "TARGET_STATE_FINAL",
                     "SUCCESSOR_ALREADY_RUNNING",
                     "INVALID_RECOMMENDATION",
-                    "UNSUPPORTED_RECOMMENDATION"
+                    "UNSUPPORTED_RECOMMENDATION",
+                    "ADVICE_REJECTED"
                 ],
                 "title": "AdviceReconciliationReason",
                 "description": "Bounded machine-readable reasons for Advice reconciliation status."
