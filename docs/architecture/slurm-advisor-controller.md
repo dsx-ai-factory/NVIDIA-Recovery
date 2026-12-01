@@ -396,29 +396,8 @@ filter and status RPC, and only then deploy SAC configured to request
 `only_active`. Historical queries remain compatible throughout; an older SAC
 continues to omit the optional filter and does not write status.
 
-For `ADVICE_REJECTED`, upgrade Job Manager and API Gateway before enabling
-controllers that publish the new reason. Older readers reject the persisted
-value, which can break Advice reads.
-
-To roll back to readers that predate `ADVICE_REJECTED`:
-
-1. Stop or roll back every controller that can publish this reason. Keep the
-   upgraded Job Manager and API Gateway serving reads during the data change.
-2. Back up the affected status rows, including their Advice IDs and observed
-   generations. In a database transaction, convert the rejected statuses to
-   the reason understood by the older readers. This preserves the terminal
-   disposition and generation. The status API prevents changes to a terminal
-   reason, so use the database directly.
-
-   ```sql
-   UPDATE advice_reconciliation_status
-   SET reason = 'UNSUPPORTED_RECOMMENDATION'
-   WHERE reason = 'ADVICE_REJECTED';
-   ```
-
-3. Verify that zero rows with reason `ADVICE_REJECTED` remain, then roll back
-   API Gateway and Job Manager. Converted rows remain eligible for the
-   unexpected requeue early-stop alert.
+For the deployment order and rollback procedure for `ADVICE_REJECTED`, see the
+[1.1 upgrade and rollback note](../operators/installation.md#11-upgrade-and-rollback).
 
 ### Watchdog release behavior
 
