@@ -396,9 +396,6 @@ filter and status RPC, and only then deploy SAC configured to request
 `only_active`. Historical queries remain compatible throughout; an older SAC
 continues to omit the optional filter and does not write status.
 
-For the deployment order and rollback procedure for `ADVICE_REJECTED`, see the
-[1.1 upgrade and rollback note](../operators/installation.md#11-upgrade-and-rollback).
-
 ### Watchdog release behavior
 
 The watchdog reconstructs eligibility from each fresh `squeue` record rather
