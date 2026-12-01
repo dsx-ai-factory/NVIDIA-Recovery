@@ -24,7 +24,7 @@ from attribution_adapter.identity import SERVICE_IDENTIFIER, _service_version
 from attribution_adapter.taxonomy import outcome_to_category
 from attribution_adapter.utils.logger import logger
 
-# FACT v2 reports straggler nodes in ``collectors``, not in ``symptoms``. Each of these digests maps
+# NVIDIA Attribution v2 reports straggler nodes in ``collectors``, not in ``symptoms``. Each of these digests maps
 # a node name to ``{"pattern": str, "rank_scores": [{"rank": int, "score": float}], "sources": [...]}``.
 STRAGGLER_COLLECTOR_KEYS = ("megatron_straggler", "nvrx_straggler")
 
@@ -44,7 +44,7 @@ def _observed_at(src_time: datetime | None, request: WorkloadAttributionRequest)
 
 
 def _parse_source_time(value: Any) -> datetime | None:
-    """Parse the ``time`` of a FACT source in a collector digest.
+    """Parse the ``time`` of an NVIDIA Attribution source in a collector digest.
 
     Args:
         value: An ISO 8601 string, a ``datetime``, or ``None``.
@@ -68,7 +68,7 @@ def _latest_evidence(sources: list[dict[str, Any]]) -> dict[str, Any] | None:
     A source without a timestamp sorts before every timed source, so a timed line wins when both exist.
 
     Args:
-        sources: The FACT sources of one straggler node report.
+        sources: The NVIDIA Attribution sources of one straggler node report.
 
     Returns:
         The chosen source, or ``None`` when no source has a log line.
@@ -105,14 +105,14 @@ def _straggler_attributions(
     category: ErrorCategory,
     request: WorkloadAttributionRequest,
 ) -> list[Attribution]:
-    """Build one NODE ``Attribution`` for each node in FACT's straggler collector digests.
+    """Build one NODE ``Attribution`` for each node in NVIDIA Attribution's straggler collector digests.
 
     The symptom is ``Straggler (<pattern>)``, so the downstream exclusion lists can match it.
     The evidence is the most recent log line that flagged a rank on the node. A digest entry
     that does not have the expected shape is skipped, because ``collectors`` is untyped.
 
     Args:
-        collectors: The ``collectors`` field of the FACT v2 attribution result.
+        collectors: The ``collectors`` field of the NVIDIA Attribution v2 result.
         category: The verdict-level error category, shared with the symptom attributions.
         request: The originating workload attribution request (supplies the fallback time).
 
@@ -162,7 +162,7 @@ def build_response(
     verdict-level ``attribution_outcome`` (display-only). ``recommended_action`` is always
     ``None`` (raw v2 has no recommendation; isolation is symptom-driven downstream).
 
-    For a STRAGGLER anomaly, each node in FACT's straggler collector digests also becomes a
+    For a STRAGGLER anomaly, each node in NVIDIA Attribution's straggler collector digests also becomes a
     NODE attribution. Other anomaly types ignore the digests, so a crash or hang attribution
     does not exclude a node only because it was slow earlier in the interest window.
 
