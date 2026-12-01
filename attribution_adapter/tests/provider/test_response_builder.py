@@ -216,7 +216,7 @@ def _node_attributions(resp):
     [("megatron_straggler", "Megatron Pattern"), ("nvrx_straggler", "NVRX Pattern")],
 )
 def test_straggler_report_maps_to_node_attribution_for_straggler_signal(collector_key, pattern):
-    """A straggler anomaly names the node that FACT reports in its straggler collector digest."""
+    """A straggler anomaly names the node that NVIDIA Attribution reports in its straggler collector digest."""
     v2 = _running_job_with_straggler_digest(collector_key, pattern)
 
     resp = build_response(v2, _request("STRAGGLER"), attribution_session_id="att-1")

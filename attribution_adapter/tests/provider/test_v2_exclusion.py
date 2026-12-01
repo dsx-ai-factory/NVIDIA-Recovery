@@ -198,7 +198,7 @@ def test_exclusion_discrimination_parametrized(isolated, non_isolated, expected)
     ],
 )
 def test_straggler_node_exclusion_follows_the_symptom_lists(isolated, non_isolated, expected):
-    """A straggler node from FACT's collector digest is excluded by the same symptom-driven policy."""
+    """A straggler node from NVIDIA Attribution's collector digest is excluded by the same symptom-driven policy."""
     settings = golden_fixtures.capture_settings_with(isolated=isolated, non_isolated=non_isolated)
 
     exclusions = _run_pipeline(settings, _STRAGGLER_FACT_RESPONSE, EventType.STRAGGLER.value)
