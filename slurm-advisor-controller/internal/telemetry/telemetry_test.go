@@ -14,6 +14,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 
+	pb "github.com/dsx-ai-factory/nvidia-recovery/api-gateway/gen/go/heimdall/v1"
 	"github.com/dsx-ai-factory/nvidia-recovery/slurm-advisor-controller/internal/loglinks"
 	"github.com/dsx-ai-factory/nvidia-recovery/slurm-advisor-controller/internal/reconcile"
 	"github.com/dsx-ai-factory/nvidia-recovery/slurm-advisor-controller/internal/slurm"
@@ -463,6 +464,13 @@ func assertNoHighCardinalityLabels(t *testing.T, families map[string]*dto.Metric
 	for _, family := range families {
 		for _, metric := range family.GetMetric() {
 			for _, label := range metric.GetLabel() {
+				// Status publications use the bounded Advice reason enum.
+				if family.GetName() == "slurm_advisor_controller_advice_status_publications_total" && label.GetName() == "reason" {
+					if _, ok := pb.AdviceReconciliationReason_value["ADVICE_RECONCILIATION_REASON_"+label.GetValue()]; !ok {
+						t.Fatalf("Advice status publication has an unrecognized reason label %q", label.GetValue())
+					}
+					continue
+				}
 				if _, ok := disallowed[label.GetName()]; ok {
 					t.Fatalf("metric %s uses disallowed label %q", family.GetName(), label.GetName())
 				}
