@@ -73,8 +73,9 @@ def test_kubernetes_final_outcome_survives_cleanup_and_late_observations(storage
     client = TestClient(app)
     job_id = "0b9b8c8e-2d0f-4f3e-9d3c-1c1f6f1d2a01"
     terminal_first_id = "0b9b8c8e-2d0f-4f3e-9d3c-1c1f6f1d2a02"
+    completed_first_id = "0b9b8c8e-2d0f-4f3e-9d3c-1c1f6f1d2a03"
 
-    def publish(state, nodes, job_id=job_id):
+    def publish(state, nodes, job_id=job_id, **times):
         response = client.post(
             "/jobs",
             json={
@@ -84,7 +85,7 @@ def test_kubernetes_final_outcome_survives_cleanup_and_late_observations(storage
                 "job_name": "training",
                 "state": state,
                 "allocated_node_list": nodes,
-                "scheduler_metadata": _workload_metadata("uid-a"),
+                "scheduler_metadata": _workload_metadata("uid-a", **times),
             },
         )
         assert response.status_code == 200, response.text
@@ -94,7 +95,7 @@ def test_kubernetes_final_outcome_survives_cleanup_and_late_observations(storage
         manager.storage = storage
         manager.upsert_job_record.side_effect = storage.upsert_job_record
         # A node removal while open is applied; worker cleanup at the end is not.
-        publish("RUNNING", ["node-a", "node-b"])
+        publish("RUNNING", ["node-a", "node-b"], kubernetes_start_time="2026-11-17T15:01:00Z")
         publish("RUNNING", ["node-a"])
         # A partial terminal snapshot can race with cleanup on other nodes.
         publish("FAILED", ["node-c"])
@@ -107,6 +108,21 @@ def test_kubernetes_final_outcome_survives_cleanup_and_late_observations(storage
         assert stored["state"] == "FAILED"
         assert stored["allocated_node_list"] == ["node-a", "node-c"]
         assert stored["end_time"] is None
+        assert stored["start_time"] == "2026-11-17T15:01:00Z"
+        assert stored["schedulerMetadata"]["kubernetes_start_time"] == "2026-11-17T15:01:00Z"
+
+        # A conflicting terminal observation cannot supply this outcome's end.
+        conflicting = publish("COMPLETED", ["wrong-node"], kubernetes_end_time="2026-11-17T15:02:00Z")
+        assert conflicting["end_time"] is None
+        enriched = publish("FAILED", [], kubernetes_end_time="2026-11-17T15:03:00Z")
+        assert enriched["end_time"] == "2026-11-17T15:03:00Z"
+        assert enriched["allocated_node_list"] == ["node-a", "node-c"]
+        early = publish("RUNNING", ["wrong-node"], kubernetes_start_time="2026-11-17T15:00:00Z")
+        assert early["start_time"] == "2026-11-17T15:00:00Z"
+        assert early["end_time"] == "2026-11-17T15:03:00Z"
+        assert early["state"] == "FAILED"
+        assert early["schedulerMetadata"]["kubernetes_end_time"] == "2026-11-17T15:03:00Z"
+        assert early["schedulerMetadata"]["kubernetes_start_time"] == "2026-11-17T15:00:00Z"
 
         # Closure can insert the terminal row before an open write whose reply
         # timed out commits. The late write must not reopen it, and its
@@ -117,6 +133,12 @@ def test_kubernetes_final_outcome_survives_cleanup_and_late_observations(storage
         assert late["schedulerMetadata"]["workload_uid"] == "uid-a"
         assert late["allocated_node_list"] == ["node-a"]
         assert late["end_time"] is None
+
+        # A delayed open write cannot claim the attempt started after its end.
+        publish("COMPLETED", ["node-a"], completed_first_id, kubernetes_end_time="2026-11-17T15:03:00Z")
+        after_end = publish("RUNNING", ["node-b"], completed_first_id, kubernetes_start_time="2026-11-17T15:04:00Z")
+        assert after_end["start_time"] is None
+        assert "kubernetes_start_time" not in after_end["schedulerMetadata"]
 
 
 def test_open_inventory_pages_include_all_kubernetes_attempts(storage):
