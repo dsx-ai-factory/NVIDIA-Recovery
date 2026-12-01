@@ -61,21 +61,17 @@ the generated namespace, including canonical array-task IDs.
 
 Changing or disabling the option leaves existing links and collector positions
 in place. Operators need a controlled transition to avoid duplicate readers or
-replay. The reader accepts manifest versions 1 and 2. The writer uses version 2
-whenever any record carries `submit_time`, and otherwise writes the original
-version-1 schema. An older controller rejects the **entire** version-2 manifest,
-losing ownership of legacy links as well as generated links; disabling renaming
-does not restore compatibility while extended records remain.
-
-Before downgrading the binary with a version-2 manifest, disable renaming and
-keep the newer materializer running until normal cleanup retires the generated
-records. Then stop all writers, back up the manifest and dedicated link directory,
-and verify that the on-disk manifest is version 1 before enabling the older
-materializer. If waiting for cleanup is not possible, keep materialization
-disabled in the older deployment, or restore a verified matching version-1
-manifest-and-link snapshot while all writers are stopped.
-Do not merely change the version number or strip fields. These procedures concern
-links and ownership metadata, never deletion of source logs.
+replay. Generated records add an optional `submit_time` manifest field without
+changing the format version. The manifest reader ignores fields it does not
+recognize, so later optional fields stay readable, and behavior that depends on
+a field is gated on its presence rather than on the version. Controllers built
+before this change reject unknown fields, and therefore the whole manifest,
+while any generated record remains. Rolling back to such a build requires
+disabling renaming and letting cleanup retire generated links first, or handling
+the remaining links manually. That cost is accepted in favor of a format that
+does not special-case new fields. Do not edit the manifest to force a downgrade.
+These procedures concern links and ownership metadata, never deletion of source
+logs.
 This proposal records the implemented opt-in contract for review and does not
 accept ADR 0004 or alter scheduler-action authorization.
 

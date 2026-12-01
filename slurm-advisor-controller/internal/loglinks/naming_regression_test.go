@@ -197,46 +197,31 @@ func TestGeneratedOwnershipRetriesAfterManifestFailure(t *testing.T) {
 	}
 }
 
-// Corrupted envelopes and impossible record combinations must not claim links.
-func TestManifestRejectsMislabeledGeneratedAndExtendedBasenameRecords(t *testing.T) {
-	for _, test := range []struct {
-		name     string
-		version  int
-		basename bool
-	}{
-		{"generated under v1", 1, false}, {"basename with submit time", 2, true},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			_, source, destination := testDirectories(t)
-			cfg := testConfig(source, destination)
-			now := time.Now().UTC()
-			path := filepath.Join(source, "output")
-			writeFile(t, path)
-			name, _, err := Name(Target{JobID: "42", SubmitTime: now}, path, true)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if test.basename {
-				name = filepath.Base(path)
-			}
-			if err := os.Symlink(path, filepath.Join(destination, name)); err != nil {
-				t.Fatal(err)
-			}
-			// Independent map fixture deliberately serializes links before version.
-			data, err := json.Marshal(map[string]any{"version": test.version, "links": []map[string]any{{
-				"name": name, "target": path, "job_id": "42", "attempt_index": 0,
-				"origin": "primary", "submit_time": now, "last_observed_at": now,
-			}}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(destination, manifestFilename), data, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			_, report, err := New(cfg, nil)
-			if err != nil || report.Owned != 0 || (!report.ManifestError && report.InvalidEntries == 0) {
-				t.Fatalf("report = %+v, %v", report, err)
-			}
-		})
+// A record kept under its source basename never has a generated name, so a
+// submit time on it is an impossible combination and must not claim the link.
+func TestManifestRejectsBasenameRecordWithSubmitTime(t *testing.T) {
+	_, source, destination := testDirectories(t)
+	cfg := testConfig(source, destination)
+	now := time.Now().UTC()
+	path := filepath.Join(source, "output")
+	writeFile(t, path)
+	name := filepath.Base(path)
+	if err := os.Symlink(path, filepath.Join(destination, name)); err != nil {
+		t.Fatal(err)
+	}
+	// Independent map fixture deliberately serializes links before version.
+	data, err := json.Marshal(map[string]any{"links": []map[string]any{{
+		"name": name, "target": path, "job_id": "42", "attempt_index": 0,
+		"origin": "primary", "submit_time": now, "last_observed_at": now,
+	}}, "version": 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(destination, manifestFilename), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, report, err := New(cfg, nil)
+	if err != nil || report != (RecoveryReport{InvalidEntries: 1}) {
+		t.Fatalf("report = %+v, %v", report, err)
 	}
 }

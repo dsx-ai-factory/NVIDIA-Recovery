@@ -13,10 +13,12 @@ import (
 	"time"
 )
 
-// TestManifestUpgradeRetainsOwnershipAndRetiresExtendedFormat proves that an
-// upgrade keeps legacy ownership, a mixed manifest survives restart, and retiring
-// the generated link produces a file that the original strict schema can read.
-func TestManifestUpgradeRetainsOwnershipAndRetiresExtendedFormat(t *testing.T) {
+// TestManifestUpgradeKeepsOwnershipWithOptionalSubmitTime proves that an upgrade
+// keeps legacy ownership, that generated records are stored in the same format
+// version through an optional field, that a mixed manifest survives restart, and
+// that once the generated link is retired the original strict schema can read
+// the file again.
+func TestManifestUpgradeKeepsOwnershipWithOptionalSubmitTime(t *testing.T) {
 	t.Parallel()
 	_, source, destination := testDirectories(t)
 	config := testConfig(source, destination)
@@ -57,20 +59,16 @@ func TestManifestUpgradeRetainsOwnershipAndRetiresExtendedFormat(t *testing.T) {
 		JobID: "42", JobName: "train", SubmitTime: now, Paths: []string{legacy, arbitrary},
 	}})
 	assertObservationCounts(t, observation, Observation{Created: 1, Existing: 1, Owned: 2})
-	assertManifestFormatVersion(t, manifestPath, 2)
+	// A generated record adds only an optional field; it does not change the format.
+	assertManifestFormatVersion(t, manifestPath, 1)
 
 	config.RenameEnabled = false
 	restarted, report, err := New(config, nil)
 	if err != nil || report != (RecoveryReport{Owned: 2}) {
 		t.Fatalf("mixed ownership lost on restart with renaming disabled: report=%+v, err=%v", report, err)
 	}
-	// Disabling the option alone cannot downgrade the file while both records
-	// are still retained, even if that sync rewrites the legacy observation.
-	restarted.Sync(context.Background(), now.Add(time.Minute), []Target{{JobID: "42", Paths: []string{legacy}}})
-	assertManifestFormatVersion(t, manifestPath, 2)
 	observation = restarted.Sync(context.Background(), now.Add(time.Hour), []Target{{JobID: "42", Paths: []string{legacy}}})
 	assertObservationCounts(t, observation, Observation{Existing: 1, Removed: 1, Owned: 1})
-	assertManifestFormatVersion(t, manifestPath, 1)
 	assertSymlink(t, legacyLink, legacy)
 	for _, path := range []string{legacy, arbitrary} {
 		if _, err := os.Stat(path); err != nil {
@@ -78,8 +76,9 @@ func TestManifestUpgradeRetainsOwnershipAndRetiresExtendedFormat(t *testing.T) {
 		}
 	}
 
-	// The old controller rejects unknown record fields before it can retain
-	// any ownership. Its original record shape must accept the whole rewrite.
+	// Controllers built before this change reject unknown record fields. Once no
+	// generated record remains, the optional field is omitted and their original
+	// record shape accepts the whole rewrite again.
 	var oldSchema struct {
 		Version int `json:"version"`
 		Links   []struct {
@@ -105,45 +104,28 @@ func TestManifestUpgradeRetainsOwnershipAndRetiresExtendedFormat(t *testing.T) {
 	}
 }
 
-// TestVersionOneManifestDropsOnlyGeneratedRecords proves that a version-1
-// manifest cannot carry generated ownership, and that refusing those records
-// does not cost the ordinary links recorded beside them their ownership. A
-// whole-file rejection would leave every such link without cleanup.
-func TestVersionOneManifestDropsOnlyGeneratedRecords(t *testing.T) {
+// TestManifestIgnoresUnknownFields proves that a manifest written by a newer
+// controller, with fields this controller does not know, is still read and its
+// known records keep their ownership and cleanup.
+func TestManifestIgnoresUnknownFields(t *testing.T) {
 	t.Parallel()
 	_, source, destination := testDirectories(t)
 	config := testConfig(source, destination)
 	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
 
 	ordinary := filepath.Join(source, "train_42_date_26-11-17_time_12-00-00.log")
-	arbitrary := filepath.Join(source, "output")
 	writeFile(t, ordinary)
-	writeFile(t, arbitrary)
-	generatedName, _, err := Name(Target{JobID: "43", SubmitTime: now}, arbitrary, true)
-	if err != nil {
+	ordinaryName := filepath.Base(ordinary)
+	if err := os.Symlink(ordinary, filepath.Join(destination, ordinaryName)); err != nil {
 		t.Fatal(err)
 	}
-	ordinaryName := filepath.Base(ordinary)
-	for name, target := range map[string]string{ordinaryName: ordinary, generatedName: arbitrary} {
-		if err := os.Symlink(target, filepath.Join(destination, name)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Both links are valid on disk; only the envelope version makes the second
-	// record impossible. The fixture states the original on-disk contract
-	// independently of the current manifest structs.
 	fixture := map[string]any{
-		"version": 1,
-		"links": []map[string]any{
-			{
-				"name": ordinaryName, "target": ordinary, "job_id": "42", "attempt_index": 0,
-				"origin": "primary", "last_observed_at": now,
-			},
-			{
-				"name": generatedName, "target": arbitrary, "job_id": "43", "attempt_index": 0,
-				"origin": "primary", "submit_time": now, "last_observed_at": now,
-			},
-		},
+		"version":        1,
+		"future_setting": map[string]any{"enabled": true},
+		"links": []map[string]any{{
+			"name": ordinaryName, "target": ordinary, "job_id": "42", "attempt_index": 0,
+			"origin": "primary", "last_observed_at": now, "future_field": "value",
+		}},
 	}
 	contents, err := json.Marshal(fixture)
 	if err != nil {
@@ -154,14 +136,11 @@ func TestVersionOneManifestDropsOnlyGeneratedRecords(t *testing.T) {
 	}
 
 	materializer, report, err := New(config, nil)
-	if err != nil || report != (RecoveryReport{Owned: 1, InvalidEntries: 1}) {
-		t.Fatalf("recovery report = %+v, err = %v; want the ordinary record kept and one record refused", report, err)
+	if err != nil || report != (RecoveryReport{Owned: 1}) {
+		t.Fatalf("recovery report = %+v, err = %v; want the known record owned", report, err)
 	}
 	if _, owned := materializer.owned[ordinaryName]; !owned {
-		t.Fatal("ordinary link lost its ownership because of an unrelated refused record")
-	}
-	if _, owned := materializer.owned[generatedName]; owned {
-		t.Fatal("generated record was accepted from a version-1 manifest")
+		t.Fatal("known record lost its ownership because the manifest contained unknown fields")
 	}
 }
 

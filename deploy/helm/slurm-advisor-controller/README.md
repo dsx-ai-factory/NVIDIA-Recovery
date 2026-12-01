@@ -427,16 +427,14 @@ The same setting is `SLURM_ADVISOR_LOG_LINKS_RENAME_ENABLED` for standalone
 processes. Disabling it restores basename planning for subsequent observations;
 it does not remove links already present or reset collector positions.
 
-Manifests containing generated records use format version 2; the controller
-continues to read version 1 and writes version 1 when no extended records remain.
-Older binaries reject the entire version-2 file, including ownership of ordinary
-basename links. Turning off renaming alone does not make that file compatible.
-Before a binary downgrade, disable renaming and keep the newer materializer
-running until normal cleanup retires generated records. Stop all writers, back
-up the manifest and link directory, and verify that the on-disk manifest is
-version 1 before enabling the older materializer. If cleanup cannot finish first,
-leave the older materializer disabled or restore a verified matching version-1
-manifest-and-link snapshot while all writers are stopped. Never relabel the version or strip fields to force a downgrade.
+Generated records store their submission time in an optional `submit_time`
+manifest field; the manifest format version is unchanged. The controller ignores
+manifest fields it does not recognize, so later optional fields remain readable.
+Controllers built before this field existed reject the whole manifest while any
+record carries it, losing ownership of every recorded link. Before rolling back
+to such a build, disable renaming and let normal cleanup retire the generated
+links, or keep that build's materializer disabled and clean up the link
+directory manually. Do not edit the manifest to force a downgrade.
 
 Generated names have the form
 `<stem>-<digest>-a<attempt>_<job-id>_date_<YY-MM-DD>_time_<HH-MM-SS>.log`.

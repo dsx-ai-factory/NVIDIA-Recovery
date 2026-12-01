@@ -16,11 +16,9 @@ import (
 	"github.com/cockroachdb/errors"
 )
 
-const (
-	legacyManifestVersion = 1
-	// manifestVersion adds submission identity for generated link names.
-	manifestVersion = 2
-)
+// manifestVersion changes only for an incompatible format change. Add new
+// fields as optional; controllers that do not know them ignore them.
+const manifestVersion = 1
 
 type linkOrigin string
 
@@ -84,8 +82,8 @@ func recoverManifest(config Config) (map[string]manifestRecord, RecoveryReport) 
 	}
 	defer func() { _ = file.Close() }()
 
+	// Ignore unknown fields so manifests from newer controllers stay readable.
 	decoder := json.NewDecoder(io.LimitReader(file, manifestSizeLimit(config)+1))
-	decoder.DisallowUnknownFields()
 	decoded, report, err := decodeManifest(decoder, config)
 	if err != nil {
 		return owned, RecoveryReport{ManifestError: true}
@@ -139,7 +137,10 @@ func decodeManifest(
 				return nil, report, err
 			}
 		default:
-			return nil, report, errors.New("manifest contains an unknown field")
+			var ignored json.RawMessage
+			if err := decoder.Decode(&ignored); err != nil {
+				return nil, report, errors.Wrap(err, "skip unknown manifest field")
+			}
 		}
 	}
 	closing, err := decoder.Token()
@@ -152,21 +153,8 @@ func decodeManifest(
 	if !versionSeen || !linksSeen {
 		return nil, report, errors.New("manifest is missing a required field")
 	}
-	if version != legacyManifestVersion && version != manifestVersion {
+	if version != manifestVersion {
 		return nil, report, errors.New("manifest version is unsupported")
-	}
-	// Records are decoded before the envelope version is necessarily known.
-	// Validate the declared schema only after both fields have been read. A
-	// version-1 file cannot legitimately carry generated records, so refuse just
-	// those, like any other invalid record. Rejecting the whole file would also
-	// strip ownership, and therefore cleanup, from every ordinary link in it.
-	if version == legacyManifestVersion {
-		for name, record := range owned {
-			if !record.SubmitTime.IsZero() {
-				delete(owned, name)
-				report.InvalidEntries = saturatingIncrement(report.InvalidEntries)
-			}
-		}
 	}
 	if err := requireJSONEOF(decoder); err != nil {
 		return nil, report, err
@@ -307,17 +295,11 @@ func writeManifest(config Config, records map[string]manifestRecord) (bool, erro
 	}
 	sort.Strings(names)
 	manifest := manifestFile{
-		Version: legacyManifestVersion,
+		Version: manifestVersion,
 		Links:   make([]manifestRecord, 0, len(names)),
 	}
 	for _, name := range names {
-		record := records[name]
-		manifest.Links = append(manifest.Links, record)
-		// Keep legacy-only manifests readable by older controllers. Once any
-		// generated record is present, the entire file requires the new reader.
-		if !record.SubmitTime.IsZero() {
-			manifest.Version = manifestVersion
-		}
+		manifest.Links = append(manifest.Links, records[name])
 	}
 	contents, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
