@@ -28,6 +28,7 @@ const (
 	ADVICERECONCILIATIONREASON_SUCCESSOR_ALREADY_RUNNING  AdviceReconciliationReason = "SUCCESSOR_ALREADY_RUNNING"
 	ADVICERECONCILIATIONREASON_INVALID_RECOMMENDATION     AdviceReconciliationReason = "INVALID_RECOMMENDATION"
 	ADVICERECONCILIATIONREASON_UNSUPPORTED_RECOMMENDATION AdviceReconciliationReason = "UNSUPPORTED_RECOMMENDATION"
+	ADVICERECONCILIATIONREASON_ADVICE_REJECTED            AdviceReconciliationReason = "ADVICE_REJECTED"
 )
 
 // All allowed values of AdviceReconciliationReason enum
@@ -40,6 +41,7 @@ var AllowedAdviceReconciliationReasonEnumValues = []AdviceReconciliationReason{
 	"SUCCESSOR_ALREADY_RUNNING",
 	"INVALID_RECOMMENDATION",
 	"UNSUPPORTED_RECOMMENDATION",
+	"ADVICE_REJECTED",
 }
 
 func (v *AdviceReconciliationReason) UnmarshalJSON(src []byte) error {

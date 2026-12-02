@@ -364,6 +364,10 @@ a final target, or an already-running successor that cannot safely receive
 restart constraints. For unexpired Advice, missing scheduler records, future
 attempts, and transient action failures remain non-terminal. Observe mode can
 report terminal outcomes from observed state, but does not mutate Slurm.
+SAC abandons restart Advice with the scheduler-neutral reason `ADVICE_REJECTED`
+when Slurm reports that requeue is disabled, unsupported on the system, or
+limited to batch jobs. Controller authorization failures and missing targets
+use `UNSUPPORTED_RECOMMENDATION`.
 
 A successful Slurm command is not convergence evidence. SAC waits for a later
 snapshot to observe the desired state before publishing terminal status. Status

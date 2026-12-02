@@ -1130,6 +1130,8 @@ func mapReconciliationReasonToProto(reason jobmanagerBindings.AdviceReconciliati
 		return v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_INVALID_RECOMMENDATION
 	case jobmanagerBindings.ADVICERECONCILIATIONREASON_UNSUPPORTED_RECOMMENDATION:
 		return v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_UNSUPPORTED_RECOMMENDATION
+	case jobmanagerBindings.ADVICERECONCILIATIONREASON_ADVICE_REJECTED:
+		return v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED
 	default:
 		return v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_UNSPECIFIED
 	}
@@ -1194,6 +1196,8 @@ func mapReconciliationReasonToJobManager(reason v1.AdviceReconciliationReason) j
 		return jobmanagerBindings.ADVICERECONCILIATIONREASON_INVALID_RECOMMENDATION
 	case v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_UNSUPPORTED_RECOMMENDATION:
 		return jobmanagerBindings.ADVICERECONCILIATIONREASON_UNSUPPORTED_RECOMMENDATION
+	case v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED:
+		return jobmanagerBindings.ADVICERECONCILIATIONREASON_ADVICE_REJECTED
 	default:
 		return ""
 	}

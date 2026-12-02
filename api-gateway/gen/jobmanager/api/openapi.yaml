@@ -1792,6 +1792,7 @@ components:
       - SUCCESSOR_ALREADY_RUNNING
       - INVALID_RECOMMENDATION
       - UNSUPPORTED_RECOMMENDATION
+      - ADVICE_REJECTED
       title: AdviceReconciliationReason
       type: string
     AdviceReconciliationStatus:

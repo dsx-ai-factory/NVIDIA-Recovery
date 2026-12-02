@@ -480,6 +480,9 @@ enum AdviceReconciliationReason {
   ADVICE_RECONCILIATION_REASON_INVALID_RECOMMENDATION = 7;
   // The controller cannot implement the recommendation.
   ADVICE_RECONCILIATION_REASON_UNSUPPORTED_RECOMMENDATION = 8;
+  // The scheduler refused the action because the target is ineligible or the action is unavailable.
+  // This reason excludes controller authorization failures and missing targets.
+  ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED = 9;
 }
 
 // AdviceRecommendation represents the recommended state and node constraints.
