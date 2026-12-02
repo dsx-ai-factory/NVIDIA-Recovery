@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright (c) 2026 Barcelona Supercomputing Center (BSC)
 
 # Runs Heimdall locally with Slurm on Slinky.
 # CI will eventually use tilt ci; the scenario scripts will continue to run tests.

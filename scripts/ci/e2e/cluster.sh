@@ -2,6 +2,7 @@
 
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright (c) 2026 Barcelona Supercomputing Center (BSC)
 
 # cluster.sh — Kind cluster lifecycle for the Heimdall e2e harness.
 #

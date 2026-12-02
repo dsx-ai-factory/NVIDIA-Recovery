@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright (c) 2026 Barcelona Supercomputing Center (BSC)
 
 # Slinky slurmd with a PRRTE runtime and nvr-prrte-run, which restarts a job
 # inside its allocation, for the opt-in restart-in-allocation E2E run

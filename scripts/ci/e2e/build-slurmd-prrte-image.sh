@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright (c) 2026 Barcelona Supercomputing Center (BSC)
 
 # Build the PRRTE slurmd image for the restart-in-allocation run and load it
 # into the Kind workers that host the PRRTE nodesets.

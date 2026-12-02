@@ -2,6 +2,7 @@
 
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright (c) 2026 Barcelona Supercomputing Center (BSC)
 
 # Job side of a restart-in-allocation order for the harness, which runs no
 # PRRTE. in-allocation-job.sh runs it when the controller signals the batch
