@@ -59,8 +59,6 @@ jobs:
       TILT_LOG_SOURCE: "build"
       E2E_ATTRIBUTION_MODE: available
       ATTRIBUTION_SOURCE_URL: git@github.com:dsx-ai-factory/attribution.git
-      # An unset configuration variable leaves the shared repository pin in effect.
-      ATTRIBUTION_SOURCE_REF: ${{ vars.ATTRIBUTION_SOURCE_REF }}
       E2E_PROFILE: ${{ matrix.profile }}
       E2E_LOG_BACKEND: ${{ matrix.log_backend }}
       E2E_SCENARIOS: "02-log-ingestion 03-attribution-modes 10-simple-segfault 42-fault-inject-xid-79 40-fault-inject-1 41-fault-inject-2 20-segfault-template 55-checkpoint-stop-guardrail 57-system-requeue-limit"
@@ -112,6 +110,8 @@ jobs:
       - name: Run attribution E2E harness
         env:
           ATTRIBUTION_SOURCE_DEPLOY_KEY: ${{ secrets.ATTRIBUTION_SOURCE_DEPLOY_KEY }}
+          # An unset configuration variable leaves the shared repository pin in effect.
+          ATTRIBUTION_SOURCE_REF: ${{ vars.ATTRIBUTION_SOURCE_REF }}
         run: |
           bash scripts/ci/e2e/e2e.sh
           printf 'passed\n' > "reports/e2e-attribution/${{ matrix.profile }}-${{ matrix.log_backend }}/job_state/status"
