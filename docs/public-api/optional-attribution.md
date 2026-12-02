@@ -14,9 +14,12 @@ Authorized source access remains necessary; public CI receives no private
 provider credentials. Its explicitly degraded E2E lane does not qualify the
 default Attribution-enabled release.
 
-All default build paths use commit
-`7d6dff168bc282f471828fc8468e02de0df17480`, matching the protected qualification
-workflow. The generated SDK is now under
+Release builds and attribution qualification both read the revision from
+[`deploy/tilt/attribution-source-ref`](../../deploy/tilt/attribution-source-ref).
+CI uses this pin even if the pipeline supplies a different
+`ATTRIBUTION_SOURCE_REF`. Local builds can override it for development. The
+published adapter image exposes the resolved revision in the
+`nvidia.com/attribution-source-revision` OCI label. The generated SDK is under
 `service/service-app/nvidia_attribution_client`, with the Python namespace
 `nvidia_attribution_client`. Source preparation also includes the root `LICENSE`
 required by the upstream service Dockerfile, including for older sparse caches.

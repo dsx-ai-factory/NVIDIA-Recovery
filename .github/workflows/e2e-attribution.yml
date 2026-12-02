@@ -59,7 +59,7 @@ jobs:
       TILT_LOG_SOURCE: "build"
       E2E_ATTRIBUTION_MODE: available
       ATTRIBUTION_SOURCE_URL: git@github.com:dsx-ai-factory/attribution.git
-      ATTRIBUTION_SOURCE_REF: 7d6dff168bc282f471828fc8468e02de0df17480
+      # The E2E harness resolves the same checked-in source revision as image publishing.
       E2E_PROFILE: ${{ matrix.profile }}
       E2E_LOG_BACKEND: ${{ matrix.log_backend }}
       E2E_SCENARIOS: "02-log-ingestion 03-attribution-modes 10-simple-segfault 42-fault-inject-xid-79 40-fault-inject-1 41-fault-inject-2 20-segfault-template 55-checkpoint-stop-guardrail 57-system-requeue-limit"

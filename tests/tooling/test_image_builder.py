@@ -16,6 +16,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).parents[2]
 IMAGE_BUILDER = REPO_ROOT / "scripts" / "build-images.sh"
+ATTRIBUTION_PIN = (REPO_ROOT / "deploy" / "tilt" / "attribution-source-ref").read_text().strip()
 PUBLIC_SERVICES = {
     "anomaly-detection-isolator",
     "api-gateway",
@@ -71,6 +72,7 @@ elif args[:2] != ["buildx", "build"]:
         path.chmod(0o755)
     return {
         **os.environ,
+        "CI": "",
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "BUILD_COMMAND_LOG": str(tmp_path / "commands.jsonl"),
         "IMAGE_PREFIX": "registry.example.com/consumer/nvidia-recovery",
@@ -141,7 +143,7 @@ def test_attribution_build_requires_source_preparation(build_environment: dict[s
     result = _build({**build_environment, "ATTRIBUTION_ENABLED": "true"}, "--load", service)
 
     assert result.returncode == 2
-    assert "SOURCE_COMMIT must be a full lowercase Git commit SHA" in result.stderr
+    assert "full lowercase Git commit SHA" in result.stderr
     assert not any(command[:3] == ["docker", "buildx", "build"] for command in _commands(build_environment))
 
 
@@ -258,12 +260,15 @@ def test_unqualified_attribution_platform_is_rejected_before_building(build_envi
 
 @pytest.mark.parametrize("mode", ("--load", "--publish"))
 @pytest.mark.parametrize("entrypoint", ("script", "make"))
-def test_default_build_includes_provider_and_adapter(build_environment, mode, entrypoint):
+@pytest.mark.parametrize("ci", ("", "true"))
+def test_default_build_includes_provider_and_adapter(build_environment, mode, entrypoint, ci):
     """A validated provider checkout feeds both images in the default build."""
     environment = {
         key: value for key, value in build_environment.items() if key not in {"ATTRIBUTION_ENABLED", "PLATFORMS"}
     }
-    environment.update(BUILD_PROVIDER_AVAILABLE="1", ATTRIBUTION_SOURCE_REF="a" * 40)
+    override = "a" * 40
+    environment.update(BUILD_PROVIDER_AVAILABLE="1", ATTRIBUTION_SOURCE_REF=override, CI=ci)
+    expected_ref = ATTRIBUTION_PIN if ci else override
     source = Path(environment["ATTRIBUTION_SOURCE_DIR"])
     for directory in (
         "service/attribution-lib",
@@ -298,7 +303,36 @@ def test_default_build_includes_provider_and_adapter(build_environment, mode, en
     provider_builds = [command for command in builds if "/attribution-" in command[command.index("--tag") + 1]]
     assert all(command[command.index("--platform") + 1] == "linux/amd64" for command in provider_builds)
     adapter = next(command for command in provider_builds if "--build-context" in command)
+    provider = next(command for command in provider_builds if command is not adapter)
+    assert f"nvidia.com/attribution-source-revision={expected_ref}" in adapter
+    assert f"org.opencontainers.image.revision={expected_ref}" in provider
     assert (
         adapter[adapter.index("--build-context") + 1]
         == f"attribution-client={source}/service/service-app/nvidia_attribution_client"
     )
+
+
+def test_attribution_e2e_uses_repository_pin_in_ci(build_environment):
+    """A stale pipeline override cannot select a different qualification checkout."""
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'source "$1"; printf "%s" "$ATTRIBUTION_SOURCE_REF"',
+            "fixture",
+            str(REPO_ROOT / "scripts/ci/e2e/env.sh"),
+        ],
+        env={
+            **build_environment,
+            "CI": "true",
+            "REPO_ROOT": str(REPO_ROOT),
+            "E2E_ATTRIBUTION_MODE": "available",
+            "ATTRIBUTION_SOURCE_REF": "a" * 40,
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ATTRIBUTION_PIN

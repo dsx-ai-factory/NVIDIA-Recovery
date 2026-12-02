@@ -27,7 +27,6 @@ IMAGE_BUILDER = REPO_ROOT / "scripts" / "build-images.sh"
 ATTRIBUTION_SERVICE_BUILDER = REPO_ROOT / "deploy" / "tilt" / "build-attribution-service.sh"
 LOCAL_ATTRIBUTION_SERVICE_DOCKERFILE = REPO_ROOT / "deploy" / "tilt" / "Dockerfile.attribution-service"
 ATTRIBUTION_SOURCE_URL = "git@github.com:dsx-ai-factory/attribution.git"
-ATTRIBUTION_SOURCE_REF = "7d6dff168bc282f471828fc8468e02de0df17480"
 ATTRIBUTION_SCENARIOS = {
     "03-attribution-modes",
     "10-simple-segfault",
@@ -115,13 +114,12 @@ def test_dag_scenarios_have_explicit_commit_and_nightly_tiers() -> None:
         assert source.count("@pytest.mark.nightly") == test_count, scenario
 
 
-def test_attribution_lane_runs_conditional_scenarios_from_pinned_source() -> None:
+def test_attribution_lane_runs_conditional_scenarios() -> None:
     job = _job_body(ATTRIBUTION_WORKFLOW.read_text(), "e2e-attribution")
 
     assert _scenario_allowlist(job) == ATTRIBUTION_SCENARIOS
     assert "E2E_ATTRIBUTION_MODE: available" in job
     assert ATTRIBUTION_SOURCE_URL in job
-    assert ATTRIBUTION_SOURCE_REF in job
 
 
 def test_e2e_surfaces_do_not_publish_legacy_provider_name() -> None:
