@@ -15,7 +15,7 @@ provider credentials. Its explicitly degraded E2E lane does not qualify the
 default Attribution-enabled release.
 
 Release builds and attribution qualification both default to the revision in
-[`deploy/tilt/attribution-source-ref`](../../deploy/tilt/attribution-source-ref).
+[`scripts/ci/attribution-source-ref`](../../scripts/ci/attribution-source-ref).
 Set `ATTRIBUTION_SOURCE_REF` to a full commit SHA to override the pin in a local
 build or CI. Set the same override for publishing and qualification when
 testing an alternate revision. The GitHub attribution workflow reads this

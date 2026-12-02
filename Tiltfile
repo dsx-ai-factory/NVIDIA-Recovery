@@ -419,7 +419,7 @@ if os.environ.get('DEPLOY_STACK', '1') != '':
     if attribution_mode == 'available':
         attribution_ref_script = 'scripts/ci/resolve-attribution-source-ref.sh'
         watch_file(attribution_ref_script)
-        watch_file(TILT_DIR + '/attribution-source-ref')
+        watch_file('scripts/ci/attribution-source-ref')
         attribution_source_ref = str(local(['bash', attribution_ref_script], quiet=True)).strip()
         attribution_source_dir = os.environ.get(
             'ATTRIBUTION_SOURCE_DIR',

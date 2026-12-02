@@ -16,7 +16,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).parents[2]
 IMAGE_BUILDER = REPO_ROOT / "scripts" / "build-images.sh"
-ATTRIBUTION_PIN = (REPO_ROOT / "deploy" / "tilt" / "attribution-source-ref").read_text().strip()
+ATTRIBUTION_PIN = (REPO_ROOT / "scripts" / "ci" / "attribution-source-ref").read_text().strip()
 PUBLIC_SERVICES = {
     "anomaly-detection-isolator",
     "api-gateway",
