@@ -14,10 +14,12 @@ Authorized source access remains necessary; public CI receives no private
 provider credentials. Its explicitly degraded E2E lane does not qualify the
 default Attribution-enabled release.
 
-Release builds and attribution qualification both read the revision from
+Release builds and attribution qualification both default to the revision in
 [`deploy/tilt/attribution-source-ref`](../../deploy/tilt/attribution-source-ref).
-CI uses this pin even if the pipeline supplies a different
-`ATTRIBUTION_SOURCE_REF`. Local builds can override it for development. The
+Set `ATTRIBUTION_SOURCE_REF` to a full commit SHA to override the pin in a local
+build or CI. Set the same override for publishing and qualification when
+testing an alternate revision. The GitHub attribution workflow reads this
+override from its Actions configuration variable. The
 published adapter image exposes the resolved revision in the
 `nvidia.com/attribution-source-revision` OCI label. The generated SDK is under
 `service/service-app/nvidia_attribution_client`, with the Python namespace

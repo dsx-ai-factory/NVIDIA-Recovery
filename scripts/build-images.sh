@@ -190,7 +190,7 @@ Environment:
   ATTRIBUTION_SOURCE_URL
                 Upstream attribution repository URL.
   ATTRIBUTION_SOURCE_REF
-                Local override for the pinned upstream commit SHA. CI uses the repository pin.
+                Optional override for the repository-pinned upstream commit SHA.
   ATTRIBUTION_SOURCE_DIR
                 Optional existing/cache checkout path outside this repository.
   ATTRIBUTION_SOURCE_DEPLOY_KEY

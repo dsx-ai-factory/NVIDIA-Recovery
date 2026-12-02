@@ -48,7 +48,7 @@ with open(os.environ["BUILD_COMMAND_LOG"], "a") as log:
     log.write(json.dumps([name, *args]) + "\\n")
 if name == "git" and os.environ.get("BUILD_PROVIDER_AVAILABLE") == "1":
     if args[-2:] == ["rev-parse", "HEAD"]:
-        print(os.environ["ATTRIBUTION_SOURCE_REF"])
+        print(os.environ["BUILD_PROVIDER_HEAD"])
     elif args[-3:] == ["config", "--get", "remote.origin.url"]:
         print(os.environ["ATTRIBUTION_SOURCE_URL"])
     elif args[-2:] != ["status", "--porcelain"]:
@@ -260,15 +260,16 @@ def test_unqualified_attribution_platform_is_rejected_before_building(build_envi
 
 @pytest.mark.parametrize("mode", ("--load", "--publish"))
 @pytest.mark.parametrize("entrypoint", ("script", "make"))
-@pytest.mark.parametrize("ci", ("", "true"))
-def test_default_build_includes_provider_and_adapter(build_environment, mode, entrypoint, ci):
+@pytest.mark.parametrize("override", ("", "a" * 40))
+def test_default_build_includes_provider_and_adapter(build_environment, mode, entrypoint, override):
     """A validated provider checkout feeds both images in the default build."""
     environment = {
         key: value for key, value in build_environment.items() if key not in {"ATTRIBUTION_ENABLED", "PLATFORMS"}
     }
-    override = "a" * 40
-    environment.update(BUILD_PROVIDER_AVAILABLE="1", ATTRIBUTION_SOURCE_REF=override, CI=ci)
-    expected_ref = ATTRIBUTION_PIN if ci else override
+    expected_ref = override or ATTRIBUTION_PIN
+    environment.update(
+        BUILD_PROVIDER_AVAILABLE="1", BUILD_PROVIDER_HEAD=expected_ref, ATTRIBUTION_SOURCE_REF=override, CI="true"
+    )
     source = Path(environment["ATTRIBUTION_SOURCE_DIR"])
     for directory in (
         "service/attribution-lib",
@@ -312,8 +313,9 @@ def test_default_build_includes_provider_and_adapter(build_environment, mode, en
     )
 
 
-def test_attribution_e2e_uses_repository_pin_in_ci(build_environment):
-    """A stale pipeline override cannot select a different qualification checkout."""
+@pytest.mark.parametrize("override", ("", "a" * 40))
+def test_attribution_e2e_uses_pin_or_explicit_override_in_ci(build_environment, override):
+    """Qualification follows the same source selection as publishing."""
     result = subprocess.run(
         [
             "bash",
@@ -327,7 +329,7 @@ def test_attribution_e2e_uses_repository_pin_in_ci(build_environment):
             "CI": "true",
             "REPO_ROOT": str(REPO_ROOT),
             "E2E_ATTRIBUTION_MODE": "available",
-            "ATTRIBUTION_SOURCE_REF": "a" * 40,
+            "ATTRIBUTION_SOURCE_REF": override,
         },
         capture_output=True,
         text=True,
@@ -335,4 +337,4 @@ def test_attribution_e2e_uses_repository_pin_in_ci(build_environment):
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout == ATTRIBUTION_PIN
+    assert result.stdout == (override or ATTRIBUTION_PIN)
