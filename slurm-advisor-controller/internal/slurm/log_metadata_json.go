@@ -39,9 +39,10 @@ func (s *slurmCluster) queryJSONLogPaths(
 // and no steps, and Slurm still expands its output pattern without a node:
 // after requeuehold and scancel of the held attempt, %N expanded to "None".
 // The attempt wrote no logs, so none of its paths are collected. A record that
-// lacks a start time but has steps did run and keeps its paths.
-func allocationNeverStarted(allocation SacctJob, stepCount int) bool {
-	return !isConcreteSlurmUnixTime(allocation.Time.Start) && stepCount == 0
+// lacks a start time but has any step, including batch or extern, did run and
+// keeps its paths.
+func allocationNeverStarted(allocation SacctJob, hasSteps bool) bool {
+	return !isConcreteSlurmUnixTime(allocation.Time.Start) && !hasSteps
 }
 
 // logPathsFromSacct extracts expanded paths using the same allocation
@@ -61,7 +62,7 @@ func logPathsFromSacct(data []byte) (map[cluster.JobAttemptRef]sacctAttemptLogPa
 			var rawParent []string
 			var rawSteps []string
 			for _, allocation := range attempt {
-				if allocationNeverStarted(allocation, len(allocation.Steps)) {
+				if allocationNeverStarted(allocation, len(allocation.Steps) > 0) {
 					continue
 				}
 				if allocation.StdoutExpanded != "" {

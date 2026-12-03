@@ -140,14 +140,16 @@ func TestLegacyFinalizedLogMetadataUsesOneQuery(t *testing.T) {
 // A missing start time in a historical allocation must not suppress discovery
 // for the job. Reused step IDs still belong to their allocation's DBIndex.
 // An attempt with steps ran even when its start time is missing, so it keeps
-// its paths. An attempt with neither a start time nor steps never ran: Slurm
-// expands its output pattern without a node, and the file was never written.
+// its paths; a batch step alone is enough evidence. An attempt with neither a
+// start time nor steps never ran: Slurm expands its output pattern without a
+// node, and the file was never written.
 func TestLegacyFinalizedLogMetadataMissingStartTimes(t *testing.T) {
 	status := []byte(`{"jobs":[
 		{"job_id":12345,"state":{"current":"COMPLETED"},"time":{"submission":10,"start":20,"end":30}},
 		{"job_id":12345,"state":{"current":"FAILED"},"time":{"submission":40,"start":0,"end":60}},
 		{"job_id":12345,"state":{"current":"COMPLETED"},"time":{"submission":70,"start":80,"end":90}},
-		{"job_id":12345,"state":{"current":"CANCELLED"},"time":{"submission":100,"start":0,"end":110}}
+		{"job_id":12345,"state":{"current":"CANCELLED"},"time":{"submission":100,"start":0,"end":110}},
+		{"job_id":12345,"state":{"current":"FAILED"},"time":{"submission":120,"start":0,"end":130}}
 	]}`)
 	text := "12345|901|10|20|/work|12345|training|sbatch -o /logs/parent-0.out script\n" +
 		"12345.0|901|21|21||12345.0|train|srun -o /logs/step-0.out train\n" +
@@ -155,7 +157,9 @@ func TestLegacyFinalizedLogMetadataMissingStartTimes(t *testing.T) {
 		"12345.0|902|45|45||12345.0|train|srun -o /logs/step-1.out train\n" +
 		"12345|903|70|80|/work|12345|training|sbatch -o /logs/parent-2.out script\n" +
 		"12345.0|903|81|81||12345.0|train|srun -o /logs/step-2.out train\n" +
-		"12345|904|100|Unknown|/work|12345|training|sbatch -o /logs/parent-3.out script\n"
+		"12345|904|100|Unknown|/work|12345|training|sbatch -o /logs/parent-3.out script\n" +
+		"12345|905|120|Unknown|/work|12345|training|sbatch -o /logs/parent-4.out script\n" +
+		"12345.batch|905|121|121||12345.batch|batch|\n"
 	statusArgs := []string{"sacct", "-Xj", "12345", "--duplicates", "--json"}
 	executor := newScriptedLogExecutor(map[string][]commandResult{
 		commandKey([]string{"sacct", "--version"}): {{output: []byte("slurm 23.02.7\n")}},
@@ -169,6 +173,7 @@ func TestLegacyFinalizedLogMetadataMissingStartTimes(t *testing.T) {
 	refs := []cluster.JobAttemptRef{
 		{JobID: "12345"}, {JobID: "12345", AttemptIndex: 1},
 		{JobID: "12345", AttemptIndex: 2}, {JobID: "12345", AttemptIndex: 3},
+		{JobID: "12345", AttemptIndex: 4},
 	}
 	jobs, err := s.FinalizedJobs(context.Background(), refs)
 	if err != nil || len(jobs) != len(refs) {
@@ -179,6 +184,7 @@ func TestLegacyFinalizedLogMetadataMissingStartTimes(t *testing.T) {
 		{"/logs/parent-1.out", "/logs/step-1.out"},
 		{"/logs/parent-2.out", "/logs/step-2.out"},
 		nil,
+		{"/logs/parent-4.out"},
 	}
 	for i, job := range jobs {
 		if job.JobID != refs[i].JobID || job.AttemptIndex != refs[i].AttemptIndex ||
