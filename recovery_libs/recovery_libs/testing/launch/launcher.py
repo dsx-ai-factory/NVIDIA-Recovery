@@ -9,7 +9,7 @@ import json
 import re
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any, Protocol
@@ -104,7 +104,8 @@ class SlurmLauncher:
         record = self._client.get(job_id=job_id)
         if record is None:
             raise JobNotFound(job_id)
-        return job_from_record(record)
+        # Slurm reports a numeric allocation ID even when queried by array/task selector.
+        return replace(job_from_record(record), job_id=job_id)
 
     @traced("launcher.history")
     def history(self, *, job_id: str) -> Job:
@@ -113,7 +114,7 @@ class SlurmLauncher:
         record = self._client.accounting(job_id=job_id)
         if record is None:
             raise JobNotFound(job_id)
-        return job_from_accounting(record)
+        return replace(job_from_accounting(record), job_id=job_id)
 
     @traced("launcher.wait")
     def wait(self, *, job_id: str, until: Callable[[Job], bool], timeout: float) -> Job:
