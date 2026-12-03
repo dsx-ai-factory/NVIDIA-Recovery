@@ -70,7 +70,7 @@ from recovery_libs.schema.job_manager.models import (
 )
 from recovery_libs.schema.watcher.model import Attributes, Event
 from recovery_libs.storage.attribution_storage import AttributionStorage
-from recovery_libs.storage.base import RecoveryStorageException
+from recovery_libs.storage.base import RecoveryStorageException, RecoveryStorageInputValidationError
 from recovery_libs.storage.dataclass import (
     AdviceRecord,
     ApplicationIntentionRecord,
@@ -1264,6 +1264,34 @@ class JobManager:
         )
         return True
 
+    def _resolve_checkpoint_job(self, source_job_id: str) -> SlurmJobExecutionRecord | None:
+        """Resolve individual checkpoint ownership using the registered group mode."""
+        group_member = self.storage.read_job_group_member(job_group_id=source_job_id)
+        exact = self.storage.read_job_record(job_id=source_job_id)
+        alias = self.storage.read_job_by_canonical_id(canonical_job_id=source_job_id)
+        if exact is not None and alias is not None and exact.job_id != alias.job_id:
+            raise RecoveryStorageInputValidationError(f"Conflicting checkpoint owners for {source_job_id}")
+        # Prefer the direct job ID when present. Use the raw alias as a fallback.
+        job = exact or alias
+        # The group representative supplies mode only. The resolved job remains
+        # the target for an independent save and supplies mode if no group matched.
+        member = group_member or job
+        if member is None or member.job_group_id is None:
+            return job
+
+        if group_member is not None and job is not None and job.job_group_id != member.job_group_id:
+            raise RecoveryStorageInputValidationError(f"Conflicting checkpoint group for {source_job_id}")
+        if member.aps_spec is None or (job is not None and job.aps_spec is None):
+            return None
+
+        coordinated = member.aps_spec.nvrx in ("enabled", "true")
+        if job is not None and job.aps_spec is not None and (job.aps_spec.nvrx in ("enabled", "true")) != coordinated:
+            raise RecoveryStorageInputValidationError(f"Conflicting checkpoint execution mode for {source_job_id}")
+        if coordinated:
+            logger.info("Checkpoint for coordinated group %s cannot be applied to a task", member.job_group_id)
+            return None
+        return job
+
     def _find_matching_job_attempt_for_event(self, job_id: str, event: Event) -> SlurmJobExecutionRecord | None:
         """
         Find the matching job attempt for the given event using a three-tier strategy:
@@ -1496,9 +1524,31 @@ class JobManager:
                         span.set_status(Status(StatusCode.ERROR, "Event.attributes.job_id is empty."))
                         return
 
-                    matching_job_record = self._find_matching_job_attempt_for_event(
-                        job_id=watcher_event.attributes.job_id, event=watcher_event
-                    )
+                    # A load is informational. Only a save records recovery progress.
+                    if watcher_event.type == EventType.CHECKPOINTLOAD:
+                        logger.info("Received checkpoint load event %s", watcher_event.attributes.uuid)
+                        span.set_status(StatusCode.OK)
+                        return
+
+                    source_job_id = watcher_event.attributes.job_id
+                    if watcher_event.type == EventType.CHECKPOINTSAVE:
+                        job = self._resolve_checkpoint_job(source_job_id)
+                        matching_job_record = (
+                            self._find_matching_job_attempt_for_event(job_id=job.job_id, event=watcher_event)
+                            if job is not None
+                            else None
+                        )
+                        if (
+                            matching_job_record is not None
+                            and source_job_id != matching_job_record.job_id
+                            and matching_job_record.canonical_job_id != source_job_id
+                        ):
+                            # A historical alias alone cannot authorize a different attempt's save.
+                            matching_job_record = None
+                    else:
+                        matching_job_record = self._find_matching_job_attempt_for_event(
+                            job_id=source_job_id, event=watcher_event
+                        )
 
                     # When no matching job record was found, the message will be sent to a dead-letter queue to wait for
                     # some time before gets re-routed back to try again. The total number of requests will be tracked
@@ -1524,24 +1574,15 @@ class JobManager:
                                 ),
                                 uuid=watcher_event.attributes.uuid,
                             )
-                            matching_job_record.checkpoints = matching_job_record.checkpoints or []
-                            if not any(
-                                existing.uuid == checkpoint.uuid for existing in matching_job_record.checkpoints
-                            ):
-                                matching_job_record.checkpoints.append(checkpoint)
-
                             logger.info("Persisting a job checkpoint event in storage.")
-                            self.update_job_record(
-                                job_id=watcher_event.attributes.job_id,
+                            result = self.storage.update_job_record(
+                                job_id=matching_job_record.job_id,
                                 job_attempt_index=matching_job_record.job_attempt_index,
-                                checkpoints=matching_job_record.checkpoints,
+                                append_checkpoint=checkpoint,
                                 last_updated_at=datetime.now(tz=UTC),
                             )
-
-                        case EventType.CHECKPOINTLOAD:
-                            logger.info(
-                                f"Received checkpoint load event {watcher_event.type}, logging it only and not persisting it in the storage"
-                            )
+                            if result.updated_record is None:
+                                raise RecoveryStorageException("Checkpoint attempt disappeared before persistence")
 
                         case _:
                             ANOMALY_MESSAGE_RECEIVED_COUNTER.inc(1)
@@ -1576,11 +1617,8 @@ class JobManager:
                                 watcher_event=watcher_event,
                             )
 
-                    if watcher_event.type in (EventType.CHECKPOINTSAVE, EventType.CHECKPOINTLOAD):
-                        self.persist_anomaly_advice(matching_job_record, watcher_event)
-
                     span.set_status(StatusCode.OK)
-                except RecoveryStorageException as e:
+                except (RecoveryStorageException, RecoveryStorageInputValidationError) as e:
                     logger.exception(
                         f"Watcher event persistence failed. Raw message: {body.decode()}",
                         extra={"error": str(e)},

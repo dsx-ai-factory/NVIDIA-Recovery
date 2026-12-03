@@ -47,21 +47,17 @@ Repository inspection at `8cb8739` found reusable partial support:
 - [Job publication](../../slurm-advisor-controller/internal/heimdall/upsert.go)
   already carries the four Slurm identity keys in scheduler metadata.
 - [Job Manager metadata projection](../../job_manager/job_manager/job_scheduler_metadata.py)
-  projects Slurm metadata into existing typed fields, but does not yet project
-  `slurm_array_job_id` into `job_group_id`. Job records and `/job_groups` already
-  support the generic grouping relationship.
+  projects `slurm_array_job_id` into `job_group_id`. Job records and
+  `/job_groups` expose that grouping relationship.
 - [Retry policy](../../recovery_libs/recovery_libs/advice/requeue.py) evaluates
   the attempt index and checkpoint history selected by `job_id`. Correct task
   identity can reuse this policy without a new array budget.
 - [Job Manager event matching](../../job_manager/job_manager/service.py)
-  starts from the supplied event job ID and writes checkpoint saves using that
-  label. Both matching and persistence must use the resolved task identity.
-- [Watcher identity](../../watcher/watcher/lib/utils/job.py) and
-  [audit creation](../../watcher/watcher/lib/utils/audit.py) also need the resolved
-  identity before deduplication and audit construction.
-- [Job audit snapshots](../../job_manager/job_manager/audit/job_changes.py)
-  intentionally exclude checkpoints, so association needs an explicit audit
-  event rather than expanding the Job snapshot.
+  resolves checkpoint ownership using registered job and group records, then
+  uses the resolved task ID to match and update the attempt.
+- Watcher forwards the original checkpoint event. Checkpoint detections and
+  associations are omitted from the audit trail under
+  [ADR 0063](../decisions/0063-resolve-checkpoint-ownership-in-job-manager.md).
 
 The Warthog reference inspected for this proposal is
 `warthog_libs/warthog_libs/storage/dataclass.py`: `parse_slurm_int`,
@@ -87,7 +83,7 @@ and production array recovery requires phase 5 qualification.
 | 2: Task identity | Normalize SAC `squeue`/`sacct` parsing, preserve metadata through publication and backend round trips, and validate conflicting identity at the owning boundary. Extend Job Manager's `project_job_scheduler_fields()` to project `slurm_array_job_id` into the existing `job_group_id` field. | Both numeric representations produce the same task ID; task zero survives; synthetic ranges and invalid identities produce no actionable job; array tasks share their array ID as group ID while standalone IDs remain unchanged. |
 | 3a: Task recovery reuse | Reuse the existing standalone recovery business logic with canonical task identity from PR #62; change production logic only if isolation tests expose a gap. | Two siblings have independent retry allowances and checkpoint-history queries; command retry/bootstrap, scheduler selectors, and watchdog timers remain task-specific. |
 | 3b: Generic recovery hardening | Separately strengthen accounting reconstruction, successor discovery, snapshot precedence, identity validation, and log ownership for standalone jobs and array tasks. These are observation/ownership safeguards, not a new array recovery sequence. | Partial/reordered history cannot misidentify attempts; delayed Advice cannot mutate a successor; conflicting identity and ambiguous log ownership fail closed. Document format compatibility and remaining limitations explicitly. |
-| 4: Checkpoint association | Normalize event identity at Slurm ingestion and backend compatibility boundaries before Watcher lookups/deduplication and JM matching/writes. Add explicit checkpoint-association audits. | Save/load events and their audits resolve to the same task attempt; delayed registration retries; ambiguous events do not alter progress; sibling checkpoints cannot postpone another task's stop decision. |
+| 4: Checkpoint association | Resolve the checkpoint owner in Job Manager using the registered mode and indexed task alias under [ADR 0063](../decisions/0063-resolve-checkpoint-ownership-in-job-manager.md). Persist saves against the resolved attempt. | Saves update the matching task attempt; loads leave saved progress unchanged; delayed registration retries; ambiguous events do not alter progress; sibling checkpoints cannot postpone another task's stop decision. |
 | 5: End-to-end qualification | Close audit propagation/query gaps across producers, update the release audit catalog, add isolated array scenarios, and update current support/operations documentation. | Real task failures, checkpoint ingestion, persisted audit reads, and unaffected siblings are demonstrated through production interfaces. |
 
 Tests that prove a change belong in its owning PR; the final PR adds integration
@@ -153,8 +149,8 @@ identity fields or new persistence model are needed.
   explicit attempts awaiting registration, delayed events from an older attempt,
   and duplicate delivery. Checkpoint loads must not count as saved progress.
 - Query persisted audits through the authenticated gateway by task ID and by
-  exact attempt UUID. Verify detection, checkpoint association, decision, action,
-  and terminal outcomes where the scenario exercises them. Task A queries must
+  exact attempt UUID. Verify anomaly detection, decisions, actions, and terminal
+  outcomes where the scenario exercises them. Task A queries must
   exclude B; whole-job reads for A must include A's retries. Verify audit payload
   identity agrees with its envelope and sibling event deduplication is separate.
 - Keep ordinary jobs, observe mode, environment/partition admission, action
@@ -171,8 +167,8 @@ metadata text. Scheduler-action changes require human review.
 
 ## Rollout and Compatibility
 
-Deploy event/metadata readers and checkpoint audit payload support before
-enabling their producers. Qualify every deployed Slurm JSON version using
+Deploy event and metadata readers before enabling their producers.
+Qualify every deployed Slurm JSON version using
 captured, sanitized output. Recovery is Advice-only (ADR 0045); the eager
 compatibility path has been removed. Backend retry and checkpoint stop policy
 precede creation of a successor.
@@ -183,8 +179,8 @@ is a rollout prerequisite, not an automatic runtime exemption implemented by
 phase 3a. Keep production array recovery disabled until the remaining accounting,
 checkpoint-association, and phase 5 qualification requirements are satisfied.
 
-Reuse the existing `job_group_id` column and group queries; no new array-specific
-database columns or tables are planned. Before enabling array recovery, inspect
+Apply the indexed `canonical_job_id` migration before deploying the new Job
+Manager consumer. Coordinated group event storage is deferred. Before enabling array recovery, inspect
 existing array-related records for raw-ID/composite-ID
 duplicates and missing identity metadata. Preserve historical IDs and audit
 records; if reconciliation is needed, design and review it separately instead
