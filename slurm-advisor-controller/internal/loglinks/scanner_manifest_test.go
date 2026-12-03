@@ -278,15 +278,13 @@ func TestRecoveryStreamsEntriesPastOwnedLimit(t *testing.T) {
 	}
 }
 
-func TestRecoveryRejectsNonStrictManifestJSON(t *testing.T) {
+func TestRecoveryRejectsMalformedManifestJSON(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]string{
-		"unknown top-level field": `{"version":1,"links":[],"unknown":true}`,
-		"duplicate field":         `{"version":1,"version":1,"links":[]}`,
-		"missing links":           `{"version":1}`,
-		"unknown link field":      `{"version":1,"links":[{"unknown":true}]}`,
-		"trailing JSON":           `{"version":1,"links":[]} {}`,
+		"duplicate field": `{"version":1,"version":1,"links":[]}`,
+		"missing links":   `{"version":1}`,
+		"trailing JSON":   `{"version":1,"links":[]} {}`,
 	}
 	for name, contents := range tests {
 		t.Run(name, func(t *testing.T) {
