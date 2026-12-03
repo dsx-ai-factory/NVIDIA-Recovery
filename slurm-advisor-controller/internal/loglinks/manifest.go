@@ -16,6 +16,8 @@ import (
 	"github.com/cockroachdb/errors"
 )
 
+// manifestVersion changes only for an incompatible format change. Add new
+// fields as optional; controllers that do not know them ignore them.
 const manifestVersion = 1
 
 type linkOrigin string
@@ -35,6 +37,9 @@ type manifestRecord struct {
 	Target       string `json:"target"`
 	JobID        string `json:"job_id"`
 	AttemptIndex int32  `json:"attempt_index"`
+	// SubmitTime is present only for generated names, allowing recovery to verify
+	// the name without adopting arbitrary symlinks or relying on the current flag.
+	SubmitTime time.Time `json:"submit_time,omitzero"`
 	// An empty origin is accepted only for conservative recovery of manifests
 	// written before origin tracking was introduced. It behaves like a primary
 	// record until the exact target is observed again.
@@ -77,8 +82,8 @@ func recoverManifest(config Config) (map[string]manifestRecord, RecoveryReport) 
 	}
 	defer func() { _ = file.Close() }()
 
+	// Ignore unknown fields so manifests from newer controllers stay readable.
 	decoder := json.NewDecoder(io.LimitReader(file, manifestSizeLimit(config)+1))
-	decoder.DisallowUnknownFields()
 	decoded, report, err := decodeManifest(decoder, config)
 	if err != nil {
 		return owned, RecoveryReport{ManifestError: true}
@@ -132,7 +137,10 @@ func decodeManifest(
 				return nil, report, err
 			}
 		default:
-			return nil, report, errors.New("manifest contains an unknown field")
+			var ignored json.RawMessage
+			if err := decoder.Decode(&ignored); err != nil {
+				return nil, report, errors.Wrap(err, "skip unknown manifest field")
+			}
 		}
 	}
 	closing, err := decoder.Token()
@@ -222,8 +230,19 @@ func validateManifestRecord(config Config, record manifestRecord) error {
 	if err != nil {
 		return errors.Wrap(err, "validate manifest target")
 	}
-	if target != record.Target || filepath.Base(target) != record.Name {
-		return errors.New("manifest entry target does not match its name")
+	if target != record.Target {
+		return errors.New("manifest entry target is not normalized")
+	}
+	if filepath.Base(target) == record.Name && !record.SubmitTime.IsZero() {
+		return errors.New("basename manifest entry contains a submission time")
+	}
+	if filepath.Base(target) != record.Name {
+		name, renamed, err := Name(Target{
+			JobID: record.JobID, AttemptIndex: record.AttemptIndex, SubmitTime: record.SubmitTime,
+		}, target, true)
+		if err != nil || !renamed || name != record.Name || record.Origin != linkOriginPrimary {
+			return errors.New("manifest entry target does not match its name")
+		}
 	}
 	if record.JobID == "" || len(record.JobID) > config.MaxPathLength || record.AttemptIndex < 0 {
 		return errors.New("manifest entry job identity is invalid")

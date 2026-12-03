@@ -63,15 +63,6 @@ attribution_source_url = os.environ.get(
     'ATTRIBUTION_SOURCE_URL',
     'https://github.com/dsx-ai-factory/attribution.git',
 )
-attribution_source_ref = os.environ.get(
-    'ATTRIBUTION_SOURCE_REF',
-    '7d6dff168bc282f471828fc8468e02de0df17480',
-)
-attribution_source_dir = os.environ.get(
-    'ATTRIBUTION_SOURCE_DIR',
-    '/tmp/heimdall-attribution-source-' + attribution_source_ref[:12],
-)
-
 tilt_upsert_timeout = os.environ.get('TILT_K8S_UPSERT_TIMEOUT_SECS', '') or service_wait_timeout or '2400'
 tilt_max_parallel_updates = os.environ.get('TILT_MAX_PARALLEL_UPDATES', '') or '2'
 update_settings(
@@ -426,6 +417,14 @@ if os.environ.get('DEPLOY_STACK', '1') != '':
         watch_file(path)
 
     if attribution_mode == 'available':
+        attribution_ref_script = 'scripts/ci/resolve-attribution-source-ref.sh'
+        watch_file(attribution_ref_script)
+        watch_file('scripts/ci/attribution-source-ref')
+        attribution_source_ref = str(local(['bash', attribution_ref_script], quiet=True)).strip()
+        attribution_source_dir = os.environ.get(
+            'ATTRIBUTION_SOURCE_DIR',
+            '/tmp/heimdall-attribution-source-' + attribution_source_ref[:12],
+        )
         # Missing enabled source fails here before deploying a partial stack.
         local([
             attribution_prepare_script,

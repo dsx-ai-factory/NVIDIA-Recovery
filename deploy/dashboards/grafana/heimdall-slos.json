@@ -1185,6 +1185,52 @@
         "type": "prometheus",
         "uid": "${prometheus}"
       },
+      "description": "Successful publications of scheduler-rejected Advice over the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 8,
+        "y": 51
+      },
+      "id": 59,
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${prometheus}"
+          },
+          "editorMode": "code",
+          "expr": "sum(increase(slurm_advisor_controller_advice_status_publications_total{environment=~\"${environment_var:regex}\",disposition=\"ABANDONED\",reason=\"ADVICE_REJECTED\",outcome=\"success\"}[$__range]))",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Scheduler-Rejected Advice",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
       "fieldConfig": {
         "defaults": {
           "color": {
