@@ -100,7 +100,8 @@ ci_go_packages() {
         "api-gateway" \
         "advice-operator" \
         "slurm-advisor-controller" \
-        "kubernetes-job-controller"
+        "kubernetes-job-controller" \
+        "kubernetes-enrollment"
 }
 
 ci_go_package_dir() {
@@ -109,6 +110,7 @@ ci_go_package_dir() {
         advice-operator) echo "advice-operator" ;;
         slurm-advisor-controller) echo "slurm-advisor-controller" ;;
         kubernetes-job-controller) echo "kubernetes-job-controller" ;;
+        kubernetes-enrollment) echo "kubernetes-enrollment" ;;
         workload-map) echo "tests/workload_map" ;;
         *)
             echo "unsupported Go package: $1" >&2
