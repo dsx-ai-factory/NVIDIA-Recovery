@@ -16,6 +16,7 @@ import (
 	pb "github.com/dsx-ai-factory/nvidia-recovery/api-gateway/gen/go/heimdall/v1"
 	"github.com/google/uuid"
 	"go.uber.org/zap/zaptest"
+	"google.golang.org/grpc/codes"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -63,6 +64,14 @@ func TestManagerAgainstAPIServer(t *testing.T) {
 		}
 	})
 
+	// The publisher was stopped while the JobSet advanced twice. Only
+	// attempt zero was previously published; attempt one has no evidence.
+	resumed := create(t, c.kube, newWorkload(jobSetKind, envtestNamespace, "restarted-while-stopped", uuid.NewString(), true))
+	setRestartCount(t, c.kube, resumed, 2)
+	c.gateway.locked(func() {
+		openRow(c.gateway, resumed.GetNamespace(), resumed.GetKind(), resumed.GetAPIVersion(), resumed.GetName(), string(resumed.GetUID()), jobID(resumed), 0, "old-node")
+	})
+
 	c.startManager(t)
 
 	t.Run("startup closes only workload UIDs absent from the API server", func(t *testing.T) {
@@ -85,13 +94,27 @@ func TestManagerAgainstAPIServer(t *testing.T) {
 		}
 	})
 
+	t.Run("startup recovers the durable JobSet generation without fabricating missed history", func(t *testing.T) {
+		_, closed := c.writes.await(t, "superseded attempt", withNodes(attemptIn(resumed, 0, pb.JobStatus_JOB_STATUS_FAILED), "old-node"))
+		if closed.GetSchedulerMetadata().GetFields()[kubernetesEndTime] != nil {
+			t.Fatal("a restart counter does not give the old attempt an end timestamp")
+		}
+		_, current := c.writes.await(t, "current durable execution", attemptIn(resumed, 2, pb.JobStatus_JOB_STATUS_PENDING))
+		if current.GetSchedulerMetadata().GetFields()[kubernetesStartTime] != nil {
+			t.Fatal("a restart counter does not start containers")
+		}
+		if row := c.gateway.row(attemptID(jobID(resumed), 1)); row != nil {
+			t.Fatalf("publisher invented an observation for a missed generation: %v", row)
+		}
+	})
+
 	t.Run("publishes an enrolled workload with its API server identity", func(t *testing.T) {
 		w := newWorkload(pyTorchJobKind, envtestNamespace, "published", uuid.NewString(), true)
-		w.SetLabels(map[string]string{jobIDLabel: jobID(w), enrollmentLabel: "true", attemptLabel: "1"})
+		w.SetLabels(map[string]string{jobIDLabel: jobID(w), enrollmentLabel: "true", "recovery.nvidia.com/attempt-index": "1"})
 		create(t, c.kube, w)
-		_, got := c.writes.await(t, "publication", attemptIn(w, 1, pb.JobStatus_JOB_STATUS_PENDING))
+		_, got := c.writes.await(t, "publication", attemptIn(w, 0, pb.JobStatus_JOB_STATUS_PENDING))
 
-		if got.GetJobId() != jobID(w) || got.GetWorkflowId() != jobID(w) || got.GetAttemptIndex() != 1 || got.GetJobName() != w.GetName() {
+		if got.GetJobId() != jobID(w) || got.GetWorkflowId() != jobID(w) || got.GetAttemptIndex() != 0 || got.GetJobName() != w.GetName() {
 			t.Errorf("identity = job %q workflow %q attempt %d name %q", got.GetJobId(), got.GetWorkflowId(), got.GetAttemptIndex(), got.GetJobName())
 		}
 		want := map[string]string{
@@ -157,6 +180,95 @@ func TestManagerAgainstAPIServer(t *testing.T) {
 		c.writes.await(t, "JobSet worker node", withNodes(attemptIn(w, 0, pb.JobStatus_JOB_STATUS_PENDING), "node-j"))
 	})
 
+	t.Run("global JobSet restart separates overlapping worker evidence", func(t *testing.T) {
+		w := create(t, c.kube, newWorkload(jobSetKind, envtestNamespace, "retry", uuid.NewString(), true))
+		old := create(t, c.kube, childJob(w, "retry-old"))
+		oldPod := create(t, c.kube, workerPod(old, batchJobKind, "retry-old-pod", "old-node", jobID(w)))
+		start := time.Now().UTC().Truncate(time.Second)
+		setPodSandboxCondition(t, c.kube, oldPod, corev1.ConditionTrue, start)
+		c.writes.await(t, "old execution and timestamp", withTime(
+			withNodes(attemptIn(w, 0, pb.JobStatus_JOB_STATUS_PENDING), "old-node"), kubernetesStartTime, start))
+
+		next := childJob(w, "retry-new")
+		next.Labels[jobSetRestartLabel] = "1"
+		create(t, c.kube, next)
+		newPod := create(t, c.kube, workerPod(next, batchJobKind, "retry-new-pod", "new-node", jobID(w)))
+		setPodSandboxCondition(t, c.kube, newPod, corev1.ConditionTrue, start.Add(time.Second))
+		unknown := childJob(w, "retry-unknown")
+		delete(unknown.Labels, jobSetRestartLabel)
+		create(t, c.kube, unknown)
+		create(t, c.kube, workerPod(unknown, batchJobKind, "retry-unknown-pod", "unknown-node", jobID(w)))
+
+		setRestartCount(t, c.kube, w, 1)
+		_, closed := c.writes.await(t, "failed old execution", withTime(
+			withNodes(attemptIn(w, 0, pb.JobStatus_JOB_STATUS_FAILED), "old-node"), kubernetesStartTime, start))
+		if closed.GetSchedulerMetadata().GetFields()[kubernetesEndTime] != nil {
+			t.Fatal("the old execution's exact end is unknown")
+		}
+		c.writes.await(t, "new execution on its own node", withTime(
+			withNodes(attemptIn(w, 1, pb.JobStatus_JOB_STATUS_PENDING), "new-node"), kubernetesStartTime, start.Add(time.Second)))
+
+		end := start.Add(2 * time.Second)
+		conditions := []any{map[string]any{
+			"type": "Completed", "status": "True", "reason": "AllJobsCompleted",
+			"lastTransitionTime": end.Format(time.RFC3339Nano),
+		}}
+		if err := unstructured.SetNestedSlice(w.Object, conditions, "status", "conditions"); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.kube.Status().Update(t.Context(), w); err != nil {
+			t.Fatal(err)
+		}
+		c.writes.await(t, "native terminal timestamp for the new execution", withTime(
+			withNodes(attemptIn(w, 1, pb.JobStatus_JOB_STATUS_COMPLETED), "new-node"), kubernetesEndTime, end))
+	})
+
+	t.Run("PyTorchJob container retry keeps one attempt and accepts late terminal time", func(t *testing.T) {
+		w, _ := c.publish(t, "container-retry")
+		pod := create(t, c.kube, workerPod(w, pyTorchJobKind, "container-retry-worker", "worker-node", jobID(w)))
+		start := time.Now().UTC().Truncate(time.Second)
+		pod.Status.StartTime = new(metav1.NewTime(start.Add(-time.Second)))
+		setPodSandboxCondition(t, c.kube, pod, corev1.ConditionFalse, start.Add(-time.Second))
+		_, pending := c.writes.await(t, "placed worker", withNodes(
+			attemptIn(w, 0, pb.JobStatus_JOB_STATUS_PENDING), "worker-node"))
+		if pending.GetSchedulerMetadata().GetFields()[kubernetesStartTime] != nil {
+			t.Fatal("kubelet acceptance and sandbox setup do not supply a sandbox-ready timestamp")
+		}
+		setPodSandboxCondition(t, c.kube, pod, corev1.ConditionTrue, start)
+		c.writes.await(t, "sandbox ready while the worker has yet to run", withTime(
+			withNodes(attemptIn(w, 0, pb.JobStatus_JOB_STATUS_PENDING), "worker-node"), kubernetesStartTime, start))
+
+		// A later sandbox-ready transition or container retry must preserve
+		// the earliest ready timestamp and stay in the same attempt.
+		pod.Status.Phase = corev1.PodRunning
+		pod.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: "worker", Image: "worker", RestartCount: 1}}
+		setPodSandboxCondition(t, c.kube, pod, corev1.ConditionTrue, start.Add(time.Second))
+		setCondition(w, "Failed")
+		if err := c.kube.Status().Update(t.Context(), w); err != nil {
+			t.Fatal(err)
+		}
+		_, ended := c.writes.await(t, "terminal state of the same attempt", withTime(
+			withNodes(attemptIn(w, 0, pb.JobStatus_JOB_STATUS_FAILED), "worker-node"), kubernetesStartTime, start))
+		if ended.GetSchedulerMetadata().GetFields()[kubernetesEndTime] != nil {
+			t.Fatal("the terminal flag alone does not give an end time")
+		}
+
+		// Simulate an ambiguous reply for an enrichment that did not commit.
+		c.gateway.failNext(codes.Unavailable, false)
+		end := start.Add(2 * time.Second)
+		if err := unstructured.SetNestedField(w.Object, end.Format(time.RFC3339), "status", "completionTime"); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.kube.Status().Update(t.Context(), w); err != nil {
+			t.Fatal(err)
+		}
+		c.writes.await(t, "retried terminal timestamp", withTime(
+			withNodes(attemptIn(w, 0, pb.JobStatus_JOB_STATUS_FAILED), "worker-node"), kubernetesEndTime, end))
+		if row := c.gateway.row(attemptID(jobID(w), 1)); row != nil {
+			t.Fatalf("container retry created a new workload attempt: %v", row)
+		}
+	})
+
 	t.Run("deletion closes the attempt with its last known nodes", func(t *testing.T) {
 		w, _ := c.publish(t, "deleted")
 		create(t, c.kube, workerPod(w, pyTorchJobKind, "deleted-worker-0", "node-c", jobID(w)))
@@ -211,6 +323,7 @@ func startCluster(t *testing.T) *envtestCluster {
 	env := &envtest.Environment{
 		CRDDirectoryPaths:     []string{filepath.Join("testdata", "crds")},
 		ErrorIfCRDPathMissing: true,
+		UseExistingCluster:    new(false),
 	}
 	cfg, err := env.Start()
 	if err != nil {
@@ -341,10 +454,36 @@ func workerPod(owner client.Object, ownerKind schema.GroupVersionKind, name, nod
 // would create it.
 func childJob(owner client.Object, name string) *batchv1.Job {
 	return &batchv1.Job{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: owner.GetNamespace(), OwnerReferences: controllerRef(owner, jobSetKind)},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: owner.GetNamespace(), OwnerReferences: controllerRef(owner, jobSetKind), Labels: map[string]string{jobSetRestartLabel: "0"}},
 		Spec: batchv1.JobSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
 			RestartPolicy: corev1.RestartPolicyNever, Containers: []corev1.Container{{Name: "worker", Image: "worker"}},
 		}}},
+	}
+}
+
+func setRestartCount(t *testing.T, kube client.Client, w *unstructured.Unstructured, count int64) {
+	t.Helper()
+	if err := unstructured.SetNestedField(w.Object, count, "status", "restarts"); err != nil {
+		t.Fatal(err)
+	}
+	if err := kube.Status().Update(t.Context(), w); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func setPodSandboxCondition(t *testing.T, kube client.Client, pod *corev1.Pod, status corev1.ConditionStatus, at time.Time) {
+	t.Helper()
+	pod.Status.Conditions = []corev1.PodCondition{{
+		Type: corev1.PodReadyToStartContainers, Status: status, LastTransitionTime: metav1.NewTime(at),
+	}}
+	if err := kube.Status().Update(t.Context(), pod); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func withTime(match writeMatch, field string, at time.Time) writeMatch {
+	return func(got *pb.CreateOrUpdateJobRequest) bool {
+		return match(got) && got.GetSchedulerMetadata().GetFields()[field].GetStringValue() == at.Format(time.RFC3339Nano)
 	}
 }
 
