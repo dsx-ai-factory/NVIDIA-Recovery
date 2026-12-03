@@ -112,7 +112,6 @@ def test_array_task_checkpoint_only_advances_its_own_attempt(
     """A save permits one task's retry and an ingested load gives neither task saved progress."""
     directory = staging_directory()
     within = e2e_config.validation_timeout(480)
-    log_label = _raw_job_id if identity == "raw" else None
     return _scenario(
         directory,
         log_name="slurm-%j.out" if identity == "raw" else "slurm-%A_%a.out",
@@ -123,7 +122,7 @@ def test_array_task_checkpoint_only_advances_its_own_attempt(
                 "only the emitting task records saved progress",
                 on(
                     "collision",
-                    log_line("Done saving distributed checkpoint", job_id=log_label),
+                    log_line("Done saving distributed checkpoint", use_raw_slurm_id=identity == "raw"),
                     recorded_attempt(state="RUNNING", checkpointed=True),
                 ),
                 on("sibling", recorded_attempt(state="RUNNING", checkpointed=False)),
@@ -137,7 +136,7 @@ def test_array_task_checkpoint_only_advances_its_own_attempt(
                 "collector sees the restore on the successor's shared log",
                 on(
                     "collision",
-                    log_line("Done restoring checkpoint", job_id=log_label),
+                    log_line("Done restoring checkpoint", use_raw_slurm_id=identity == "raw"),
                 ),
                 within=within,
             ),
@@ -224,10 +223,6 @@ def _bind_tasks(run: Run[E2EServices]) -> Run[E2EServices]:
         roles.add(role)
         run = run.launched(role, job)
     return run
-
-
-def _raw_job_id(run: Run[E2EServices]) -> str:
-    return str(run.job.metadata["job_id"])
 
 
 def _gate(role: str, directory: str, attempt: int, instruction: str) -> Step[E2EServices]:

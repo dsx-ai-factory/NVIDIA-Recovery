@@ -358,12 +358,12 @@ def state_based_crash(*, attempt: int = 0) -> Check[RecoveryClient]:
     return check
 
 
-def log_line(marker: Marker, *, job_id: Marker | None = None) -> Check[RecoveryClient]:
-    """The log backend collected the line under the focused job ID or the supplied source label."""
+def log_line(marker: Marker, *, use_raw_slurm_id: bool = False) -> Check[RecoveryClient]:
+    """The log backend collected the line under the job ID or its raw Slurm allocation ID."""
 
     def check(run: Run[RecoveryClient]) -> Evidence:
         text = _text(marker, run)
-        label = run.job.job_id if job_id is None else _text(job_id, run)
+        label = str(run.job.metadata["job_id"]) if use_raw_slurm_id else run.job.job_id
         logs = run.services.logs
         response = logs.query(
             labels={"cluster": "slurm", "appName": "slurm-app-log", "job_id": label},
