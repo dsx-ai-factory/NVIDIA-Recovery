@@ -109,6 +109,9 @@ for package in "${packages[@]}"; do
         kubernetes-job-controller)
             # The controller consumes gateway bindings and has no generated files.
             ;;
+        kubernetes-enrollment)
+            # The enrollment module has no generated files.
+            ;;
         *)
             echo "generated-artifact check does not support package: $package" >&2
             failed=1
