@@ -5,6 +5,7 @@
 
 import os
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from e2e_harness.workload_map import WorkloadMapProbe
@@ -41,6 +42,30 @@ def _workload(command: list[str]) -> dict:
         "scheduler_name": scheduler,
         **({"queue": queue} if queue else {}),
     }
+
+
+def test_pytorch_admission_rejects_lowercase_worker(scenario_services: WorkloadMapProbe) -> None:
+    """Check whether stock Training Operator accepts the raw role spelling before reconciliation."""
+    client = scenario_services.client
+    replica = {
+        "replicas": 1,
+        "restartPolicy": "Never",
+        "template": {"spec": {"containers": [{"name": "pytorch", "image": "busybox:1.37.0"}]}},
+    }
+    manifest = {
+        "apiVersion": "kubeflow.org/v1",
+        "kind": "PyTorchJob",
+        "metadata": {"name": f"pytorch-replica-case-{uuid4().hex}", "namespace": client.namespace},
+        "spec": {"pytorchReplicaSpecs": {"Master": replica, "Worker": replica}},
+    }
+    # Send the raw manifest. The Workload-Map transform would change the role
+    # map before Training Operator can validate it.
+    client.command("create", "--dry-run=server", "-f", "-", body=manifest)
+    manifest["spec"]["pytorchReplicaSpecs"] = {"Master": replica, "worker": replica}
+    with pytest.raises(RuntimeError) as rejected:
+        client.command("create", "--dry-run=server", "-f", "-", body=manifest)
+    assert "validator.pytorchjob.training-operator.kubeflow.org" in str(rejected.value)
+    assert "spec.pytorchReplicaSpecs[worker]" in str(rejected.value)
 
 
 def running(run: Run[WorkloadMapProbe]) -> Evidence:
