@@ -139,6 +139,9 @@ func TestLegacyFinalizedLogMetadataUsesOneQuery(t *testing.T) {
 
 // A missing start time in a historical allocation must not suppress discovery
 // for the job. Reused step IDs still belong to their allocation's DBIndex.
+// An attempt with steps ran even when its start time is missing, so it keeps
+// its paths. An attempt with neither a start time nor steps never ran: Slurm
+// expands its output pattern without a node, and the file was never written.
 func TestLegacyFinalizedLogMetadataMissingStartTimes(t *testing.T) {
 	status := []byte(`{"jobs":[
 		{"job_id":12345,"state":{"current":"COMPLETED"},"time":{"submission":10,"start":20,"end":30}},
@@ -175,7 +178,7 @@ func TestLegacyFinalizedLogMetadataMissingStartTimes(t *testing.T) {
 		{"/logs/parent-0.out", "/logs/step-0.out"},
 		{"/logs/parent-1.out", "/logs/step-1.out"},
 		{"/logs/parent-2.out", "/logs/step-2.out"},
-		{"/logs/parent-3.out"},
+		nil,
 	}
 	for i, job := range jobs {
 		if job.JobID != refs[i].JobID || job.AttemptIndex != refs[i].AttemptIndex ||

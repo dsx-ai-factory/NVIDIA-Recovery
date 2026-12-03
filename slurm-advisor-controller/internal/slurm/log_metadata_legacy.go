@@ -131,6 +131,9 @@ func logPathsFromLegacySacct(
 			var result sacctAttemptLogPaths
 			for _, allocation := range attempt {
 				key := sacctSubmitStepKey(allocation.JobID, allocation.databaseIndex, "")
+				if allocationNeverStarted(allocation, len(steps[key])) {
+					continue
+				}
 				row := allocations[key]
 				if candidate.parentDue {
 					output, err := sacctSubmitLogPaths(row.submitLine, "sbatch", row.workDir, allocation, "")
