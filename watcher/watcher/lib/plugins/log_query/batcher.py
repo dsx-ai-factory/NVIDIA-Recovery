@@ -451,7 +451,7 @@ class LogQueryBatcher:
         # instance overrides). When set, this fetch is not cursor-driven and the cursor
         # MUST NOT be written from here — committing post-fetch would advance the cursor
         # past records that have not yet been processed/published downstream, leaking
-        # data on asyncio.wait_for cancellations, publish errors, or any post-fetch raise.
+        # data on task cancellations (e.g. shutdown), publish errors, or any post-fetch raise.
         # The bounded-window caller (LogQueryPoller) owns the cursor write itself and only
         # commits after the chunk's workflow callback returns successfully.
         explicit_window = bool((start and end) or (self.start_override and self.end_override))

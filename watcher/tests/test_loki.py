@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import asyncio
+import itertools
+import logging
 import ssl
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -26,6 +28,7 @@ from watcher.lib.utils.metrics import (
     LOG_QUERY_EMPTY_RESPONSE,
     LOG_QUERY_ERROR_REASONS,
     LOG_QUERY_ERRORS,
+    LOG_QUERY_POLLER_ITERATIONS,
     LOG_QUERY_WINDOW_CAPPED,
 )
 
@@ -686,13 +689,59 @@ def poller_setup(loki_client):
 
 @pytest.mark.asyncio
 async def test_log_query_poller_start_stop(poller_setup):
-    """Test LogQueryPoller lifecycle."""
+    """start() spawns one task per workflow idempotently; stop() closes the batcher and prevents restart."""
     loki_client, LogQueryPoller = poller_setup
-    poller = LogQueryPoller(loki_client, AsyncMock(), [{"name": "test"}])
+    loki_client.close = AsyncMock()
+    poller = LogQueryPoller(loki_client, AsyncMock(), [{"name": "a"}, {"name": "b"}], poll_interval_secs=60)
     await poller.start()
-    assert poller._running
+    first_tasks = list(poller._tasks)
+    assert poller._running and len(first_tasks) == 2
+    await poller.start()
+    assert poller._tasks == first_tasks
     await poller.stop()
-    assert not poller._running
+    assert not poller._running and poller._tasks == [] and all(t.done() for t in first_tasks)
+    await poller.stop()
+    loki_client.close.assert_awaited_once_with()
+    with pytest.raises(RuntimeError, match="cannot be restarted"):
+        await poller.start()
+
+    # stop() before start() is also terminal and closes the owned backend once.
+    loki_client.close.reset_mock()
+    never_started = LogQueryPoller(loki_client, AsyncMock(), [{"name": "a"}], poll_interval_secs=60)
+    await never_started.stop()
+    await never_started.stop()
+    loki_client.close.assert_awaited_once_with()
+    with pytest.raises(RuntimeError, match="cannot be restarted"):
+        await never_started.start()
+
+
+@pytest.mark.asyncio
+async def test_log_query_poller_concurrent_stop_awaits_same_completion(poller_setup):
+    """Concurrent stop() callers await the same drain and close the owned batcher once."""
+    loki_client, LogQueryPoller = poller_setup
+    loki_client.close = AsyncMock()
+    entered, allow_exit = asyncio.Event(), asyncio.Event()
+
+    async def slow_cleanup(_cfg):
+        entered.set()
+        try:
+            await asyncio.sleep(10)
+        finally:
+            await allow_exit.wait()
+
+    poller = LogQueryPoller(loki_client, AsyncMock(), [{"name": "q"}], poll_interval_secs=60)
+    with patch.object(poller, "_process_query_config", side_effect=slow_cleanup):
+        await poller.start()
+        await asyncio.wait_for(entered.wait(), timeout=1.0)
+        stop1 = asyncio.create_task(poller.stop())
+        await asyncio.sleep(0)
+        stop2 = asyncio.create_task(poller.stop())
+        await asyncio.sleep(0)
+        assert not stop1.done() and not stop2.done()
+        allow_exit.set()
+        await asyncio.wait_for(asyncio.gather(stop1, stop2), timeout=1.0)
+        assert not poller._running and poller._stop_task is None
+        loki_client.close.assert_awaited_once_with()
 
 
 @pytest.mark.asyncio
@@ -737,57 +786,154 @@ async def test_log_query_poller_resets_backoff_on_success(poller_setup):
     assert poller.query_backoff["test"] == 0.0
 
 
-@pytest.mark.asyncio
-async def test_log_query_poller_runs_queries_in_parallel(poller_setup):
-    """All queries reach an internal barrier before any proceeds — proves concurrent dispatch
-    without depending on wall-clock timing (immune to CI scheduler jitter)."""
-    import asyncio
-
-    n = 5
-    started = asyncio.Event()
-    proceed = asyncio.Event()
-    arrived = 0
-
-    async def gated(_):
-        """Test helper: signal arrival then await ``proceed`` so all tasks pile up at the barrier."""
-        nonlocal arrived
-        arrived += 1
-        if arrived == n:
-            started.set()
-        await proceed.wait()
-
+@pytest.mark.parametrize(
+    "configs, chunk_size_secs",
+    [
+        ([], 60),
+        ([{}], 60),
+        ([{"name": "   "}], 60),
+        ([{"name": " pad "}], 60),
+        ([{"name": "dup"}, {"name": "dup"}], 60),
+        ([{"name": "ok"}], 0),
+        ([{"name": "ok"}], -1),
+        ([{"name": "ok"}], False),
+        ([{"name": "ok"}], float("nan")),
+        ([{"name": "ok"}], float("inf")),
+    ],
+    ids=[
+        "empty",
+        "missing",
+        "blank",
+        "surrounding-whitespace",
+        "duplicate",
+        "zero-chunk",
+        "negative-chunk",
+        "bool-chunk",
+        "nan-chunk",
+        "inf-chunk",
+    ],
+)
+def test_log_query_poller_rejects_invalid_config(poller_setup, configs, chunk_size_secs):
+    """Empty/invalid/duplicate workflow names and non-positive chunk sizes are rejected."""
     loki_client, LogQueryPoller = poller_setup
-    poller = LogQueryPoller(loki_client, AsyncMock(), [{"name": f"q{i}"} for i in range(n)], iteration_budget_secs=10)
-    with patch.object(poller, "_process_query_config", side_effect=gated):
-        task = asyncio.create_task(poller._poll_iteration())
-        await asyncio.wait_for(started.wait(), timeout=1.0)
-        assert arrived == n  # all queries dispatched before any completed → parallel
-        proceed.set()
-        await task
+    with pytest.raises(ValueError):
+        LogQueryPoller(loki_client, AsyncMock(), configs, chunk_size_secs=chunk_size_secs)
 
 
 @pytest.mark.asyncio
-async def test_log_query_poller_per_query_timeout_does_not_starve_others(poller_setup, caplog):
-    """A query exceeding per-query budget is cancelled; others still run and budget counter increments."""
-    import asyncio
-    import logging
+@pytest.mark.parametrize("peer_mode", ["blocked", "raises"])
+async def test_log_query_poller_isolates_independent_workflow_tasks(poller_setup, peer_mode):
+    """Poll-loop task isolation: a blocked or unexpectedly raising peer never stalls siblings."""
+    peer_hit, release_peer, fast_done = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    fast_runs = 0
 
     async def by_name(cfg):
-        """Test helper: sleep 500ms only for cfg["name"] == "slow" so it trips the 50ms per-query budget."""
-        await asyncio.sleep(0.5 if cfg["name"] == "slow" else 0)
+        nonlocal fast_runs
+        if cfg["name"] == "peer":
+            peer_hit.set()
+            if peer_mode == "blocked":
+                await release_peer.wait()
+            else:
+                raise RuntimeError("boom")
+        else:
+            fast_runs += 1
+            if fast_runs >= 3:
+                fast_done.set()
 
     loki_client, LogQueryPoller = poller_setup
-    poller = LogQueryPoller(loki_client, AsyncMock(), [{"name": "slow"}, {"name": "fast"}], iteration_budget_secs=0.05)
-    before = poller._budget_exceeded_metrics["slow"]._value.get()
-    with patch.object(poller, "_process_query_config", side_effect=by_name), caplog.at_level(logging.WARNING):
-        await poller._poll_iteration()
-    assert poller._budget_exceeded_metrics["slow"]._value.get() - before == 1
-    assert poller._budget_exceeded_metrics["fast"]._value.get() == 0
-    assert "[LOG_QUERY_DEGRADED] Iteration finished" in caplog.text and "slow=timeout" in caplog.text
+    poller = LogQueryPoller(loki_client, AsyncMock(), [{"name": "peer"}, {"name": "fast"}], poll_interval_secs=0)
+    fast_before = poller._query_iterations_metrics["fast"]._value.get()
+    retry_before = poller._retry_metrics["peer"]._value.get()
+    sweep_before = LOG_QUERY_POLLER_ITERATIONS._value.get()
+    with patch.object(poller, "_process_query_config", side_effect=by_name):
+        await poller.start()
+        try:
+            await asyncio.wait_for(peer_hit.wait(), timeout=1.0)
+            await asyncio.wait_for(fast_done.wait(), timeout=1.0)
+            assert poller._query_iterations_metrics["fast"]._value.get() - fast_before >= 2
+            if peer_mode == "blocked":
+                assert LOG_QUERY_POLLER_ITERATIONS._value.get() == sweep_before
+                release_peer.set()
+                for _ in range(50):
+                    if LOG_QUERY_POLLER_ITERATIONS._value.get() >= sweep_before + 2:
+                        break
+                    await asyncio.sleep(0.01)
+                assert LOG_QUERY_POLLER_ITERATIONS._value.get() >= sweep_before + 2
+            else:
+                assert LOG_QUERY_POLLER_ITERATIONS._value.get() >= sweep_before + 1
+                assert poller._retry_metrics["peer"]._value.get() - retry_before >= 1
+                assert poller.query_backoff["peer"] > 0
+        finally:
+            release_peer.set()
+            await poller.stop()
+
+
+def _seed_poller_cursor(loki_client, query_id: str, end_time: datetime) -> str:
+    """Restore real cursor reads and seed the poller cursor for ``query_id``."""
+    del loki_client._get_query_last_execution_time
+    loki_client.query_delay = 0
+    identity = loki_client.cursor_query_identity({"name": query_id}, query_id)
+    loki_client._store_query_last_execution_time(query=identity, query_id=query_id, end_time=end_time)
+    return identity
+
+
+@pytest.mark.asyncio
+async def test_log_query_poller_cooperative_budget_commits_in_flight_chunk_and_yields(poller_setup, caplog):
+    """Exceeding iteration_budget_secs lets the in-flight chunk commit, then yields before the next chunk."""
+    loki_client, LogQueryPoller = poller_setup
+    cursor_start = datetime.now(UTC) - timedelta(minutes=3)
+    identity = _seed_poller_cursor(loki_client, "slow", cursor_start)
+    chunks_seen = 0
+
+    async def slow_chunk(_cfg, _start, _end):
+        nonlocal chunks_seen
+        chunks_seen += 1
+        await asyncio.sleep(0.03)
+
+    poller = LogQueryPoller(loki_client, slow_chunk, [{"name": "slow"}], chunk_size_secs=60, iteration_budget_secs=0.01)
+    budget_before = poller._budget_exceeded_metrics["slow"]._value.get()
+
+    with caplog.at_level(logging.WARNING, logger="watcher"):
+        await poller._process_query_chunks({"name": "slow"}, "slow")
+
+    assert chunks_seen == 1
+    committed = loki_client._get_query_last_execution_time(query=identity, query_id="slow")
+    assert committed is not None and loki_client._start_after_cursor(committed) > cursor_start
+    assert poller._budget_exceeded_metrics["slow"]._value.get() - budget_before == 1
+    assert "[LOG_QUERY_DEGRADED]" in caplog.text and "slow" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_log_query_poller_updates_cursor_and_backlog_metrics_per_chunk(poller_setup):
+    """Cursor and backlog gauges update after each committed chunk, not only at pass start."""
+    loki_client, LogQueryPoller = poller_setup
+    _seed_poller_cursor(loki_client, "q", datetime.now(UTC) - timedelta(seconds=150))
+    cursors: list[float] = []
+
+    async def capture(_cfg, _s, _e):
+        cursors.append(poller._cursor_metrics["q"]._value.get())
+
+    poller = LogQueryPoller(loki_client, capture, [{"name": "q"}], chunk_size_secs=60, iteration_budget_secs=60)
+    await poller._process_query_chunks({"name": "q"}, "q")
+    cursors.append(poller._cursor_metrics["q"]._value.get())
+
+    assert len(cursors) >= 4 and all(a < b for a, b in itertools.pairwise(cursors))
+    assert poller._backlog_metrics["q"]._value.get() < 5.0
+
+
+@pytest.mark.asyncio
+async def test_log_query_poller_zero_chunks_does_not_trip_budget(poller_setup):
+    """A pass with no chunks to run never trips iteration_budget_secs."""
+    loki_client, LogQueryPoller = poller_setup
+    _seed_poller_cursor(loki_client, "idle", datetime.now(UTC) + timedelta(seconds=10))
+    poller = LogQueryPoller(loki_client, AsyncMock(), [{"name": "idle"}], iteration_budget_secs=0)
+    before = poller._budget_exceeded_metrics["idle"]._value.get()
+    await poller._process_query_chunks({"name": "idle"}, "idle")
+    assert poller._budget_exceeded_metrics["idle"]._value.get() == before
 
 
 # Cursor-commit semantics: batch_query's `explicit_window` gate + the poller's
-# post-callback commit prevent silent data loss on wait_for cancel / publish raise
+# post-callback commit prevent silent data loss on task cancel / publish raise
 # and fix the kvstore-key mismatch between the poller's read and write paths.
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
@@ -812,11 +958,11 @@ async def test_batch_query_cursor_commit_gated_by_explicit_window(loki_client, k
         (AsyncMock(side_effect=RuntimeError("publish failed")), False),
         (AsyncMock(side_effect=asyncio.CancelledError()), False),
     ],
-    ids=["success-commits", "publish-failure-skips", "wait_for-cancel-skips"],
+    ids=["success-commits", "publish-failure-skips", "cancel-skips"],
 )
 async def test_poller_commits_cursor_only_after_chunk_publish_success(poller_setup, callback, expect_committed):
     """Success commits at the same kvstore key the poller reads (proves key alignment);
-    any post-fetch raise — publish error or wait_for CancelledError — leaves it unchanged."""
+    any post-fetch raise — publish error or task CancelledError — leaves it unchanged."""
     loki_client, LogQueryPoller = poller_setup
     del loki_client._get_query_last_execution_time  # restore real reader (fixture mocked it)
     loki_client.max_lookback, loki_client.query_delay = 5, 0
