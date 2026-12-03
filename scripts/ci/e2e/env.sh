@@ -135,14 +135,12 @@ case "$E2E_ATTRIBUTION_MODE" in
 esac
 
 ATTRIBUTION_SOURCE_URL="${ATTRIBUTION_SOURCE_URL:-https://github.com/dsx-ai-factory/attribution.git}"
-ATTRIBUTION_SOURCE_REF="${ATTRIBUTION_SOURCE_REF:-7d6dff168bc282f471828fc8468e02de0df17480}"
 if [[ "$E2E_ATTRIBUTION_MODE" == "available" ]]; then
   if [[ -z "$ATTRIBUTION_SOURCE_URL" || "$ATTRIBUTION_SOURCE_URL" == -* ]]; then
     _e2e_env_error "ATTRIBUTION_SOURCE_URL must be non-empty and must not begin with '-'"
   fi
-  if [[ ! "$ATTRIBUTION_SOURCE_REF" =~ ^[0-9a-f]{40}$ ]]; then
-    _e2e_env_error "ATTRIBUTION_SOURCE_REF must be a full lowercase Git commit SHA"
-  fi
+  ATTRIBUTION_SOURCE_REF="$(bash "$_ENV_DIR/../resolve-attribution-source-ref.sh")" ||
+    _e2e_env_error "could not resolve the Attribution source revision"
 fi
 
 # Optional space-separated exact scenario-name allowlist. Empty runs the full
@@ -380,7 +378,7 @@ CACHE_DIR="${CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/heimdall-e2e}"
 
 # Available attribution tests use a commit-addressed checkout outside the
 # repository. Unavailable mode leaves this path untouched.
-ATTRIBUTION_SOURCE_DIR="${ATTRIBUTION_SOURCE_DIR:-$CACHE_DIR/attribution-source/$ATTRIBUTION_SOURCE_REF}"
+ATTRIBUTION_SOURCE_DIR="${ATTRIBUTION_SOURCE_DIR:-$CACHE_DIR/attribution-source/${ATTRIBUTION_SOURCE_REF:-}}"
 
 # Directory where prepare.sh caches downloaded binaries. Prepended to PATH
 # below so every phase resolves the cached tools.

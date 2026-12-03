@@ -11,7 +11,6 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 readonly DEFAULT_PLATFORMS="linux/amd64"
 readonly DEFAULT_SLURM_IMAGE="ghcr.io/slinkyproject/sackd:25.05-ubuntu24.04@sha256:dd1f0b6030229b3d602e3d80e6d50cc4f9fd17b325312521dfa07376fffc7569"
 readonly DEFAULT_ATTRIBUTION_SOURCE_URL="https://github.com/dsx-ai-factory/attribution.git"
-readonly DEFAULT_ATTRIBUTION_SOURCE_REF="7d6dff168bc282f471828fc8468e02de0df17480"
 
 # Attribution is part of the default stack. Explicit OFF is degraded operation.
 readonly -a DEFAULT_SERVICES=(
@@ -54,21 +53,23 @@ configure_python_service() {
 
 prepare_attribution_source() {
   local cache_root
-  local source_ref="${ATTRIBUTION_SOURCE_REF:-$DEFAULT_ATTRIBUTION_SOURCE_REF}"
   local source_url="${ATTRIBUTION_SOURCE_URL:-$DEFAULT_ATTRIBUTION_SOURCE_URL}"
 
+  ATTRIBUTION_SOURCE_REF="$(bash "$REPO_ROOT/scripts/ci/resolve-attribution-source-ref.sh")"
+  printf 'Building with Attribution source %s\n' "$ATTRIBUTION_SOURCE_REF"
   cache_root="${XDG_CACHE_HOME:-${HOME}/.cache}/heimdall-build"
-  ATTRIBUTION_SOURCE_DIR="${ATTRIBUTION_SOURCE_DIR:-$cache_root/attribution-source/$source_ref}"
+  ATTRIBUTION_SOURCE_DIR="${ATTRIBUTION_SOURCE_DIR:-$cache_root/attribution-source/$ATTRIBUTION_SOURCE_REF}"
   "$REPO_ROOT/deploy/tilt/prepare-attribution-source.sh" \
     "$ATTRIBUTION_SOURCE_DIR" \
     "$source_url" \
-    "$source_ref"
+    "$ATTRIBUTION_SOURCE_REF"
   unset ATTRIBUTION_SOURCE_DEPLOY_KEY ATTRIBUTION_SOURCE_DEPLOY_KEY_FILE
 }
 
 configure_attribution_adapter() {
   configure_python_service attribution_adapter/Dockerfile
   BUILD_ARGS+=(
+    --label "nvidia.com/attribution-source-revision=$ATTRIBUTION_SOURCE_REF"
     --build-context
     "attribution-client=$ATTRIBUTION_SOURCE_DIR/service/service-app/nvidia_attribution_client"
   )
@@ -78,13 +79,12 @@ configure_attribution_service() {
   DOCKERFILE="$ATTRIBUTION_SOURCE_DIR/service/service-app/Dockerfile"
   BUILD_CONTEXT="$ATTRIBUTION_SOURCE_DIR"
   local source_url="${ATTRIBUTION_SOURCE_URL:-$DEFAULT_ATTRIBUTION_SOURCE_URL}"
-  local source_ref="${ATTRIBUTION_SOURCE_REF:-$DEFAULT_ATTRIBUTION_SOURCE_REF}"
   BUILD_ARGS+=(
     --label "org.opencontainers.image.title=NVIDIA Attribution Service"
     --label "org.opencontainers.image.documentation="
     --label "org.opencontainers.image.source=$source_url"
     --label "org.opencontainers.image.url=$source_url"
-    --label "org.opencontainers.image.revision=$source_ref"
+    --label "org.opencontainers.image.revision=$ATTRIBUTION_SOURCE_REF"
   )
 }
 
@@ -190,7 +190,7 @@ Environment:
   ATTRIBUTION_SOURCE_URL
                 Upstream attribution repository URL.
   ATTRIBUTION_SOURCE_REF
-                Full immutable upstream commit SHA.
+                Optional override for the repository-pinned upstream commit SHA.
   ATTRIBUTION_SOURCE_DIR
                 Optional existing/cache checkout path outside this repository.
   ATTRIBUTION_SOURCE_DEPLOY_KEY
