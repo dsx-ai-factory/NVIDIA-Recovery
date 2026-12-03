@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -28,7 +29,6 @@ import (
 const (
 	enrollmentLabel = "recovery.nvidia.com/enabled"
 	jobIDLabel      = "recovery.nvidia.com/job-id"
-	attemptLabel    = "recovery.nvidia.com/attempt-index"
 
 	// backendCallTimeout bounds each gateway call made by a reconcile.
 	backendCallTimeout = 10 * time.Second
@@ -343,16 +343,23 @@ func (r *workloadReconciler) publish(ctx context.Context, name types.NamespacedN
 		r.logger.Warn("skipping workload observation", zap.String("workload", name.String()), zap.Error(err))
 		return reconcile.Result{}, nil
 	}
+	if err := r.closeSuperseded(ctx, name, workload, update); err != nil {
+		return reconcile.Result{}, err
+	}
 	next := &trackedAttempt{uid: workload.GetUID(), last: update}
 	tracked := r.tracked[name][next.key()]
 	if tracked == nil {
 		return r.sent(next, r.send(ctx, name, next))
 	}
-	if tracked.closure != nil || (tracked.confirmed && isTerminal(tracked.last.GetState())) {
-		// A terminal outcome, pending or confirmed, survives Pod cleanup.
+	if tracked.closure != nil {
 		return reconcile.Result{}, nil
 	}
-	keep := keepsNodes(workload, update.GetState())
+	if tracked.confirmed && isTerminal(tracked.last.GetState()) {
+		return r.publishLateTimes(ctx, name, tracked, update)
+	}
+	retainStart(update, tracked.last)
+	keep := keepsNodes(workload, update.GetState()) ||
+		r.podPlacement.hasUnclassified(workload, id)
 	if !keep && removesNodes(tracked.last.GetAllocatedNodes(), update.GetAllocatedNodes()) {
 		live, err := r.liveWorkload(ctx, name)
 		if err != nil {
@@ -378,6 +385,72 @@ func (r *workloadReconciler) publish(ctx context.Context, name types.NamespacedN
 		return r.checkLateCommit(ctx, name, tracked, update, keep)
 	}
 	return r.sent(next, r.send(ctx, name, next))
+}
+
+// closeSuperseded records only previously tracked executions. A jump in the
+// native counter proves supersession, but supplies neither the missing
+// attempts' metadata nor the time at which an older execution ended.
+func (r *workloadReconciler) closeSuperseded(ctx context.Context, name types.NamespacedName, workload *unstructured.Unstructured, current *pb.CreateOrUpdateJobRequest) error {
+	for _, tracked := range r.tracked[name] {
+		previous := tracked.last
+		if tracked.uid != workload.GetUID() || previous.GetJobId() != current.GetJobId() ||
+			previous.GetAttemptIndex() >= current.GetAttemptIndex() || !tracked.open() {
+			continue
+		}
+		closed := proto.Clone(previous).(*pb.CreateOrUpdateJobRequest)
+		closed.State = pb.JobStatus_JOB_STATUS_FAILED
+		fields := closed.GetSchedulerMetadata().GetFields()
+		fields["termination_reason"] = structpb.NewStringValue("JobSetRestarted")
+		delete(fields, kubernetesEndTime)
+		placement := r.podPlacement.execution(workload, previous.GetJobId(), previous.GetAttemptIndex())
+		closed.AllocatedNodes = unionNodes(closed.GetAllocatedNodes(), placement.nodes)
+		setEarlierStart(closed, placement.start)
+		next := &trackedAttempt{uid: tracked.uid, last: closed}
+		if err := r.send(ctx, name, next); err != nil {
+			if !errors.Is(err, reconcile.TerminalError(nil)) {
+				return err
+			}
+			r.logger.Error("superseded workload attempt could not be closed", zap.Error(err))
+		}
+	}
+	return nil
+}
+
+// publishLateTimes enriches the same native outcome when its timestamps
+// arrive after the terminal condition. The outcome and node snapshot stay
+// fixed through retries and later cleanup.
+func (r *workloadReconciler) publishLateTimes(ctx context.Context, name types.NamespacedName, tracked *trackedAttempt, observed *pb.CreateOrUpdateJobRequest) (reconcile.Result, error) {
+	if observed.GetState() != tracked.last.GetState() {
+		return reconcile.Result{}, nil
+	}
+	updated := proto.Clone(tracked.last).(*pb.CreateOrUpdateJobRequest)
+	retainStart(updated, observed)
+	fields := updated.GetSchedulerMetadata().GetFields()
+	if fields[kubernetesEndTime] == nil {
+		end := observed.GetSchedulerMetadata().GetFields()[kubernetesEndTime]
+		start := parseExecutionTime(fields[kubernetesStartTime].GetStringValue())
+		if end != nil && !parseExecutionTime(end.GetStringValue()).Before(start) {
+			fields[kubernetesEndTime] = end
+		}
+	}
+	if proto.Equal(updated, tracked.last) {
+		return reconcile.Result{}, nil
+	}
+	next := &trackedAttempt{uid: tracked.uid, last: updated}
+	return r.sent(next, r.send(ctx, name, next))
+}
+
+func retainStart(target, source *pb.CreateOrUpdateJobRequest) {
+	setEarlierStart(target, parseExecutionTime(source.GetSchedulerMetadata().GetFields()[kubernetesStartTime].GetStringValue()))
+}
+
+func setEarlierStart(target *pb.CreateOrUpdateJobRequest, start time.Time) {
+	fields := target.GetSchedulerMetadata().GetFields()
+	end := parseExecutionTime(fields[kubernetesEndTime].GetStringValue())
+	current := parseExecutionTime(fields[kubernetesStartTime].GetStringValue())
+	if !start.IsZero() && (end.IsZero() || !start.After(end)) && (current.IsZero() || start.Before(current)) {
+		fields[kubernetesStartTime] = structpb.NewStringValue(start.Format(time.RFC3339Nano))
+	}
 }
 
 // sent schedules the read-back carried by an acknowledged open write.
@@ -421,7 +494,9 @@ func (r *workloadReconciler) checkLateCommit(ctx context.Context, name types.Nam
 		tracked.clearLate()
 		return reconcile.Result{}, nil
 	}
-	if row != nil && row.GetState() == update.GetState() && sameNodes(row.GetNodes(), update.GetAllocatedNodes()) {
+	if row != nil && row.GetState() == update.GetState() && sameNodes(row.GetNodes(), update.GetAllocatedNodes()) &&
+		row.GetSchedulerMetadata().GetFields()[kubernetesStartTime].GetStringValue() ==
+			update.GetSchedulerMetadata().GetFields()[kubernetesStartTime].GetStringValue() {
 		tracked.clearLate()
 		return reconcile.Result{}, nil
 	}
@@ -522,6 +597,7 @@ func (r *workloadReconciler) publishLiveTerminal(ctx context.Context, name types
 		nodes = unionNodes(nodes, more)
 	}
 	current.AllocatedNodes = nodes
+	retainStart(current, tracked.last)
 	next := &trackedAttempt{uid: tracked.uid, last: current}
 	return r.sent(next, r.send(ctx, name, next))
 }
@@ -743,9 +819,24 @@ func classifyRow(row *pb.Job, uid types.UID, want *pb.CreateOrUpdateJobRequest) 
 		return rowConflict
 	}
 	if isTerminal(row.GetState()) {
+		if row.GetState() == want.GetState() && !hasRequestedTimes(row, want) {
+			return rowPending
+		}
 		return rowTerminal
 	}
 	return rowPending
+}
+
+// A read after an ambiguous enrichment must confirm the evidence as well
+// as the outcome: an earlier terminal row may predate this write.
+func hasRequestedTimes(row *pb.Job, want *pb.CreateOrUpdateJobRequest) bool {
+	stored, requested := row.GetSchedulerMetadata().GetFields(), want.GetSchedulerMetadata().GetFields()
+	start := parseExecutionTime(requested[kubernetesStartTime].GetStringValue())
+	storedStart := parseExecutionTime(stored[kubernetesStartTime].GetStringValue())
+	storedEnd := parseExecutionTime(stored[kubernetesEndTime].GetStringValue())
+	return (start.IsZero() || (!storedEnd.IsZero() && start.After(storedEnd)) ||
+		(!storedStart.IsZero() && !storedStart.After(start))) &&
+		(requested[kubernetesEndTime] == nil || stored[kubernetesEndTime] != nil)
 }
 
 // isOpen reports whether a published Kubernetes state can still change.
