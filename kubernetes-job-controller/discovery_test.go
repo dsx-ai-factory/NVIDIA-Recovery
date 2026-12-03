@@ -129,6 +129,16 @@ func (g *observationGateway) upsert(req *pb.CreateOrUpdateJobRequest) (*pb.Job, 
 			return nil, status.Error(codes.InvalidArgument, "conflicting stored Kubernetes workload identity")
 		}
 		if isTerminal(existing.GetState()) {
+			if existing.GetState() == req.GetState() {
+				row := proto.Clone(existing).(*pb.Job)
+				for _, key := range []string{kubernetesStartTime, kubernetesEndTime} {
+					if value := req.GetSchedulerMetadata().GetFields()[key]; value != nil {
+						row.SchedulerMetadata.Fields[key] = value
+					}
+				}
+				g.rows[req.GetHeimdallJobId()] = row
+				return row, nil
+			}
 			return existing, nil
 		}
 	}
@@ -272,6 +282,7 @@ func TestReconcilePublishesWorkerPodPlacementChanges(t *testing.T) {
 	parent.SetNamespace(job.GetNamespace())
 	parent.SetUID(job.GetUID())
 	parent.SetOwnerReferences(job.GetOwnerReferences())
+	parent.SetLabels(job.GetLabels())
 	kinds := []schema.GroupVersionKind{jobSetKind, pyTorchJobKind}
 	kube := kubeClient(kinds, jobset, pytorch, unstamped, parent, podObject, foreignPod)
 	gateway, backend := startGateway(t)
@@ -366,13 +377,17 @@ func TestReconcilePublishesWorkerPodPlacementChanges(t *testing.T) {
 	if err := kube.Get(t.Context(), client.ObjectKeyFromObject(jobset), jobset); err != nil {
 		t.Fatal(err)
 	}
-	labels := jobset.GetLabels()
-	labels[attemptLabel] = "1"
-	jobset.SetLabels(labels)
+	if err := unstructured.SetNestedField(jobset.Object, int64(1), "status", "restarts"); err != nil {
+		t.Fatal(err)
+	}
 	if err := kube.Update(t.Context(), jobset); err != nil {
 		t.Fatal(err)
 	}
 	reconcileWorkload(t, jobSets, jobsetRequest)
+	closed := requireWrite(t, gateway)
+	if closed.GetState() != pb.JobStatus_JOB_STATUS_FAILED || closed.GetAttemptIndex() != 0 {
+		t.Fatalf("global JobSet restart must close the previous attempt: %v", closed)
+	}
 	next := requireWrite(t, gateway)
 	if next.GetJobId() != firstJobID || next.GetAttemptIndex() != 1 || len(next.GetAllocatedNodes()) != 0 {
 		t.Fatalf("new attempt must preserve job identity and exclude the previous worker's node: %v", next)
@@ -414,6 +429,14 @@ func addOwner(obj, owner *unstructured.Unstructured) {
 		"apiVersion": owner.GetAPIVersion(), "kind": owner.GetKind(),
 		"name": owner.GetName(), "uid": string(owner.GetUID()), "controller": true,
 	}}
+	if owner.GroupVersionKind() == jobSetKind {
+		labels := obj.GetLabels()
+		if labels == nil {
+			labels = make(map[string]string)
+		}
+		labels[jobSetRestartLabel] = "0"
+		obj.SetLabels(labels)
+	}
 }
 
 // openRow commits an open Kubernetes attempt as an earlier controller run
@@ -1447,7 +1470,7 @@ func TestNodeRemovalIsVerifiedAgainstLiveWorkload(t *testing.T) {
 			live: func(_ *testing.T, cached *unstructured.Unstructured) client.Reader {
 				otherAttempt := cached.DeepCopy()
 				labels := otherAttempt.GetLabels()
-				labels[attemptLabel] = "2"
+				labels[jobIDLabel] = uuid.NewString()
 				otherAttempt.SetLabels(labels)
 				setCondition(otherAttempt, "Failed")
 				return kubeClient([]schema.GroupVersionKind{pyTorchJobKind}, otherAttempt)

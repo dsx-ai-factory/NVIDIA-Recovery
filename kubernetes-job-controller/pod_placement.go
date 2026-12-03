@@ -4,10 +4,9 @@
 package main
 
 import (
-	"maps"
 	"slices"
-	"strconv"
 	"sync"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -24,13 +23,20 @@ type ownerKey struct {
 type podPlacementKey struct {
 	ownerKey
 	id      string
-	attempt string
+	attempt int32
 }
 
 type podPlacement struct {
 	podPlacementKey
 	node     string
+	start    time.Time
+	running  bool
 	childJob bool
+}
+
+type jobSetChild struct {
+	uid     types.UID
+	attempt int32
 }
 
 type membershipChanges map[podPlacementKey]struct{}
@@ -42,7 +48,8 @@ type podPlacementIndex struct {
 	mu       sync.Mutex
 	kind     schema.GroupVersionKind
 	nodes    map[podPlacementKey]map[string]int
-	jobs     map[ownerKey]types.UID
+	jobs     map[ownerKey]jobSetChild
+	members  map[podPlacementKey]map[types.UID]podPlacement
 	pods     map[types.UID]podPlacement
 	children map[ownerKey]map[types.UID]struct{}
 }
@@ -50,7 +57,7 @@ type podPlacementIndex struct {
 func newPodPlacementIndex(kind schema.GroupVersionKind) *podPlacementIndex {
 	return &podPlacementIndex{
 		kind: kind, nodes: make(map[podPlacementKey]map[string]int),
-		jobs: make(map[ownerKey]types.UID), pods: make(map[types.UID]podPlacement),
+		jobs: make(map[ownerKey]jobSetChild), members: make(map[podPlacementKey]map[types.UID]podPlacement), pods: make(map[types.UID]podPlacement),
 		children: make(map[ownerKey]map[types.UID]struct{}),
 	}
 }
@@ -68,13 +75,10 @@ func (p *podPlacementIndex) placementForPod(obj client.Object) podPlacement {
 	if !childJob && !ownerOfKind(owner, p.kind) {
 		return podPlacement{}
 	}
-	attempt := pod.Labels[attemptLabel]
-	if attempt == "" {
-		attempt = "0"
-	}
 	return podPlacement{
-		podPlacementKey: podPlacementKey{ownerKey{pod.Namespace, owner.UID}, pod.Labels[jobIDLabel], attempt},
-		node:            pod.Spec.NodeName, childJob: childJob,
+		podPlacementKey: podPlacementKey{ownerKey{pod.Namespace, owner.UID}, pod.Labels[jobIDLabel], 0},
+		node:            pod.Spec.NodeName, start: podSandboxReadyTime(pod),
+		running: pod.Status.Phase == corev1.PodRunning && pod.DeletionTimestamp == nil, childJob: childJob,
 	}
 }
 
@@ -100,6 +104,9 @@ func objectUID(obj client.Object) types.UID {
 
 func (p *podPlacementIndex) setPod(uid types.UID, after podPlacement, changes *membershipChanges) {
 	before := p.pods[uid]
+	if before.podPlacementKey == after.podPlacementKey {
+		after.start = earlierTime(after.start, before.start)
+	}
 	if before == after {
 		return
 	}
@@ -129,9 +136,10 @@ func (p *podPlacementIndex) changePod(pod podPlacement, uid types.UID, delta int
 				delete(p.children, key.ownerKey)
 			}
 		}
-		key.uid = p.jobs[key.ownerKey]
+		job := p.jobs[key.ownerKey]
+		key.uid, key.attempt = job.uid, job.attempt
 	}
-	p.adjust(key, pod.node, delta, changes)
+	p.adjust(key, uid, pod, delta, changes)
 }
 
 // Job owner changes revisit only that Job's tracked children. Ordinary Job
@@ -143,30 +151,30 @@ func (p *podPlacementIndex) updateJob(old, current client.Object) membershipChan
 	defer p.mu.Unlock()
 	var changes membershipChanges
 	if before != after {
-		p.setJob(before, "", &changes)
+		p.setJob(before, jobSetChild{}, &changes)
 	}
 	p.setJob(after, root, &changes)
 	return changes
 }
 
-func jobSetOwner(obj client.Object) (ownerKey, types.UID) {
+func jobSetOwner(obj client.Object) (ownerKey, jobSetChild) {
 	if obj == nil {
-		return ownerKey{}, ""
+		return ownerKey{}, jobSetChild{}
 	}
 	key := ownerKey{obj.GetNamespace(), obj.GetUID()}
 	owner := metav1.GetControllerOfNoCopy(obj)
 	if !ownerOfKind(owner, jobSetKind) {
-		return key, ""
+		return key, jobSetChild{}
 	}
-	return key, owner.UID
+	return key, jobSetChild{uid: owner.UID, attempt: jobSetChildAttempt(obj.GetLabels()[jobSetRestartLabel])}
 }
 
-func (p *podPlacementIndex) setJob(job ownerKey, root types.UID, changes *membershipChanges) {
+func (p *podPlacementIndex) setJob(job ownerKey, root jobSetChild, changes *membershipChanges) {
 	previous := p.jobs[job]
 	if previous == root {
 		return
 	}
-	if root == "" {
+	if root.uid == "" {
 		delete(p.jobs, job)
 	} else {
 		p.jobs[job] = root
@@ -174,17 +182,32 @@ func (p *podPlacementIndex) setJob(job ownerKey, root types.UID, changes *member
 	for uid := range p.children[job] {
 		pod := p.pods[uid]
 		key := pod.podPlacementKey
-		key.uid = previous
-		p.adjust(key, pod.node, -1, changes)
-		key.uid = root
-		p.adjust(key, pod.node, 1, changes)
+		key.uid, key.attempt = previous.uid, previous.attempt
+		p.adjust(key, uid, pod, -1, changes)
+		key.uid, key.attempt = root.uid, root.attempt
+		p.adjust(key, uid, pod, 1, changes)
 	}
 }
 
-func (p *podPlacementIndex) adjust(key podPlacementKey, node string, delta int, changes *membershipChanges) {
+func (p *podPlacementIndex) adjust(key podPlacementKey, uid types.UID, pod podPlacement, delta int, changes *membershipChanges) {
 	if key.uid == "" {
 		return
 	}
+	members := p.members[key]
+	if delta > 0 {
+		if members == nil {
+			members = make(map[types.UID]podPlacement)
+			p.members[key] = members
+		}
+		members[uid] = pod
+	} else {
+		delete(members, uid)
+		if len(members) == 0 {
+			delete(p.members, key)
+		}
+	}
+
+	node := pod.node
 	counts := p.nodes[key]
 	previous := counts[node]
 	current := previous + delta
@@ -205,7 +228,7 @@ func (p *podPlacementIndex) adjust(key podPlacementKey, node string, delta int, 
 	default:
 		return
 	}
-	if previous == 0 || current == 0 {
+	if previous == 0 || current == 0 || !pod.start.IsZero() || pod.running {
 		if *changes == nil {
 			*changes = make(membershipChanges)
 		}
@@ -213,13 +236,36 @@ func (p *podPlacementIndex) adjust(key podPlacementKey, node string, delta int, 
 	}
 }
 
-func (p *podPlacementIndex) allocatedNodes(workload client.Object, id string, attempt int32) []string {
-	key := podPlacementKey{ownerKey{workload.GetNamespace(), workload.GetUID()}, id, strconv.FormatInt(int64(attempt), 10)}
+type executionPlacement struct {
+	nodes   []string
+	start   time.Time
+	running bool
+}
+
+// execution collects only evidence tied to the exact workload UID and native
+// execution. Unclassified children do not contribute nodes or timestamps.
+func (p *podPlacementIndex) execution(workload client.Object, id string, attempt int32) executionPlacement {
+	key := podPlacementKey{ownerKey{workload.GetNamespace(), workload.GetUID()}, id, attempt}
 	p.mu.Lock()
-	nodes := slices.Collect(maps.Keys(p.nodes[key]))
-	p.mu.Unlock()
-	// This list describes membership. Kubernetes has no common contract
-	// that maps a Pod's placement to global training ranks.
-	slices.Sort(nodes)
-	return nodes
+	defer p.mu.Unlock()
+
+	var result executionPlacement
+	for node := range p.nodes[key] {
+		result.nodes = append(result.nodes, node)
+	}
+	slices.Sort(result.nodes)
+	for _, pod := range p.members[key] {
+		result.start = earlierTime(result.start, pod.start)
+		result.running = result.running || pod.running
+	}
+	return result
+}
+
+// hasUnclassified reports that removing a known node would be unsafe because
+// a currently owned Pod has no usable child Job generation.
+func (p *podPlacementIndex) hasUnclassified(workload client.Object, id string) bool {
+	key := podPlacementKey{ownerKey{workload.GetNamespace(), workload.GetUID()}, id, unknownAttempt}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.members[key]) != 0
 }

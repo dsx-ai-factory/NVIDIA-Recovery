@@ -142,7 +142,7 @@ func (r *workloadReconciler) setup(mgr manager.Manager) error {
 }
 
 // Controller-runtime waits for the initial events from both informers before
-// reconciling. Later events enqueue only workloads whose node set changed.
+// reconciling. Later events enqueue workloads whose node or execution evidence changed.
 func (r *workloadReconciler) podPlacementEvents(update func(client.Object, client.Object) membershipChanges) handler.Funcs {
 	enqueue := func(ctx context.Context, q workqueue.TypedRateLimitingInterface[reconcile.Request], old, current client.Object) {
 		for key := range update(old, current) {
