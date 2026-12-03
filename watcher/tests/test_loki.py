@@ -948,6 +948,34 @@ async def test_log_query_poller_zero_chunks_does_not_trip_budget(poller_setup):
     assert poller._budget_exceeded_metrics["idle"]._value.get() == before
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query_timeout", [0.02, (0.01, 0.02)], ids=["scalar", "tuple"])
+async def test_query_page_wall_clock_deadline_fails_chunk_into_backoff(poller_setup, query_timeout):
+    """A stalled backend query_page hits the per-page deadline, leaves the cursor uncommitted, and enters backoff."""
+    loki_client, LogQueryPoller = poller_setup
+    cursor_start = datetime.now(UTC) - timedelta(seconds=30)
+    identity = _seed_poller_cursor(loki_client, "stalled", cursor_start)
+    loki_client.query_timeout = query_timeout
+
+    async def stalled_page(_request):
+        await asyncio.sleep(5)
+
+    loki_client.backend.query_page = stalled_page
+    timeout_metric = LOG_QUERY_ERROR_REASONS.labels(backend=loki_client.backend_name, reason="timeout")
+    timeouts_before = timeout_metric._value.get()
+
+    async def run_chunk(_cfg, start, end):
+        await loki_client.batch_query(query=identity, query_id="stalled", start=start, end=end)
+
+    poller = LogQueryPoller(loki_client, run_chunk, [{"name": "stalled"}], chunk_size_secs=60)
+    await asyncio.wait_for(poller._process_query_chunks({"name": "stalled"}, "stalled"), timeout=1.0)
+
+    committed = loki_client._get_query_last_execution_time(query=identity, query_id="stalled")
+    assert committed is not None and loki_client._start_after_cursor(committed) == cursor_start
+    assert poller.query_backoff["stalled"] > 0
+    assert timeout_metric._value.get() - timeouts_before == 1
+
+
 # Cursor-commit semantics: batch_query's `explicit_window` gate + the poller's
 # post-callback commit prevent silent data loss on task cancel / publish raise
 # and fix the kvstore-key mismatch between the poller's read and write paths.
