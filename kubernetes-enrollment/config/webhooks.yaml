@@ -71,7 +71,7 @@ kind: ValidatingWebhookConfiguration
 metadata:
   name: nvidia-recovery-enrollment
 webhooks:
-  - name: protect.recovery.nvidia.com
+  - name: validate.recovery.nvidia.com
     admissionReviewVersions: ["v1"]
     sideEffects: None
     failurePolicy: Fail

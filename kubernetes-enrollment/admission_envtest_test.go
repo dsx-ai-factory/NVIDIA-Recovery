@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 )
 
@@ -40,6 +42,11 @@ const (
 	awaitTimeout           = 20 * time.Second
 )
 
+var (
+	jobSetCRD     = filepath.Join("testdata", "crds", "jobsets.yaml")
+	pyTorchJobCRD = filepath.Join("testdata", "crds", "pytorchjobs.yaml")
+)
+
 // TestAdmissionAgainstAPIServer runs the production webhook registration
 // from config/webhooks.yaml, rendered for enabledNamespace as a deployment
 // renders it, and the production manager from newManager
@@ -55,7 +62,7 @@ const (
 // webhook endpoint refuses connections, to exercise outage behavior.
 // Subtests then share one manager and run in order.
 func TestAdmissionAgainstAPIServer(t *testing.T) {
-	c := startCluster(t)
+	c := startCluster(t, jobSetCRD, pyTorchJobCRD)
 
 	var missed *unstructured.Unstructured
 	t.Run("webhook outage lets an opted-in CREATE proceed without instrumentation", func(t *testing.T) {
@@ -187,16 +194,20 @@ func TestAdmissionAgainstAPIServer(t *testing.T) {
 		if _, ok := outside.GetLabels()[enrollment.JobIDLabel]; ok {
 			t.Errorf("workload in %s was instrumented: %v", otherEnabledNamespace, outside.GetLabels())
 		}
-		// The same workload in the configured namespace is instrumented and
-		// reported; once its Event exists, the workload created before it has
-		// had the same opportunity to be reported.
 		inside := c.create(t, jobSet(enabledNamespace, "in-scope", zero))
 		if _, err := enrollment.Verify(inside); err != nil {
 			t.Errorf("workload in %s: %v", enabledNamespace, err)
 		}
 		c.awaitEvent(t, inside.GetUID(), reasonZeroRestartBudget)
-		if events := c.eventsIn(t, otherEnabledNamespace, outside.GetUID()); len(events) != 0 {
-			t.Errorf("Events for a workload outside the configured namespace: %v", events)
+		watched := &unstructured.UnstructuredList{}
+		watched.SetGroupVersionKind(enrollment.JobSetKind.GroupVersion().WithKind("JobSetList"))
+		if err := c.workloadCache.List(t.Context(), watched); err != nil {
+			t.Fatalf("list watched JobSets: %v", err)
+		}
+		for _, workload := range watched.Items {
+			if workload.GetNamespace() == otherEnabledNamespace {
+				t.Errorf("Event reconciler cache includes out-of-scope workload %s/%s", workload.GetNamespace(), workload.GetName())
+			}
 		}
 	})
 
@@ -219,20 +230,22 @@ func TestAdmissionAgainstAPIServer(t *testing.T) {
 		if event.Type != corev1.EventTypeNormal {
 			t.Errorf("zero-budget Event type = %q, want Normal", event.Type)
 		}
-		// One worker reconciles JobSets in queue order, so the omitted-budget
-		// workload, created first, has been handled.
+		r := enrollmentReconciler{
+			reader: c.kube, writer: c.kube, kind: enrollment.JobSetKind,
+			defaultMaxRestarts: testDefaultMaxRestarts, logger: zaptest.NewLogger(t), now: time.Now,
+		}
+		if _, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: client.ObjectKeyFromObject(omitted)}); err != nil {
+			t.Fatalf("reconcile workload with omitted budget: %v", err)
+		}
 		if events := c.events(t, omitted.GetUID()); len(events) != 0 {
 			t.Errorf("omitted budget resolved to %d produced Events %v", testDefaultMaxRestarts, events)
 		}
 
-		// A later reconcile of the same UID does not repeat the Event.
-		if err := c.patchLabels(t, explicit, map[string]any{"team": "vision"}); err != nil {
-			t.Fatal(err)
+		if _, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: client.ObjectKeyFromObject(explicit)}); err != nil {
+			t.Fatalf("reconcile workload with an existing Event: %v", err)
 		}
-		sentinel := c.create(t, jobSet(enabledNamespace, "zero-budget-sentinel", zero))
-		c.awaitEvent(t, sentinel.GetUID(), reasonZeroRestartBudget)
-		if events := c.events(t, explicit.GetUID()); len(events) != 1 {
-			t.Errorf("Events for one workload UID and reason = %d, want 1", len(events))
+		if events := c.events(t, explicit.GetUID()); len(events) != 1 || events[0].UID != event.UID || events[0].Count != 1 {
+			t.Errorf("Events after a second reconcile = %v, want original Event with count 1", events)
 		}
 	})
 
@@ -342,18 +355,68 @@ func TestAdmissionAgainstAPIServer(t *testing.T) {
 	})
 }
 
-type envtestCluster struct {
-	env  *envtest.Environment
-	kube client.Client
+// TestKindInstalledAfterStartupWaitsForRestart proves that admission and
+// Events use the workload kinds served when the process starts. The webhook
+// registrations already match PyTorchJobs, so only the handlers keep a
+// PyTorchJob installed later from being instrumented or protected without an
+// enrollment reconciler. A restart enrolls new PyTorchJobs, and those created
+// before it stay unmanaged like any workload that missed admission.
+func TestKindInstalledAfterStartupWaitsForRestart(t *testing.T) {
+	c := startCluster(t, jobSetCRD)
+	stop := c.startManager(t)
+
+	if _, err := envtest.InstallCRDs(c.env.Config, envtest.CRDInstallOptions{
+		Paths: []string{pyTorchJobCRD}, ErrorIfPathMissing: true,
+	}); err != nil {
+		t.Fatalf("install PyTorchJob CRD: %v", err)
+	}
+	early := c.create(t, pyTorchJob(enabledNamespace, "before-restart", nil))
+	if _, ok := early.GetLabels()[enrollment.JobIDLabel]; ok {
+		t.Fatalf("PyTorchJob created before the restart was instrumented: %v", early.GetLabels())
+	}
+	// The validator rejects this for a handled kind; see
+	// TestAdmissionAgainstAPIServer.
+	if err := c.patchLabels(t, early, map[string]any{enrollment.JobIDLabel: "4f1c2b8e-7d0a-4e57-9b8a-0c2d6e1f3a5b"}); err != nil {
+		t.Errorf("UPDATE of a PyTorchJob before the restart: %v", err)
+	}
+	if _, err := enrollment.Verify(c.create(t, jobSet(enabledNamespace, "served-at-startup", nil))); err != nil {
+		t.Errorf("JobSet served at startup was not enrolled: %v", err)
+	}
+
+	stop()
+	c.startManager(t)
+
+	zero := map[string]string{enrollment.MaxRestartsAnnotation: "0"}
+	fresh := c.create(t, pyTorchJob(enabledNamespace, "after-restart", zero))
+	if _, err := enrollment.Verify(fresh); err != nil {
+		t.Errorf("PyTorchJob created after the restart: %v", err)
+	}
+	c.awaitEvent(t, fresh.GetUID(), reasonZeroRestartBudget)
+	if _, err := enrollment.Verify(c.get(t, early)); err == nil {
+		t.Error("PyTorchJob created before the restart verifies as enrolled")
+	}
+	c.awaitEvent(t, early.GetUID(), reasonUnmanaged)
 }
 
-func startCluster(t *testing.T) *envtestCluster {
+type envtestCluster struct {
+	env           *envtest.Environment
+	kube          client.Client
+	workloadCache client.Reader
+}
+
+// startCluster starts a disposable API server and etcd with the given CRD
+// files installed.
+func startCluster(t *testing.T, crds ...string) *envtestCluster {
 	t.Helper()
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Skip("KUBEBUILDER_ASSETS is unset; run make test-go-envtest")
 	}
 	env := &envtest.Environment{
-		CRDDirectoryPaths:     []string{filepath.Join("testdata", "crds")},
+		// The suite installs CRDs, webhook registrations, and namespaces, so
+		// it must never attach to an existing cluster, whatever
+		// USE_EXISTING_CLUSTER says.
+		UseExistingCluster:    new(false),
+		CRDDirectoryPaths:     crds,
 		ErrorIfCRDPathMissing: true,
 		WebhookInstallOptions: envtest.WebhookInstallOptions{Paths: []string{renderWebhooks(t, enabledNamespace)}},
 	}
@@ -403,8 +466,10 @@ func renderWebhooks(t *testing.T, namespace string) string {
 }
 
 // startManager builds the manager as run does and waits until the webhook
-// server accepts connections. Cleanup stops the manager before envtest.
-func (c *envtestCluster) startManager(t *testing.T) {
+// server accepts connections. It returns a function that stops the manager
+// and waits for it to exit, as a process restart would; cleanup does the same
+// before envtest stops.
+func (c *envtestCluster) startManager(t *testing.T) (stop func()) {
 	t.Helper()
 	install := c.env.WebhookInstallOptions
 	mgr, err := newManager(c.env.Config, managerOptions{
@@ -412,10 +477,13 @@ func (c *envtestCluster) startManager(t *testing.T) {
 		defaultMaxRestarts: testDefaultMaxRestarts,
 		webhook:            webhook.Options{Host: install.LocalServingHost, Port: install.LocalServingPort, CertDir: install.LocalServingCertDir},
 		probeAddress:       "0",
+		// Tests build several managers in one process.
+		skipControllerNameValidation: true,
 	}, zaptest.NewLogger(t))
 	if err != nil {
 		t.Fatalf("build manager: %v", err)
 	}
+	c.workloadCache = mgr.GetCache()
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
 	go func() {
@@ -424,12 +492,14 @@ func (c *envtestCluster) startManager(t *testing.T) {
 			t.Errorf("manager stopped: %v", err)
 		}
 	}()
-	t.Cleanup(func() {
+	stop = sync.OnceFunc(func() {
 		cancel()
 		<-stopped
 	})
+	t.Cleanup(stop)
 	started := mgr.GetWebhookServer().StartedChecker()
 	await(t, "webhook server", func() bool { return started(nil) == nil })
+	return stop
 }
 
 // create writes w and returns the object the API server persisted.
@@ -506,14 +576,9 @@ func (c *envtestCluster) awaitEvent(t *testing.T, uid types.UID, reason string) 
 
 func (c *envtestCluster) events(t *testing.T, uid types.UID) []corev1.Event {
 	t.Helper()
-	return c.eventsIn(t, enabledNamespace, uid)
-}
-
-func (c *envtestCluster) eventsIn(t *testing.T, namespace string, uid types.UID) []corev1.Event {
-	t.Helper()
 	list := &corev1.EventList{}
 	selector := client.MatchingFields{"involvedObject.uid": string(uid)}
-	if err := c.kube.List(t.Context(), list, client.InNamespace(namespace), selector); err != nil {
+	if err := c.kube.List(t.Context(), list, client.InNamespace(enabledNamespace), selector); err != nil {
 		t.Fatalf("list Events: %v", err)
 	}
 	return list.Items
