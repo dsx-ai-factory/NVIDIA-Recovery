@@ -1,0 +1,106 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Admission registration for Recovery enrollment. Admission applies to
+# workloads labeled recovery.nvidia.com/enabled=true in the single namespace
+# the enrollment process is configured with, which must carry the same label.
+#
+# Render this file before applying it: replace ${KUBERNETES_ENROLLMENT_NAMESPACE}
+# with the value of the process's KUBERNETES_ENROLLMENT_NAMESPACE, for example
+# with envsubst '${KUBERNETES_ENROLLMENT_NAMESPACE}'. The API server rejects
+# the unrendered placeholder as a label value, so the registrations cannot
+# silently select a default namespace. Deployments also set the Service
+# namespace and the CA bundle for the serving certificate. The envtest suite
+# renders the placeholder the same way and changes only the client
+# configuration.
+#
+# The mutating webhook uses failurePolicy Ignore. During an outage, opted-in
+# workloads start through native admission and stay unmanaged, and UPDATE
+# restoration of Recovery-owned fields is skipped. The validating webhook uses
+# failurePolicy Fail so an outage cannot be used to opt in late, enable
+# exclusion, or remove instrumentation; updates to opted-in workloads wait for
+# the webhook.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: nvidia-recovery-enrollment
+webhooks:
+  - name: enroll.recovery.nvidia.com
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Ignore
+    # Admission runs once per request: on CREATE it rejects a workload that
+    # already carries Recovery identity, so it cannot accept its own earlier
+    # output.
+    # Node selector terms added by a later mutator are not instrumented; the
+    # enrollment reconciler then reports the workload as unmanaged.
+    reinvocationPolicy: Never
+    matchPolicy: Equivalent
+    timeoutSeconds: 5
+    clientConfig:
+      service:
+        name: nvidia-recovery-enrollment
+        namespace: nvidia-recovery
+        path: /mutate-workload
+        port: 443
+    # Must match the validating webhook's namespaceSelector.
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: "${KUBERNETES_ENROLLMENT_NAMESPACE}"
+        recovery.nvidia.com/enabled: "true"
+    objectSelector:
+      matchLabels:
+        recovery.nvidia.com/enabled: "true"
+    # UPDATE restores Recovery-owned fields that a client dropped by
+    # reapplying or replacing its own manifest; the validating webhook then
+    # decides the update.
+    rules:
+      - operations: ["CREATE", "UPDATE"]
+        apiGroups: ["jobset.x-k8s.io"]
+        apiVersions: ["v1alpha2"]
+        resources: ["jobsets"]
+        scope: Namespaced
+      - operations: ["CREATE", "UPDATE"]
+        apiGroups: ["kubeflow.org"]
+        apiVersions: ["v1"]
+        resources: ["pytorchjobs"]
+        scope: Namespaced
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: nvidia-recovery-enrollment
+webhooks:
+  - name: protect.recovery.nvidia.com
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    matchPolicy: Equivalent
+    timeoutSeconds: 5
+    clientConfig:
+      service:
+        name: nvidia-recovery-enrollment
+        namespace: nvidia-recovery
+        path: /validate-workload
+        port: 443
+    # Must match the mutating webhook's namespaceSelector.
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: "${KUBERNETES_ENROLLMENT_NAMESPACE}"
+        recovery.nvidia.com/enabled: "true"
+    # An UPDATE is sent when either the old or the new object matches, so a
+    # late opt-in and an opt-out are both validated.
+    objectSelector:
+      matchLabels:
+        recovery.nvidia.com/enabled: "true"
+    rules:
+      - operations: ["UPDATE"]
+        apiGroups: ["jobset.x-k8s.io"]
+        apiVersions: ["v1alpha2"]
+        resources: ["jobsets"]
+        scope: Namespaced
+      - operations: ["UPDATE"]
+        apiGroups: ["kubeflow.org"]
+        apiVersions: ["v1"]
+        resources: ["pytorchjobs"]
+        scope: Namespaced

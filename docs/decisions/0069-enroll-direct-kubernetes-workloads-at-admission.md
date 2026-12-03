@@ -4,6 +4,11 @@ Status: proposed
 
 Date: 2026-11-23
 
+> **Implementation note (2026-12-02):** The [enrollment service](../../kubernetes-enrollment/README.md)
+> scopes admission and Events to one configured namespace, runs CREATE mutation once, and fails
+> UPDATE validation closed while restoring Recovery-owned fields during reapply.
+> Live excluded-node scheduling verification remains open.
+
 ## Context
 
 Workload owners need to opt in before the first Pod is created. The native
