@@ -1,7 +1,7 @@
 # Kubernetes enrollment
 
 `kubernetes-enrollment` implements
-[ADR 0061](../docs/decisions/0061-enroll-direct-kubernetes-workloads-at-admission.md):
+[ADR 0066](../docs/decisions/0066-enroll-direct-kubernetes-workloads-at-admission.md):
 Recovery admission for direct Kubernetes workloads and the Events that report
 each workload's enrollment outcome. It supports `jobset.x-k8s.io/v1alpha2`
 JobSets and `kubeflow.org/v1` PyTorchJobs.
