@@ -75,6 +75,12 @@ class LogQueryPoller:
             or chunk_size_secs <= 0
         ):
             raise ValueError("LogQueryPoller chunk_size_secs must be a finite positive number")
+        try:
+            chunk_delta = timedelta(seconds=chunk_size_secs)
+        except OverflowError as err:
+            raise ValueError("LogQueryPoller chunk_size_secs is out of range") from err
+        if chunk_delta <= timedelta(0):
+            raise ValueError("LogQueryPoller chunk_size_secs must be at least 1 microsecond")
 
         self.log_query_batcher = log_query_batcher
         self.workflow_callback = workflow_callback
@@ -125,6 +131,7 @@ class LogQueryPoller:
         self._completed_sweeps = 0
         self._running = False
         self._stopped = False
+        self._backend_closed = False
         self._tasks: list[asyncio.Task] = []
         self._stop_task: asyncio.Task | None = None
 
@@ -163,7 +170,7 @@ class LogQueryPoller:
         if self._stop_task is not None:
             await asyncio.shield(self._stop_task)
             return
-        if self._stopped:
+        if self._stopped and self._backend_closed:
             return
 
         self._running = False
@@ -185,6 +192,7 @@ class LogQueryPoller:
                                 extra={"error": str(result)},
                             )
                 await self.log_query_batcher.close()
+                self._backend_closed = True
             finally:
                 self._stop_task = None
 

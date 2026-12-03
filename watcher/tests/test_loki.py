@@ -714,6 +714,18 @@ async def test_log_query_poller_start_stop(poller_setup):
     with pytest.raises(RuntimeError, match="cannot be restarted"):
         await never_started.start()
 
+    # A failed close() stays terminal for start() but allows a retry of stop() to finish closing.
+    loki_client.close = AsyncMock(side_effect=[RuntimeError("transient close error"), None])
+    retry_poller = LogQueryPoller(loki_client, AsyncMock(), [{"name": "a"}], poll_interval_secs=60)
+    await retry_poller.start()
+    with pytest.raises(RuntimeError, match="transient close error"):
+        await retry_poller.stop()
+    with pytest.raises(RuntimeError, match="cannot be restarted"):
+        await retry_poller.start()
+    await retry_poller.stop()
+    await retry_poller.stop()
+    assert loki_client.close.await_count == 2
+
 
 @pytest.mark.asyncio
 async def test_log_query_poller_concurrent_stop_awaits_same_completion(poller_setup):
@@ -799,6 +811,8 @@ async def test_log_query_poller_resets_backoff_on_success(poller_setup):
         ([{"name": "ok"}], False),
         ([{"name": "ok"}], float("nan")),
         ([{"name": "ok"}], float("inf")),
+        ([{"name": "ok"}], 1e-7),
+        ([{"name": "ok"}], 1e15),
     ],
     ids=[
         "empty",
@@ -811,6 +825,8 @@ async def test_log_query_poller_resets_backoff_on_success(poller_setup):
         "bool-chunk",
         "nan-chunk",
         "inf-chunk",
+        "sub-microsecond-chunk",
+        "overflow-chunk",
     ],
 )
 def test_log_query_poller_rejects_invalid_config(poller_setup, configs, chunk_size_secs):
