@@ -120,12 +120,8 @@ func Instrument(w *unstructured.Unstructured, allocate func() uuid.UUID) error {
 	return nil
 }
 
-// Verify reports the enrollment of a persisted workload. It succeeds only
-// when the workload is opted in and carries the complete admission
-// instrumentation: a canonical job ID, the persisted policy, and the job ID
-// label and exclusion expression in every Pod template. A workload that
-// missed admission, opted in late, or lost instrumentation fails
-// verification and is unmanaged for its UID.
+// Verify checks a persisted workload's current opt-in label, canonical job ID,
+// policy annotations, and template instrumentation.
 func Verify(w *unstructured.Unstructured) (Enrollment, error) {
 	if w.GetLabels()[EnabledLabel] != "true" {
 		return Enrollment{}, errors.Newf("workload is not opted in with %s=true", EnabledLabel)
@@ -162,8 +158,8 @@ func Verify(w *unstructured.Unstructured) (Enrollment, error) {
 // AuthorizeRecovery is the action guard for recovery of a live workload. It
 // returns the workload's enrollment only when Verify succeeds, the workload
 // carries jobID, and schedulerMetadata, from that job's record, names the
-// live object's Kubernetes UID in workload_uid. A same-name replacement or a
-// workload that missed admission therefore cannot be acted on.
+// live object's Kubernetes UID in workload_uid. The UID check detects a
+// stale job record after same-name recreation.
 func AuthorizeRecovery(live *unstructured.Unstructured, jobID string, schedulerMetadata map[string]any) (Enrollment, error) {
 	enrollment, err := Verify(live)
 	if err != nil {

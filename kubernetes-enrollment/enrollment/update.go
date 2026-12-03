@@ -62,18 +62,11 @@ func Reinstrument(previous, next *unstructured.Unstructured) error {
 		annotations[MaxExcludedNodesAnnotation] == persisted[MaxExcludedNodesAnnotation] {
 		delete(annotations, MaxExcludedNodesAnnotation)
 	}
-	// policyAnnotations orders exclusion before its cap, so the cap is
-	// considered against the restored exclusion setting.
-	for _, key := range policyAnnotations {
-		value, stored := persisted[key]
-		if _, requested := annotations[key]; requested || !stored {
-			continue
-		}
-		omitted, omittedErr := ParsePolicy(annotations)
-		annotations[key] = value
-		restored, restoredErr := ParsePolicy(annotations)
-		if omittedErr != nil || restoredErr != nil || !equalPolicy(omitted, restored) {
-			delete(annotations, key)
+	if requestedPolicy, err := ParsePolicy(annotations); err == nil {
+		for key, value := range requestedPolicy.Annotations() {
+			if _, requested := annotations[key]; !requested && persisted[key] == value {
+				annotations[key] = value
+			}
 		}
 	}
 	next.SetAnnotations(annotations)

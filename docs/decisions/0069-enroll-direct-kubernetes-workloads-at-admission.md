@@ -4,10 +4,10 @@ Status: proposed
 
 Date: 2026-11-23
 
-> **Implementation note (2026-12-02):** The [enrollment service](../../kubernetes-enrollment/README.md)
-> scopes admission and Events to one configured namespace, runs CREATE mutation once, and fails
-> UPDATE validation closed while restoring Recovery-owned fields during reapply.
-> Live excluded-node scheduling verification remains open.
+> **Implementation note (2026-12-03):** The [enrollment service](../../kubernetes-enrollment/README.md)
+> scopes admission and Events to one configured namespace and the supported kinds served at startup,
+> runs CREATE mutation once, and fails UPDATE validation closed while restoring Recovery-owned fields
+> during reapply.
 
 ## Context
 
