@@ -14,6 +14,7 @@ import (
 	"go.uber.org/zap"
 	admissionv1 "k8s.io/api/admission/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
@@ -31,7 +32,10 @@ type enrollmentMutator struct {
 	// namespace is the single workload namespace this process enrolls; see
 	// managerOptions.namespace.
 	namespace string
-	logger    *zap.Logger
+	// kinds are the workload kinds this process handles; requests for other
+	// kinds pass unchanged.
+	kinds  workloadKinds
+	logger *zap.Logger
 }
 
 // Handle returns a JSON patch limited to Recovery-owned additions. On CREATE
@@ -39,7 +43,7 @@ type enrollmentMutator struct {
 // instrumented. On UPDATE it never denies: enrollmentValidator decides every
 // UPDATE, after this restoration.
 func (m *enrollmentMutator) Handle(_ context.Context, req admission.Request) admission.Response {
-	if req.Namespace != m.namespace {
+	if req.Namespace != m.namespace || !m.kinds.has(requestKind(req)) {
 		return admission.Allowed("")
 	}
 	switch req.Operation {
@@ -101,12 +105,15 @@ type enrollmentValidator struct {
 	// Workloads elsewhere are not enrolled by it, so there is nothing to
 	// protect.
 	namespace string
-	logger    *zap.Logger
+	// kinds are the workload kinds this process handles; requests for other
+	// kinds pass unchanged.
+	kinds  workloadKinds
+	logger *zap.Logger
 }
 
 // Handle allows updates that keep Recovery enrollment intact.
 func (v *enrollmentValidator) Handle(_ context.Context, req admission.Request) admission.Response {
-	if req.Namespace != v.namespace || req.Operation != admissionv1.Update {
+	if req.Namespace != v.namespace || req.Operation != admissionv1.Update || !v.kinds.has(requestKind(req)) {
 		return admission.Allowed("")
 	}
 	previous, err := decode(req.OldObject.Raw)
@@ -123,6 +130,12 @@ func (v *enrollmentValidator) Handle(_ context.Context, req admission.Request) a
 		return admission.Denied(err.Error())
 	}
 	return admission.Allowed("")
+}
+
+// requestKind is the registered kind the API server matched and converted the
+// object to.
+func requestKind(req admission.Request) schema.GroupVersionKind {
+	return schema.GroupVersionKind{Group: req.Kind.Group, Version: req.Kind.Version, Kind: req.Kind.Kind}
 }
 
 func decode(raw []byte) (*unstructured.Unstructured, error) {

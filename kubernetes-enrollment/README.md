@@ -101,6 +101,13 @@ The mutating webhook fails open. Workloads still start during an outage and
 stay unmanaged, and UPDATE restoration is skipped. The validating webhook fails
 closed for opted-in workloads in the configured namespace.
 
+The process handles only the supported kinds whose CRDs the API server serves
+when it starts, and admission and Events use that same set. A kind installed
+later is left to native admission and gets no Events, even though the
+registrations match it, until enrollment restarts. Workloads of that kind
+created before the restart stay unmanaged and receive `RecoveryUnmanaged`
+Events; resubmit them to enroll.
+
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `KUBERNETES_ENROLLMENT_NAMESPACE` | required | The single namespace this process enrolls and reports Events for; render `config/webhooks.yaml` with the same value. |

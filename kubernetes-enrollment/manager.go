@@ -5,6 +5,7 @@ package main
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
+	ctrlconfig "sigs.k8s.io/controller-runtime/pkg/config"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
@@ -43,12 +45,21 @@ type managerOptions struct {
 	// probeAddress serves readiness once the webhook server is listening.
 	// "0" disables it.
 	probeAddress string
+	// skipControllerNameValidation permits more than one manager per process,
+	// as the envtest suite needs; a deployed process builds one.
+	skipControllerNameValidation bool
+}
+
+// workloadKinds are the supported workload kinds served when the process
+// starts. Admission and the enrollment reconcilers share one set.
+type workloadKinds []schema.GroupVersionKind
+
+func (k workloadKinds) has(kind schema.GroupVersionKind) bool {
+	return slices.Contains(k, kind)
 }
 
 // newManager registers the admission webhooks and one enrollment reconciler
-// per served workload kind. The webhooks are always registered so admission
-// keeps working for a kind installed after startup; a reconciler requires the
-// kind to be served when the process starts.
+// for each supported workload kind served at startup.
 func newManager(cfg *rest.Config, opts managerOptions, logger *zap.Logger) (manager.Manager, error) {
 	httpClient, err := rest.HTTPClientFor(cfg)
 	if err != nil {
@@ -60,7 +71,7 @@ func newManager(cfg *rest.Config, opts managerOptions, logger *zap.Logger) (mana
 	}
 	enabled := labels.SelectorFromSet(labels.Set{enrollment.EnabledLabel: "true"})
 	selectors := map[client.Object]cache.ByObject{}
-	var kinds []schema.GroupVersionKind
+	var kinds workloadKinds
 	for _, kind := range enrollment.SupportedKinds {
 		if _, err := mapper.RESTMapping(kind.GroupKind(), kind.Version); err != nil {
 			if meta.IsNoMatchError(err) {
@@ -86,14 +97,15 @@ func newManager(cfg *rest.Config, opts managerOptions, logger *zap.Logger) (mana
 			ByObject:                    selectors,
 			ReaderFailOnMissingInformer: true,
 		},
+		Controller: ctrlconfig.Controller{SkipNameValidation: &opts.skipControllerNameValidation},
 	})
 	if err != nil {
 		return nil, errors.Wrap(err, "initialize enrollment manager")
 	}
 
 	server := mgr.GetWebhookServer()
-	server.Register(mutatePath, &webhook.Admission{Handler: &enrollmentMutator{namespace: opts.namespace, logger: logger}})
-	server.Register(validatePath, &webhook.Admission{Handler: &enrollmentValidator{namespace: opts.namespace, logger: logger}})
+	server.Register(mutatePath, &webhook.Admission{Handler: &enrollmentMutator{namespace: opts.namespace, kinds: kinds, logger: logger}})
+	server.Register(validatePath, &webhook.Admission{Handler: &enrollmentValidator{namespace: opts.namespace, kinds: kinds, logger: logger}})
 	if opts.probeAddress != "0" {
 		if err := mgr.AddReadyzCheck("webhook", server.StartedChecker()); err != nil {
 			return nil, errors.Wrap(err, "register webhook readiness check")

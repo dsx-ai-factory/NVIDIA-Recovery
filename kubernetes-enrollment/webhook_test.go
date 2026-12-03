@@ -14,6 +14,7 @@ import (
 	"go.uber.org/zap/zaptest"
 	jsonpatch "gomodules.xyz/jsonpatch/v2"
 	admissionv1 "k8s.io/api/admission/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
@@ -196,6 +197,9 @@ func TestUpdateRestorationKeepsPolicyRequestsVisibleToValidation(t *testing.T) {
 		"omitting a disabled exclusion would enable it": {
 			created: withAnnotations(`"recovery.nvidia.com/failed-node-exclusion": "false"`), resubmitted: pyTorchJobManifest,
 		},
+		"omitting a nondefault exclusion cap changes it": {
+			created: withAnnotations(`"recovery.nvidia.com/max-excluded-nodes": "4"`), resubmitted: pyTorchJobManifest,
+		},
 		"omitting an explicit restart budget changes it": {
 			created: withAnnotations(`"recovery.nvidia.com/max-restarts": "0"`), resubmitted: pyTorchJobManifest,
 		},
@@ -232,7 +236,7 @@ func TestUpdateRestorationNeverCreatesEnrollment(t *testing.T) {
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			if response := handle(t, &enrollmentMutator{namespace: testNamespace, logger: zaptest.NewLogger(t)},
+			if response := handle(t, &enrollmentMutator{namespace: testNamespace, kinds: allKinds, logger: zaptest.NewLogger(t)},
 				admissionv1.Update, testNamespace, tc.previous, tc.next); !response.Allowed || len(response.Patches) != 0 {
 				t.Errorf("mutation allowed=%v patches=%v, want allowed unchanged", response.Allowed, response.Patches)
 			}
@@ -247,15 +251,33 @@ func TestWebhooksIgnoreWorkloadsOutsideTheConfiguredNamespace(t *testing.T) {
 	const elsewhere = "other-team"
 	workload := fromJSON(t, pyTorchJobManifest)
 	workload.SetNamespace(elsewhere)
-	mutator := &enrollmentMutator{namespace: testNamespace, logger: zaptest.NewLogger(t)}
+	mutator := &enrollmentMutator{namespace: testNamespace, kinds: allKinds, logger: zaptest.NewLogger(t)}
 	if response := handle(t, mutator, admissionv1.Create, elsewhere, nil, workload); !response.Allowed || len(response.Patches) != 0 {
 		t.Errorf("CREATE elsewhere: allowed=%v patches=%v, want allowed unchanged", response.Allowed, response.Patches)
 	}
 	unlabeled := workload.DeepCopy()
 	unlabeled.SetLabels(nil)
-	validator := &enrollmentValidator{namespace: testNamespace, logger: zaptest.NewLogger(t)}
+	validator := &enrollmentValidator{namespace: testNamespace, kinds: allKinds, logger: zaptest.NewLogger(t)}
 	if response := handle(t, validator, admissionv1.Update, elsewhere, unlabeled, workload); !response.Allowed {
 		t.Errorf("opt-in elsewhere denied: %v", response.Result)
+	}
+}
+
+func TestWebhooksPassKindsNotServedAtStartup(t *testing.T) {
+	jobSetOnly := workloadKinds{enrollment.JobSetKind}
+	mutator := &enrollmentMutator{namespace: testNamespace, kinds: jobSetOnly, logger: zaptest.NewLogger(t)}
+	validator := &enrollmentValidator{namespace: testNamespace, kinds: jobSetOnly, logger: zaptest.NewLogger(t)}
+	optedIn := fromJSON(t, pyTorchJobManifest)
+	if response := handle(t, mutator, admissionv1.Create, testNamespace, nil, optedIn); !response.Allowed || len(response.Patches) != 0 {
+		t.Errorf("CREATE: allowed=%v patches=%v, want allowed unchanged", response.Allowed, response.Patches)
+	}
+	// A handled kind would reject this late opt-in.
+	unlabeled := optedIn.DeepCopy()
+	unlabeled.SetLabels(nil)
+	for name, h := range map[string]admission.Handler{"mutator": mutator, "validator": validator} {
+		if response := handle(t, h, admissionv1.Update, testNamespace, unlabeled, optedIn); !response.Allowed || len(response.Patches) != 0 {
+			t.Errorf("UPDATE %s: allowed=%v patches=%v, want allowed unchanged", name, response.Allowed, response.Patches)
+		}
 	}
 }
 
@@ -263,15 +285,19 @@ func TestWebhooksIgnoreWorkloadsOutsideTheConfiguredNamespace(t *testing.T) {
 // and the namespace of pyTorchJobManifest.
 const testNamespace = "team"
 
+// allKinds configures handlers as a process that found every supported kind
+// served at startup.
+var allKinds = workloadKinds(enrollment.SupportedKinds)
+
 func mutate(t *testing.T, document string) admission.Response {
 	t.Helper()
-	m := &enrollmentMutator{namespace: testNamespace, logger: zaptest.NewLogger(t)}
+	m := &enrollmentMutator{namespace: testNamespace, kinds: allKinds, logger: zaptest.NewLogger(t)}
 	return handle(t, m, admissionv1.Create, testNamespace, nil, fromJSON(t, document))
 }
 
 func validate(t *testing.T, previous, next *unstructured.Unstructured) admission.Response {
 	t.Helper()
-	v := &enrollmentValidator{namespace: testNamespace, logger: zaptest.NewLogger(t)}
+	v := &enrollmentValidator{namespace: testNamespace, kinds: allKinds, logger: zaptest.NewLogger(t)}
 	return handle(t, v, admissionv1.Update, testNamespace, previous, next)
 }
 
@@ -290,7 +316,7 @@ func admit(t *testing.T, document string) *unstructured.Unstructured {
 // update is denied.
 func update(t *testing.T, previous, next *unstructured.Unstructured) *unstructured.Unstructured {
 	t.Helper()
-	m := &enrollmentMutator{namespace: testNamespace, logger: zaptest.NewLogger(t)}
+	m := &enrollmentMutator{namespace: testNamespace, kinds: allKinds, logger: zaptest.NewLogger(t)}
 	response := handle(t, m, admissionv1.Update, testNamespace, previous, next)
 	if !response.Allowed {
 		t.Fatalf("UPDATE mutation denied: %v", response.Result)
@@ -306,10 +332,16 @@ func update(t *testing.T, previous, next *unstructured.Unstructured) *unstructur
 	return stored
 }
 
-// handle sends one admission request; previous is nil for CREATE.
+// handle sends one admission request for next's kind, as the API server
+// does when the object is already at the registered version; previous is nil
+// for CREATE.
 func handle(t *testing.T, h admission.Handler, op admissionv1.Operation, namespace string, previous, next *unstructured.Unstructured) admission.Response {
 	t.Helper()
-	request := admissionv1.AdmissionRequest{Operation: op, Namespace: namespace}
+	gvk := next.GroupVersionKind()
+	request := admissionv1.AdmissionRequest{
+		Operation: op, Namespace: namespace,
+		Kind: metav1.GroupVersionKind{Group: gvk.Group, Version: gvk.Version, Kind: gvk.Kind},
+	}
 	var err error
 	if request.Object.Raw, err = next.MarshalJSON(); err != nil {
 		t.Fatal(err)
