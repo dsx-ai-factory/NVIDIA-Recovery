@@ -95,7 +95,7 @@ def test_non_detection_anomaly_with_attempt_adds_audit_without_job_manager_looku
     assert payload["attempt_index"] == 2
 
 
-def test_event_type_does_not_gate_audit_generation(rules_engine, mocker):
+def test_checkpoint_preserves_source_attempt_without_auditing_raw_identity(rules_engine, mocker):
     rules_engine.publisher.publish_message = MagicMock()
     rules_engine.audit_event_buffer = MagicMock()
     mock_get = mocker.patch("watcher.workflow.get_job_attempts_sync")
@@ -106,8 +106,9 @@ def test_event_type_does_not_gate_audit_generation(rules_engine, mocker):
     )
 
     mock_get.assert_not_called()
-    audit_event = rules_engine.audit_event_buffer.add.call_args.args[0]
-    assert audit_event.payload.anomaly_type is EventType.CHECKPOINTSAVE
+    event = json.loads(rules_engine.publisher.publish_message.call_args.kwargs["message"])
+    assert event["attributes"]["slurm_job_attempt"] == "2"
+    rules_engine.audit_event_buffer.add.assert_not_called()
 
 
 def test_non_detection_anomaly_without_attempt_skips_only_audit(rules_engine, mocker):
@@ -180,7 +181,7 @@ def test_replayed_anomaly_uses_same_audit_idempotency_key(rules_engine, mocker):
 
 
 def test_timestamp_less_occurrences_remain_distinct(rules_engine, mocker):
-    rules_engine.audit_event_buffer = MagicMock()
+    rules_engine.publisher.publish_message = MagicMock()
     mocker.patch("watcher.workflow.get_job_attempts_sync")
     workflow_item = WorkflowItem(
         record=LogRecord(
@@ -193,9 +194,11 @@ def test_timestamp_less_occurrences_remain_distinct(rules_engine, mocker):
     second_event = rules_engine._get_event(workflow_item, EventType.CHECKPOINTSAVE)
     rules_engine.send_message_eventbus(events=[first_event, second_event], routing_suffix="CHECKPOINTSAVE")
 
-    first_audit, second_audit = (call.args[0] for call in rules_engine.audit_event_buffer.add.call_args_list)
-    assert first_event.attributes.uuid != second_event.attributes.uuid
-    assert first_audit.idempotency_key != second_audit.idempotency_key
+    first, second = (
+        json.loads(call.kwargs["message"])["attributes"]["uuid"]
+        for call in rules_engine.publisher.publish_message.call_args_list
+    )
+    assert first != second
 
 
 def test_distinct_anomalies_use_different_audit_idempotency_keys(rules_engine, mocker):
@@ -226,7 +229,7 @@ def test_same_anomaly_in_different_workflow_steps_has_distinct_audit_keys(rules_
 
 
 def test_multiple_checkpoint_saves_remain_distinct_while_replay_is_deduplicated(rules_engine, mocker):
-    rules_engine.audit_event_buffer = MagicMock()
+    rules_engine.publisher.publish_message = MagicMock()
     mocker.patch("watcher.workflow.get_job_attempts_sync", return_value=[_job_status(ApsSlurmJobSpec())])
 
     first_checkpoint = _event(event_type=EventType.CHECKPOINTSAVE, body="checkpoint saved", job_attempt_index=0)
@@ -235,15 +238,14 @@ def test_multiple_checkpoint_saves_remain_distinct_while_replay_is_deduplicated(
     second_checkpoint.timestamp = "1700000059123456789"
 
     rules_engine.send_message_eventbus(events=[first_checkpoint], routing_suffix="CHECKPOINTSAVE")
-    first = rules_engine.audit_event_buffer.add.call_args.args[0]
+    first = json.loads(rules_engine.publisher.publish_message.call_args.kwargs["message"])["attributes"]["uuid"]
     rules_engine.send_message_eventbus(events=[second_checkpoint], routing_suffix="CHECKPOINTSAVE")
-    second = rules_engine.audit_event_buffer.add.call_args.args[0]
+    second = json.loads(rules_engine.publisher.publish_message.call_args.kwargs["message"])["attributes"]["uuid"]
     rules_engine.send_message_eventbus(events=[first_checkpoint], routing_suffix="CHECKPOINTSAVE")
-    first_replay = rules_engine.audit_event_buffer.add.call_args.args[0]
+    first_replay = json.loads(rules_engine.publisher.publish_message.call_args.kwargs["message"])["attributes"]["uuid"]
 
-    assert first.payload.anomaly_uuid != second.payload.anomaly_uuid
-    assert first.idempotency_key != second.idempotency_key
-    assert first_replay.idempotency_key == first.idempotency_key
+    assert first != second
+    assert first_replay == first
 
 
 @pytest.mark.parametrize("event_type", [EventType.CRASH, EventType.HANGPUSHRECV, EventType.STRAGGLER])
