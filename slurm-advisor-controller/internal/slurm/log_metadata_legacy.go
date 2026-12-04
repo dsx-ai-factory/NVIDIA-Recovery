@@ -37,6 +37,9 @@ type legacySacctRow struct {
 	sacctSubmitRow
 	canonicalID string
 	jobName     string
+	// synthetic marks a batch, extern or other non-numeric step. It carries no
+	// paths but shows that its allocation ran.
+	synthetic bool
 }
 
 // queryLegacyLogPaths needs one text accounting response for all requested
@@ -73,7 +76,12 @@ func logPathsFromLegacySacct(
 	grouped := make(map[string][]SacctJob)
 	steps := make(map[string][]legacySacctRow)
 	seenSteps := make(map[string]legacySacctRow)
+	ran := make(map[string]bool)
 	for _, row := range rows {
+		if row.synthetic {
+			ran[sacctSubmitStepKey(row.jobID, row.dbIndex, "")] = true
+			continue
+		}
 		key := sacctSubmitStepKey(row.jobID, row.dbIndex, row.stepID)
 		if row.stepID != "" {
 			if previous, ok := seenSteps[key]; ok {
@@ -131,6 +139,9 @@ func logPathsFromLegacySacct(
 			var result sacctAttemptLogPaths
 			for _, allocation := range attempt {
 				key := sacctSubmitStepKey(allocation.JobID, allocation.databaseIndex, "")
+				if allocationNeverStarted(allocation, len(steps[key]) > 0 || ran[key]) {
+					continue
+				}
 				row := allocations[key]
 				if candidate.parentDue {
 					output, err := sacctSubmitLogPaths(row.submitLine, "sbatch", row.workDir, allocation, "")
@@ -189,13 +200,16 @@ func parseLegacySacctRows(data []byte) ([]legacySacctRow, error) {
 			return nil, err
 		}
 		if !include {
+			if synthetic, ok := syntheticSacctStepRow(fields[0], fields[1]); ok {
+				rows = append(rows, synthetic)
+			}
 			continue
 		}
 		canonicalID, formattedStepID, isStep := strings.Cut(strings.TrimSpace(fields[5]), ".")
 		if row.stepID != formattedStepID || isStep != (row.stepID != "") {
 			return nil, errors.New("legacy sacct step identifiers disagree")
 		}
-		rows = append(rows, legacySacctRow{row, canonicalID, fields[6]})
+		rows = append(rows, legacySacctRow{sacctSubmitRow: row, canonicalID: canonicalID, jobName: fields[6]})
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, errors.Wrap(err, "read legacy sacct rows")
@@ -296,6 +310,28 @@ func parseSacctSubmitRow(fields []string) (sacctSubmitRow, bool, error) {
 		}
 	}
 	return row, true, nil
+}
+
+// syntheticSacctStepRow keeps only the allocation identity of a non-numeric
+// step row. Its other fields are often empty, so they are not validated, and a
+// row whose identity does not parse is ignored as before.
+func syntheticSacctStepRow(rawJobID, rawDBIndex string) (legacySacctRow, bool) {
+	rawID, stepID, isStep := strings.Cut(strings.TrimSpace(rawJobID), ".")
+	if !isStep || numericStepID(stepID) {
+		return legacySacctRow{}, false
+	}
+	jobID, err := strconv.Atoi(rawID)
+	if err != nil || jobID <= 0 {
+		return legacySacctRow{}, false
+	}
+	dbIndex, err := strconv.ParseUint(strings.TrimSpace(rawDBIndex), 10, 64)
+	if err != nil || dbIndex == 0 {
+		return legacySacctRow{}, false
+	}
+	return legacySacctRow{
+		sacctSubmitRow: sacctSubmitRow{jobID: jobID, stepID: stepID, dbIndex: dbIndex},
+		synthetic:      true,
+	}, true
 }
 
 func sacctSubmitTimestamp(value string) (int, error) {
