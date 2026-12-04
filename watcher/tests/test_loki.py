@@ -920,6 +920,54 @@ async def test_log_query_poller_cooperative_budget_commits_in_flight_chunk_and_y
 
 
 @pytest.mark.asyncio
+async def test_log_query_poller_reports_budget_overrun_while_chunk_is_still_running(poller_setup, caplog):
+    """Budget overrun is reported once at budget expiry while the chunk is still open, without cancelling it."""
+    loki_client, LogQueryPoller = poller_setup
+    cursor_start = datetime.now(UTC) - timedelta(minutes=3)
+    identity = _seed_poller_cursor(loki_client, "slow_mid", cursor_start)
+    entered, release = asyncio.Event(), asyncio.Event()
+    chunks_seen = 0
+
+    async def held_chunk(_cfg, _start, _end):
+        nonlocal chunks_seen
+        chunks_seen += 1
+        entered.set()
+        await release.wait()
+
+    poller = LogQueryPoller(
+        loki_client, held_chunk, [{"name": "slow_mid"}], chunk_size_secs=60, iteration_budget_secs=0.02
+    )
+    budget_metric = poller._budget_exceeded_metrics["slow_mid"]
+    before = budget_metric._value.get()
+
+    with caplog.at_level(logging.WARNING, logger="watcher"):
+        task = asyncio.create_task(poller._process_query_chunks({"name": "slow_mid"}, "slow_mid"))
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=1.0)
+            # Wait past iteration_budget_secs while the chunk remains blocked.
+            deadline = asyncio.get_running_loop().time() + 1.0
+            while budget_metric._value.get() - before == 0 and asyncio.get_running_loop().time() < deadline:
+                await asyncio.sleep(0.01)
+            assert not task.done()
+            assert budget_metric._value.get() - before == 1
+            assert "[LOG_QUERY_DEGRADED]" in caplog.text and "slow_mid" in caplog.text
+
+            # Releasing the chunk lets it finish and commit normally without double-counting the overrun.
+            release.set()
+            await asyncio.wait_for(task, timeout=1.0)
+        finally:
+            release.set()
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    assert chunks_seen == 1
+    committed = loki_client._get_query_last_execution_time(query=identity, query_id="slow_mid")
+    assert committed is not None and loki_client._start_after_cursor(committed) > cursor_start
+    assert budget_metric._value.get() - before == 1
+
+
+@pytest.mark.asyncio
 async def test_log_query_poller_updates_cursor_and_backlog_metrics_per_chunk(poller_setup):
     """Cursor and backlog gauges update after each committed chunk, not only at pass start."""
     loki_client, LogQueryPoller = poller_setup

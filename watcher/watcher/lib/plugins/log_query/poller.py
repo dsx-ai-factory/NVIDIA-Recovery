@@ -413,49 +413,69 @@ class LogQueryPoller:
 
         # Process in chunks; check iteration_budget_secs cooperatively after each chunk
         # so an in-flight chunk is never cancelled mid-flight and partial work is never discarded.
+        # Schedule a one-shot timer at iteration_budget_secs so health monitors observe an overrun
+        # immediately while a slow chunk is still running, without cancelling the chunk.
         iteration_start = time.monotonic()
         chunks_done = 0
         attempted = False
+        budget_reported = False
         chunk_start = start_time
-        while chunk_start < end_time:
-            attempted = True
-            chunk_end = min(chunk_start + timedelta(seconds=self.chunk_size_secs), end_time)
 
-            try:
-                await self._process_single_chunk(config, query_id, chunk_start, chunk_end)
-            except Exception as e:
-                logger.exception(
-                    "[LogQueryPoller] Query %s chunk failed (start=%s, end=%s)",
-                    query_id,
-                    chunk_start,
-                    chunk_end,
-                    extra={"query_id": query_id, "error": str(e)},
-                )
-                self._record_query_failure(query_id)
+        def _report_budget_once() -> None:
+            nonlocal budget_reported
+            if budget_reported:
+                return
+            budget_reported = True
+            self._report_budget_exceeded(query_id, time.monotonic() - iteration_start, chunks_done, chunk_start)
 
-                # Stop processing chunks for this query this iteration
-                break
-            else:
-                # Commit cursor ONLY after the chunk's workflow callback (incl. publish)
-                # returned without raising. _commit_chunk_cursor is sync, so no await sits
-                # between the awaited call above and this commit — a shutdown CancelledError
-                # injected into _process_single_chunk raises CancelledError (BaseException),
-                # bypasses `except Exception:`, and never reaches this line. Likewise any
-                # post-fetch publish failure raised through _process_single_chunk skips the
-                # commit, so the next iteration resumes from the last published chunk_end.
-                # Cursor key mirrors the read at the top of this method (query=cursor_query,
-                # query_id=query_id) so reads and writes hit the same kvstore slot;
-                # LogQueryBatcher.batch_query skips its own write for explicit windows.
-                self._commit_chunk_cursor(query_id, cursor_query, chunk_end)
-                chunks_done += 1
-                chunk_start = chunk_end
+        budget_timer: asyncio.TimerHandle | None = None
+        if chunk_start < end_time:
+            budget_timer = asyncio.get_running_loop().call_later(
+                max(0.0, self.iteration_budget_secs), _report_budget_once
+            )
 
-                if time.monotonic() - iteration_start >= self.iteration_budget_secs:
+        try:
+            while chunk_start < end_time:
+                attempted = True
+                chunk_end = min(chunk_start + timedelta(seconds=self.chunk_size_secs), end_time)
+
+                try:
+                    await self._process_single_chunk(config, query_id, chunk_start, chunk_end)
+                except Exception as e:
+                    logger.exception(
+                        "[LogQueryPoller] Query %s chunk failed (start=%s, end=%s)",
+                        query_id,
+                        chunk_start,
+                        chunk_end,
+                        extra={"query_id": query_id, "error": str(e)},
+                    )
+                    self._record_query_failure(query_id)
+
+                    # Stop processing chunks for this query this iteration
                     break
+                else:
+                    # Commit cursor ONLY after the chunk's workflow callback (incl. publish)
+                    # returned without raising. _commit_chunk_cursor is sync, so no await sits
+                    # between the awaited call above and this commit — a shutdown CancelledError
+                    # injected into _process_single_chunk raises CancelledError (BaseException),
+                    # bypasses `except Exception:`, and never reaches this line. Likewise any
+                    # post-fetch publish failure raised through _process_single_chunk skips the
+                    # commit, so the next iteration resumes from the last published chunk_end.
+                    # Cursor key mirrors the read at the top of this method (query=cursor_query,
+                    # query_id=query_id) so reads and writes hit the same kvstore slot;
+                    # LogQueryBatcher.batch_query skips its own write for explicit windows.
+                    self._commit_chunk_cursor(query_id, cursor_query, chunk_end)
+                    chunks_done += 1
+                    chunk_start = chunk_end
 
-        elapsed = time.monotonic() - iteration_start
-        if attempted and elapsed >= self.iteration_budget_secs:
-            self._report_budget_exceeded(query_id, elapsed, chunks_done, chunk_start)
+                    if budget_reported or time.monotonic() - iteration_start >= self.iteration_budget_secs:
+                        break
+        finally:
+            if budget_timer is not None:
+                budget_timer.cancel()
+
+        if attempted and not budget_reported and time.monotonic() - iteration_start >= self.iteration_budget_secs:
+            _report_budget_once()
 
     async def _process_single_chunk(
         self, config: dict[str, Any], query_id: str, start_time: datetime, end_time: datetime

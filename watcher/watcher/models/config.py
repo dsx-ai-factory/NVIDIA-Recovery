@@ -907,7 +907,18 @@ class WatcherConfig(BaseConfig):
                 _validate_workflow(child)
 
         for rule in self.rules:
+            seen_top_level_names: set[str] = set()
             for workflow in rule.workflow:
+                if not isinstance(workflow.name, str) or not workflow.name or workflow.name != workflow.name.strip():
+                    raise ValueError(
+                        "Log-query poller top-level workflow name must be a non-empty string "
+                        f"without surrounding whitespace: {workflow.name!r}"
+                    )
+                if workflow.name in seen_top_level_names:
+                    raise ValueError(
+                        f"Duplicate log-query poller top-level workflow name in rule '{rule.name}': {workflow.name!r}"
+                    )
+                seen_top_level_names.add(workflow.name)
                 _validate_workflow(workflow)
 
     @classmethod
