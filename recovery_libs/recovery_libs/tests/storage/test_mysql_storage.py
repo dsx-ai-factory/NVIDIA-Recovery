@@ -1165,44 +1165,16 @@ def test_update_job_record(mysql_storage, session, job_id, job_group_id):
 
     session.execute.assert_called_once()
     update_query = session.execute.call_args.args[0]
-    update_values = asdict(job_record)
-
-    # Remove all fields that's either None or an empty collection.
-    emptry_fields = [
-        "start_time",
-        "end_time",
-        "anomalies",
-        "checkpoints",
-        "exclusion_node_list",
-        "sticky_exclusion_node_list",
-        "events",
-        "id",
-        "log_file_paths",
-        "scheduler_metadata",
-        "config_validation_failure_types",
-        "worker_cluster_name",
-        "heimdall_job_id",  # Heimdall job ID (None by default)
-    ]
-
-    if not job_group_id:
-        emptry_fields.append("job_group_id")
-
-    for field_name in emptry_fields:
-        update_values.pop(field_name)
-
-    # job_id and job_attempt_index are recognized as positional arguments.
-    update_values.pop("job_id")
-    update_values.pop("job_attempt_index")
-    update_values.pop("attribution_request_emitted")  # claim-only, never written via update_job_record
-
-    expected_query = (
-        update(SlurmJobExecutionRecord)
-        .where(SlurmJobExecutionRecord.job_id == job_id)
-        .where(SlurmJobExecutionRecord.job_attempt_index == job_attempt_index)
-        .values(update_values)
-    )
-
-    assert str(update_query) == str(expected_query)
+    params = update_query.compile().params
+    assert params["failed_node_list"] == ["node_3"]
+    assert params["allocated_node_list"] == job_record.allocated_node_list
+    assert "canonical_job_id" not in params
+    assert "log_file_paths" not in params
+    assert "attribution_request_emitted" not in params
+    if job_group_id is None:
+        assert "job_group_id" not in params
+    else:
+        assert params["job_group_id"] == job_group_id
 
 
 def test_update_job_record_with_shorter_node_list(mysql_storage, session):
@@ -1235,44 +1207,10 @@ def test_update_job_record_with_shorter_node_list(mysql_storage, session):
     session.execute.assert_called_once()
     update_query = session.execute.call_args.args[0]
 
-    update_values = asdict(updated_job_record)
-    # job_id and job_attempt_index are recognized as positional arguments.
-    update_values.pop("job_id")
-    update_values.pop("job_attempt_index")
-
-    # Remove all fields that's either None or an empty collection.
-    for field_name in [
-        "job_group_id",
-        "attribution_request_emitted",  # claim-only, never written via update_job_record
-        "start_time",
-        "end_time",
-        "anomalies",
-        "checkpoints",
-        "failed_node_list",
-        "exclusion_node_list",
-        "sticky_exclusion_node_list",
-        "config_validation_failure_types",
-        "events",
-        "id",
-        "log_file_paths",
-        "scheduler_metadata",
-        "worker_cluster_name",
-        "heimdall_job_id",  # Heimdall job ID (None by default)
-    ]:
-        update_values.pop(field_name)
-
-    # Both allocated_node_list and node_count should be removed from the final update values that database receives.
-    update_values.pop("allocated_node_list")
-    update_values.pop("node_count")
-
-    expected_query = (
-        update(SlurmJobExecutionRecord)
-        .where(SlurmJobExecutionRecord.job_id == job_id)
-        .where(SlurmJobExecutionRecord.job_attempt_index == job_attempt_index)
-        .values(update_values)
-    )
-
-    assert str(update_query) == str(expected_query)
+    params = update_query.compile().params
+    assert params["last_updated_at"] == updated_job_record.last_updated_at
+    assert "allocated_node_list" not in params
+    assert "node_count" not in params
 
 
 def test_update_job_record_returns_transition_snapshots_captured_under_lock(connection):

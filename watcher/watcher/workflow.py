@@ -667,8 +667,16 @@ class RulesEngine:
             event = original_event.model_copy(deep=True)
             job_id = str(event.job_id)
 
-            job_identity = try_get_job_identity_for_event(event)
-            if jm_endpoint and (should_check_detection or job_identity is None) and job_id not in job_attempts_cache:
+            # Job Manager resolves checkpoint ownership, including when a numeric
+            # label could identify either a task or its group.
+            is_checkpoint = event.type in (EventType.CHECKPOINTSAVE, EventType.CHECKPOINTLOAD)
+            job_identity = None if is_checkpoint else try_get_job_identity_for_event(event)
+            if (
+                not is_checkpoint
+                and jm_endpoint
+                and (should_check_detection or job_identity is None)
+                and job_id not in job_attempts_cache
+            ):
                 job_attempts_cache[job_id] = get_job_attempts_sync(endpoint=jm_endpoint, job_id=job_id)
 
             job_attempts = job_attempts_cache.get(job_id)
@@ -693,13 +701,15 @@ class RulesEngine:
             # truth for resolution.
             #
             # Historical resolution is only for audit as it is best-effort.
-            deliver_job_identity = job_identity or try_get_job_identity_for_event(
-                event,
-                match_time_with_job_attempt=latest_job_attempt,
-            )
+            deliver_job_identity = job_identity
+            if not is_checkpoint and deliver_job_identity is None:
+                deliver_job_identity = try_get_job_identity_for_event(
+                    event,
+                    match_time_with_job_attempt=latest_job_attempt,
+                )
 
             audit_identity = job_identity
-            if audit_identity is None and job_attempts:
+            if not is_checkpoint and audit_identity is None and job_attempts:
                 matched_attempt = get_job_attempt_for_event(event, job_attempts)
                 audit_identity = try_get_job_identity_for_event(event, match_time_with_job_attempt=matched_attempt)
 

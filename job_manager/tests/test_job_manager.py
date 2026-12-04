@@ -110,6 +110,8 @@ class TestJobManager(unittest.TestCase):
         self._job_manager = JobManager(config=self._config, shutdown_event=Event())
         self._job_manager.storage = MagicMock(spec=MySQLStorage)
         self._job_manager.storage.read_advice_by_job.return_value = None
+        self._job_manager.storage.read_job_group_member.return_value = None
+        self._job_manager.storage.read_job_by_canonical_id.return_value = None
         self._job_manager.storage.claim_application_intention_audit_attempt.return_value = (None, False)
         self._job_manager.attribution_storage = MagicMock(spec=AttributionStorage)
         self._job_manager.notifications_client = MagicMock(spec=NotificationsApi)
@@ -1238,7 +1240,7 @@ class TestJobManager(unittest.TestCase):
             storage_mock.update_job_record.assert_not_called()
             rabbitmq_mock.publish_message.assert_not_called()
 
-    def test_process_job_checkpoints(self):
+    def test_checkpoint_save_persists_progress_without_creating_advice(self):
         anomaly = create_example_anomaly(
             anomaly_type=EventType.CHECKPOINTSAVE,
             log_file_name="8B_burn_test_1290962_date_25-12-15_time_15-43-37.log",
@@ -1246,6 +1248,7 @@ class TestJobManager(unittest.TestCase):
         now = datetime.now(UTC)
         submit_time = now - timedelta(minutes=10)
         job_record = create_example_slurm_job_record(
+            job_id=anomaly.attributes.job_id,
             attempt_index=0,
             submit_time=submit_time,
             last_updated_at=now,
@@ -1253,7 +1256,12 @@ class TestJobManager(unittest.TestCase):
         )
 
         storage_mock = self._job_manager.storage
-        with patch("job_manager.service.CHECKPOINT_MESSAGE_RECEIVED_COUNTER") as checkpoint_counter_mock:
+        self._job_manager.config["service"]["advice_enabled"] = True
+        with (
+            patch("job_manager.service.CHECKPOINT_MESSAGE_RECEIVED_COUNTER") as checkpoint_counter_mock,
+            patch("job_manager.service.create_advice_issue_from_event") as create_issue,
+        ):
+            storage_mock.read_job_record.return_value = job_record
             storage_mock.read_job_records.return_value = ([job_record], 1)
             process_job_anomalies = self._job_manager.get_watcher_job_event_message_callback()
             process_job_anomalies(
@@ -1272,6 +1280,80 @@ class TestJobManager(unittest.TestCase):
             )
             storage_mock.update_job_record.assert_called_once()
             checkpoint_counter_mock.inc.assert_called_once()
+            create_issue.assert_not_called()
+
+    def test_checkpoint_load_does_not_access_storage_or_retry(self):
+        """A load for an unregistered task is consumed without persisting evidence."""
+        event = create_example_anomaly(anomaly_type=EventType.CHECKPOINTLOAD, slurm_job_attempt=1)
+        event.attributes.job_id = "4200_0"
+        callback = self._job_manager.get_watcher_job_event_message_callback()
+
+        with patch.object(self._job_manager, "_redeliver_watcher_event") as redeliver:
+            callback(MagicMock(), MagicMock(), MagicMock(), event.model_dump_json().encode())
+
+        assert self._job_manager.storage.mock_calls == []
+        redeliver.assert_not_called()
+
+    def test_array_checkpoint_resolves_raw_id_and_waits_for_the_explicit_attempt(self):
+        """A numeric array label can resolve to task zero without targeting its sibling."""
+        sibling = create_example_slurm_job_record(job_id="4200_1", attempt_index=0)
+        sibling.job_group_id = "4200"
+        task = create_example_slurm_job_record(job_id="4200_0", attempt_index=2)
+        task.job_group_id = "4200"
+        task.canonical_job_id = "4200"
+        earlier = create_example_slurm_job_record(job_id="4200_0", attempt_index=1)
+        earlier.job_group_id = "4200"
+        earlier.canonical_job_id = "4200"
+        storage = self._job_manager.storage
+        self._job_manager.audit_buffer = MagicMock()
+        storage.read_job_group_member.return_value = sibling
+        storage.read_job_by_canonical_id.return_value = task
+        storage.read_job_record.return_value = None
+
+        event = create_example_anomaly(anomaly_type=EventType.CHECKPOINTSAVE, slurm_job_attempt=1)
+        event.attributes.job_id = "4200"
+        callback = self._job_manager.get_watcher_job_event_message_callback()
+        with patch.object(self._job_manager, "_redeliver_watcher_event") as redeliver:
+            callback(MagicMock(), MagicMock(), MagicMock(), event.model_dump_json().encode())
+            redeliver.assert_called_once()
+            storage.update_job_record.assert_not_called()
+            self._job_manager.audit_buffer.add.assert_not_called()
+
+        storage.read_job_record.side_effect = lambda job_id, **_: earlier if job_id == task.job_id else None
+        storage.update_job_record.side_effect = [
+            RecoveryStorageException("transient write failure"),
+            UpdateJobResult(updated_record=earlier, old_record=earlier),
+        ]
+        with patch.object(self._job_manager, "_redeliver_watcher_event") as redeliver:
+            callback(MagicMock(), MagicMock(), MagicMock(), event.model_dump_json().encode())
+            redeliver.assert_called_once()
+            self._job_manager.audit_buffer.add.assert_not_called()
+
+        callback(MagicMock(), MagicMock(), MagicMock(), event.model_dump_json().encode())
+        update = storage.update_job_record.call_args.kwargs
+        assert (update["job_id"], update["job_attempt_index"]) == ("4200_0", 1)
+        assert update["append_checkpoint"].uuid == event.attributes.uuid
+
+        self._job_manager.audit_buffer.add.assert_not_called()
+
+    def test_coordinated_checkpoint_cannot_count_as_independent_progress(self):
+        """Even a known raw alias cannot turn a coordinated checkpoint into task progress."""
+        member = create_example_slurm_job_record(job_id="4200_0", nvrx_enabled="enabled")
+        member.job_group_id = "4200"
+        member.canonical_job_id = "4200"
+        storage = self._job_manager.storage
+        storage.read_job_group_member.return_value = member
+        storage.read_job_by_canonical_id.return_value = member
+        storage.read_job_record.return_value = None
+        event = create_example_anomaly(anomaly_type=EventType.CHECKPOINTSAVE, slurm_job_attempt=0)
+        event.attributes.job_id = "4200"
+        callback = self._job_manager.get_watcher_job_event_message_callback()
+
+        with patch.object(self._job_manager, "_redeliver_watcher_event") as redeliver:
+            callback(MagicMock(), MagicMock(), MagicMock(), event.model_dump_json().encode())
+
+        redeliver.assert_called_once()
+        storage.update_job_record.assert_not_called()
 
     def test_find_matching_job_attempt_by_slurm_job_attempt(self):
         """Tier 1: An explicit Slurm attempt takes precedence over log file name."""
@@ -1352,34 +1434,32 @@ class TestJobManager(unittest.TestCase):
         latest_counter.labels.assert_not_called()
         storage_mock.read_job_record.assert_not_called()
 
-    def test_watcher_replay_deduplicates_persisted_evidence_after_storage_retry(self):
-        """Replay retries persistence without appending duplicate durable evidence."""
-        for event_type, field in [(EventType.CRASH, "anomalies"), (EventType.CHECKPOINTSAVE, "checkpoints")]:
-            with self.subTest(event_type=event_type):
-                durable = create_example_slurm_job_record(attempt_index=0)
-                self._job_manager.storage.read_job_record.side_effect = lambda _durable=durable, **_: deepcopy(_durable)
-                event = create_example_anomaly(anomaly_type=event_type, slurm_job_attempt=0)
-                callback = self._job_manager.get_watcher_job_event_message_callback()
-                writes = 0
+    def test_anomaly_replay_deduplicates_persisted_evidence_after_storage_retry(self):
+        """Replay retries persistence without appending duplicate anomaly evidence."""
+        durable = create_example_slurm_job_record(attempt_index=0)
+        self._job_manager.storage.read_job_record.side_effect = lambda **_: deepcopy(durable)
+        event = create_example_anomaly(anomaly_type=EventType.CRASH, slurm_job_attempt=0)
+        callback = self._job_manager.get_watcher_job_event_message_callback()
+        writes = 0
 
-                def persist(*args, _durable=durable, _field=field, **updates):
-                    nonlocal writes
-                    writes += 1
-                    if writes == 1:
-                        raise RecoveryStorageException("temporary storage failure")
-                    setattr(_durable, _field, deepcopy(updates[_field]))
-                    return True
+        def persist(*args, **updates):
+            nonlocal writes
+            writes += 1
+            if writes == 1:
+                raise RecoveryStorageException("temporary storage failure")
+            durable.anomalies = deepcopy(updates["anomalies"])
+            return True
 
-                with patch.object(self._job_manager, "update_job_record", side_effect=persist):
-                    for _ in range(3):
-                        callback(MagicMock(), MagicMock(), MagicMock(headers={}), event.model_dump_json().encode())
-                    assert len(getattr(durable, field)) == 1
-                    assert getattr(durable, field)[0].uuid == event.attributes.uuid
-                    # A distinct source event still survives (including same body).
-                    event.attributes.uuid = str(uuid.uuid4())
-                    callback(MagicMock(), MagicMock(), MagicMock(headers={}), event.model_dump_json().encode())
-                    assert len(getattr(durable, field)) == 2
-                assert writes == 4
+        with patch.object(self._job_manager, "update_job_record", side_effect=persist):
+            for _ in range(3):
+                callback(MagicMock(), MagicMock(), MagicMock(headers={}), event.model_dump_json().encode())
+            assert len(durable.anomalies) == 1
+            assert durable.anomalies[0].uuid == event.attributes.uuid
+            # A distinct source event still survives, even with the same body.
+            event.attributes.uuid = str(uuid.uuid4())
+            callback(MagicMock(), MagicMock(), MagicMock(headers={}), event.model_dump_json().encode())
+            assert len(durable.anomalies) == 2
+        assert writes == 4
 
     def test_shared_log_replay_cannot_attach_to_newer_attempt(self):
         """Restart replay and a rapid retry share paths, but never action identity."""
