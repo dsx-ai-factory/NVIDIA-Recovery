@@ -36,11 +36,11 @@ func (s *slurmCluster) queryJSONLogPaths(
 
 // allocationNeverStarted reports an accounting record for an attempt that was
 // cancelled or removed before it ran. Such a record has no concrete start time
-// and no steps, and Slurm still expands its output pattern without a node:
-// after requeuehold and scancel of the held attempt, %N expanded to "None".
-// The attempt wrote no logs, so none of its paths are collected. A record that
-// lacks a start time but has any step, including batch or extern, did run and
-// keeps its paths.
+// and no steps, and its expanded output path comes from allocation data that
+// never existed: after requeuehold and scancel of the held attempt, the node
+// expanded to "None". The attempt wrote no logs, so none of its paths are
+// collected. A record that lacks a start time but has any step, including batch
+// or extern, did run and keeps its paths.
 func allocationNeverStarted(allocation SacctJob, hasSteps bool) bool {
 	return !isConcreteSlurmUnixTime(allocation.Time.Start) && !hasSteps
 }

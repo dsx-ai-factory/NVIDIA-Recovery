@@ -370,13 +370,15 @@ func (s *slurmCluster) enrichActiveJobs(
 
 // collectsLogPaths reports whether Slurm's output paths for an active attempt
 // can be trusted. Until an attempt starts, Slurm expands its output pattern
-// from stale allocation data: after scontrol requeue or requeuehold, %N still
-// named the previous attempt's node while that allocation completed, then
-// expanded to "(null)" until the attempt ran. A requeued record has not
-// started either; if Slurm flags it REQUEUED, SAC's state selection prefers
-// that over PENDING, and while the restart count is unchanged the record still
-// describes the previous attempt. Skipping collection keeps the paths cached
-// while the attempt ran, and the state change to running makes discovery due.
+// from stale allocation data, so any replacement symbol can describe the
+// previous attempt or expand to a placeholder. After scontrol requeue or
+// requeuehold, the path first named the previous attempt's allocation while it
+// completed, then held a "(null)" placeholder until the attempt ran. A requeued
+// record has not started either; if Slurm flags it REQUEUED, SAC's state
+// selection prefers that over PENDING, and while the restart count is unchanged
+// the record still describes the previous attempt. Skipping collection keeps
+// the paths cached while the attempt ran, and the state change to running makes
+// discovery due.
 func collectsLogPaths(state cluster.JobState) bool {
 	return state != cluster.JobStatePending && state != cluster.JobStateRequeued
 }
