@@ -898,6 +898,78 @@ func TestActiveLogMetadataDoesNotCrossAttemptBoundary(t *testing.T) {
 	requireLogPaths(t, jobs, []string{"/logs/attempt-1.out"})
 }
 
+// TestRequeuedAttemptPublishesNoLogPathsBeforeItRuns replays what squeue
+// reported on a live cluster for --output=%N-%j.out after both scontrol
+// requeue and scontrol requeuehold, the command SAC uses: the pending attempt
+// first carried the previous node's expansion, then "(null)", and only the
+// running attempt reported its own file. The REQUEUED phases were not
+// observed there; they cover node-failure requeues or Slurm versions where a
+// REQUEUED flag would select the requeued state.
+func TestRequeuedAttemptPublishesNoLogPathsBeforeItRuns(t *testing.T) {
+	squeue := func(restarts int, state, stdout string) commandResult {
+		return commandResult{output: []byte(`{"jobs":[{
+			"job_id":12345,
+			"restart_cnt":` + strconv.Itoa(restarts) + `,
+			"job_state":` + state + `,
+			"standard_output":"/logs/%N-%j.out",
+			"stdout_expanded":"` + stdout + `"
+		}]}`)}
+	}
+	phases := []struct {
+		name     string
+		restarts int
+		state    string
+		stdout   string
+		want     []string // nil means no published paths
+	}{
+		{"attempt 0 running", 0, `["RUNNING"]`, "/logs/node-a-12345.out",
+			[]string{"/logs/node-a-12345.out"}},
+		{"attempt 0 requeued keeps its own file", 0, `["PENDING","COMPLETING","REQUEUED"]`,
+			"/logs/node-a-12345.out", []string{"/logs/node-a-12345.out"}},
+		{"attempt 1 requeued on previous allocation", 1, `["PENDING","COMPLETING","REQUEUED"]`,
+			"/logs/node-a-12345.out", nil},
+		{"attempt 1 pending on previous allocation", 1, `["PENDING","COMPLETING"]`,
+			"/logs/node-a-12345.out", nil},
+		{"attempt 1 pending without allocation", 1, `["PENDING"]`, "/logs/(null)-12345.out", nil},
+		{"attempt 1 running", 1, `["RUNNING"]`, "/logs/node-b-12345.out",
+			[]string{"/logs/node-b-12345.out"}},
+	}
+	outputs := make([]commandResult, 0, len(phases))
+	for _, phase := range phases {
+		outputs = append(outputs, squeue(phase.restarts, phase.state, phase.stdout))
+	}
+	executor := newScriptedLogExecutor(map[string][]commandResult{
+		commandKey([]string{"squeue", "--json"}): outputs,
+		logSacctKey("12345"):                     {{output: sacctLogPayload("")}},
+	})
+	slurmCluster := newTestLogMetadataCluster(t, executor, nil)
+
+	for i, phase := range phases {
+		jobs, err := slurmCluster.ActiveJobs(context.Background())
+		if err != nil {
+			t.Fatalf("%s: ActiveJobs() failed: %v", phase.name, err)
+		}
+		jobs = slurmCluster.EnrichActiveJobs(context.Background(), jobs)
+		if phase.want != nil {
+			requireLogPaths(t, jobs, phase.want)
+		} else if got, ok := jobs[0].SchedulerMetadata[slurmLogFilePathsMetadataKey]; ok {
+			t.Fatalf("%s: published log paths %#v, want none", phase.name, got)
+		}
+		waitForLogMetadataIdle(t, slurmCluster)
+		if i == len(phases)-2 {
+			// Only attempt 0's running phase may query Slurm for log paths.
+			assertCommandArgs(t, executor.calls, [][]string{
+				{"squeue", "--json"},
+				{"sacct", "-j", "12345", "--duplicates", "--json=v0.0.43"},
+				{"squeue", "--json"},
+				{"squeue", "--json"},
+				{"squeue", "--json"},
+				{"squeue", "--json"},
+			})
+		}
+	}
+}
+
 func TestActiveScontrolResultRequiresExactAttemptIdentity(t *testing.T) {
 	tests := []struct {
 		name   string

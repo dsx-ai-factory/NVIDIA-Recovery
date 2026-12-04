@@ -157,6 +157,46 @@ func TestFinalizedJSONLogMetadataUsesOneQuery(t *testing.T) {
 	}
 }
 
+// An attempt cancelled before it ran still has an accounting record. On Slurm
+// 25.11.6, after scontrol requeuehold and scancel of the held attempt, that
+// record had start 4294967294 (NO_VAL), no steps, and %N expanded to "None" in
+// both the status and metadata queries. The attempt wrote no file, so it gets
+// no paths, while the attempt that ran keeps its own.
+func TestFinalizedJSONLogMetadataSkipsNeverStartedAttempt(t *testing.T) {
+	status := []byte(`{"jobs":[
+		{"job_id":12345,"state":{"current":"REQUEUED"},"time":{"submission":10,"start":20,"end":30},
+		 "stdout_expanded":"/logs/node-a-12345.out"},
+		{"job_id":12345,"state":{"current":"CANCELLED"},"time":{"submission":40,"start":4294967294,"end":60},
+		 "stdout_expanded":"/logs/None-12345.out"}
+	]}`)
+	metadata := []byte(`{"jobs":[
+		{"job_id":12345,"time":{"submission":10,"start":20},"stdout_expanded":"/logs/node-a-12345.out",
+		 "steps":[{"step":{"id":"12345.batch"}}]},
+		{"job_id":12345,"time":{"submission":40,"start":4294967294},"stdout_expanded":"/logs/None-12345.out",
+		 "steps":[]}
+	]}`)
+	executor := newScriptedLogExecutor(map[string][]commandResult{
+		commandKey([]string{"sacct", "--version"}):                              {{output: []byte("slurm 25.11.6")}},
+		commandKey([]string{"sacct", "-Xj", "12345", "--duplicates", "--json"}): {{output: status}},
+		logSacctKey("12345"): {{output: metadata}},
+	})
+	s := newTestLogMetadataCluster(t, executor, nil)
+	if err := s.DetectLogMetadataMode(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	refs := []cluster.JobAttemptRef{{JobID: "12345"}, {JobID: "12345", AttemptIndex: 1}}
+	jobs, err := s.FinalizedJobs(context.Background(), refs)
+	if err != nil || len(jobs) != len(refs) {
+		t.Fatalf("jobs = %#v, error = %v", jobs, err)
+	}
+	wantPaths := [][]string{{"/logs/node-a-12345.out"}, nil}
+	for i, job := range jobs {
+		if job.AttemptIndex != refs[i].AttemptIndex || !slices.Equal(LogFilePaths(job), wantPaths[i]) {
+			t.Fatalf("attempt %d paths = %v; want %v", job.AttemptIndex, LogFilePaths(job), wantPaths[i])
+		}
+	}
+}
+
 func TestFinalizedJSONLogMetadataRetainsPathsAndRetries(t *testing.T) {
 	currentTime := time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
 	statusArgs := []string{"sacct", "-Xj", "12345", "--duplicates", "--json"}
