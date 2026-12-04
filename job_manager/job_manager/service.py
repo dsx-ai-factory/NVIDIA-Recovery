@@ -1285,8 +1285,6 @@ class JobManager:
             return None
 
         coordinated = member.aps_spec.nvrx in ("enabled", "true")
-        if job is not None and job.aps_spec is not None and (job.aps_spec.nvrx in ("enabled", "true")) != coordinated:
-            raise RecoveryStorageInputValidationError(f"Conflicting checkpoint execution mode for {source_job_id}")
         if coordinated:
             logger.info("Checkpoint for coordinated group %s cannot be applied to a task", member.job_group_id)
             return None

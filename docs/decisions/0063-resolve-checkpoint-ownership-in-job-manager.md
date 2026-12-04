@@ -23,6 +23,14 @@ Job Manager first checks whether the source ID names a group. It also checks
 the job ID and indexed raw alias for individual ownership. Resolve a coordinated
 group through its ID or a known member. The registered job spec's `nvrx` setting
 determines the scope and must be consistent across group members and attempts.
+
+Independent array tasks must use a task-level checkpoint log identifier,
+either the raw allocation ID (`%j`) or a composite task ID (`%A_%a`).
+A parent-only identifier (`%A` by itself) is reserved for coordinated mode.
+Using it for independent tasks is a misconfiguration. When the parent ID
+equals a task's raw ID, the collected numeric label is identical for both
+patterns, so Job Manager cannot detect this misconfiguration reliably.
+
 For independent tasks, resolve checkpoint saves using the existing explicit
 attempt and log/time matching rules and append them by source UUID. Retry
 unresolved or conflicting saves through bounded redelivery. Job Manager logs

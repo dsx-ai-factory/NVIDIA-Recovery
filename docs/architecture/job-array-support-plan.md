@@ -120,6 +120,16 @@ and filtering available for siblings, while Advice, retries, checkpoints, and
 audits continue to use the task's `job_id` and attempt. No additional array
 identity fields or new persistence model are needed.
 
+## Checkpoint Log Identifiers
+
+Use `%j` or `%A_%a` to label independent array task logs. A bare `%A`
+identifies the parent array and is reserved for coordinated mode.
+Job Manager uses the registered execution mode to interpret a numeric label
+that matches both the array ID and a task's raw allocation ID. A bare
+`%A` in independent mode is a misconfiguration that Job Manager cannot
+reliably distinguish from `%j` after collection. The raw-ID collision case
+in the E2E suite uses `%j` so it exercises the supported producer contract.
+
 ## Behavioral Acceptance
 
 - With an effective `max_requeue_times` of two, task A stops after its second
