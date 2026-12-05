@@ -446,14 +446,24 @@ outside the source roots keeps its original published path and gets no generated
 link. Published names are plans: filesystem creation may lag or fail while job
 publication continues. Final accounting preserves the same naming plan.
 
-Earlier-attempt generated links are not removed immediately, and source
-identity is not compared across attempts, in this first implementation. A
-requeued attempt can receive a new link to a file an earlier attempt also used,
-including a previous attempt's path that Slurm briefly reports after a requeue,
-so log lines can be attributed to the wrong attempt. Keep this option disabled
-for workloads that may be requeued until the follow-up replacement policy and
-collector replay behavior are qualified. Enabling or disabling naming can expose old and new
-links to the same source; plan the collector transition before rollout. See
+Each attempt gets its own generated links, and earlier-attempt links are not
+removed. Paths Slurm reports before an attempt runs, and attempts cancelled
+before they ran, are not published, and Job Manager compares link sources when
+it drops paths carried over from an earlier attempt. Renaming therefore requires
+each attempt to write its own log files. A file written by more than one attempt
+gets a new link for each attempt; the collector reads that link from the start
+and ingests the earlier attempt's lines again under the later attempt.
+
+A requeued job keeps its job ID, and Slurm output patterns have no restart-count
+field, so batch stdout such as `slurm-%j.out` is shared by every attempt after
+`scontrol requeue` or `scontrol requeuehold`. Name step output per attempt
+instead, for example `srun -o logs/train-%j-${SLURM_RESTART_COUNT:-0}.out`; the
+batch shell expands the variable before `srun` runs. Adjacent application logs
+keep their basenames and are not renamed. Because shared batch stdout is still
+ingested again, keep this option disabled for workloads that may be requeued,
+even when their step output is per attempt. Enabling or disabling naming can
+expose old and new links to the same source; plan the collector transition
+before rollout. See
 [the proposed naming contract](../../../docs/decisions/0062-plan-collector-visible-slurm-log-paths.md).
 
 The chart renders source-root and application-pattern values as JSON arrays so
