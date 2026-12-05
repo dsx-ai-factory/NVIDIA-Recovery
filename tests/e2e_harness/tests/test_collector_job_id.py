@@ -82,6 +82,7 @@ def test_the_collector_reads_job_id_from_the_filename() -> None:
         ("/home/log-links/worker_42_date_nov18.log", "42"),
         # Names without a date part take their numeric suffix, which is also what Slurm's defaults produce.
         ("/home/log-links/slurm-1234.out", "1234"),
+        ("/home/log-links/slurm-42_7.out", "42_7"),
         ("/home/log-links/report_17_date_export-42.out", "42"),
         # No identity to extract.
         ("/home/log-links/notes.log", None),

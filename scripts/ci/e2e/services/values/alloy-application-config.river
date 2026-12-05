@@ -43,6 +43,12 @@ loki.process "slurm_logs" {
 		source     = "filename"
 	}
 
+	// Slurm's default array filename carries the composite task ID.
+	stage.regex {
+		expression = "(?:^|/)slurm-(?P<job_id>[0-9]+_[0-9]+)[.]out$"
+		source     = "filename"
+	}
+
 	stage.labels {
 		values = {
 			job_id = null,
