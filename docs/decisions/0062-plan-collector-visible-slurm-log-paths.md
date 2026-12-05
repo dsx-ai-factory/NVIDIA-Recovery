@@ -43,14 +43,36 @@ or Advice. Generated names are verified during manifest recovery, including
 after disabling the naming option. Adjacent application logs retain existing
 basename behavior; a primary is not linked again by the adjacent scanner.
 
-This first slice does not remove superseded attempt links, compare source
-identity across attempts, or change retention. A requeued attempt can therefore
-receive a new collector path to a file an earlier attempt also used, including a
-previous attempt's path that Slurm briefly reports after a requeue, so log lines
-can be attributed to the wrong attempt. This applies whether attempts reuse one
-file or write distinct files. Production qualification for workloads that may be
-requeued requires the follow-up replacement policy and collector-position/replay
-tests; this option must remain disabled for them until that work is reviewed.
+Each attempt keeps its own links: superseded attempt links are not removed,
+and retention is unchanged. Path discovery ignores an attempt's paths until it
+runs, because Slurm expands output patterns from stale allocation data while a
+requeued attempt waits, and it ignores attempts cancelled before they ran. Job
+Manager compares link sources through `app_log_link_targets` when it drops paths
+carried over from an earlier attempt.
+
+Per-attempt links therefore require each attempt to write its own log files,
+extending the unique per-attempt path default in
+[ADR 0002](0002-carry-slurm-log-paths-in-scheduler-metadata.md). A file written
+by more than one attempt gets a new link for each attempt; the collector reads
+that link from the start and ingests the earlier attempt's lines again under the
+later attempt. `log_file_paths_shared_across_attempts` keeps such a path in Job
+Manager but does not prevent that re-ingestion. A requeued job keeps its job ID,
+so a workload meets the requirement for step output by naming it with the
+restart count, for example
+`srun -o logs/train-%j-${SLURM_RESTART_COUNT:-0}.out`. The batch shell expands
+the variable before `srun` runs, so Slurm records a distinct path for each
+attempt. Slurm output patterns have no restart-count field, so batch stdout such
+as `slurm-%j.out` remains shared after `scontrol requeue` or
+`scontrol requeuehold`. Adjacent application logs keep their basenames and are
+not renamed; names that already include a timestamp or restart cycle stay
+distinct across attempts. Workloads recovered outside the controller by
+submitting a new job receive a new job ID and are not affected.
+
+Renaming is not qualified for requeued workloads: batch stdout is shared by
+every attempt of a requeued job, so enabling renaming re-ingests earlier batch
+output under each later attempt. This option must remain disabled for workloads
+that may be requeued until re-ingestion of shared files is prevented (see Future
+Work).
 
 ## Consequences
 
@@ -72,6 +94,16 @@ the remaining links manually. That cost is accepted in favor of a format that
 does not special-case new fields. Do not edit the manifest to force a downgrade.
 These procedures concern links and ownership metadata, never deletion of source
 logs.
+
+Testing must cover:
+
+- requeued attempts that publish only their own paths, ignore paths Slurm
+  reports before the attempt runs, and ignore attempts cancelled before they ran
+- Job Manager retry filtering that compares link sources for renamed paths and
+  preserves the explicit sharing policy
+
+Tests must not add hidden test-only ingress.
+
 This proposal records the implemented opt-in contract for review and does not
 accept ADR 0004 or alter scheduler-action authorization.
 
@@ -84,3 +116,20 @@ accept ADR 0004 or alter scheduler-action authorization.
 - Interpret the mapping in API Gateway: crosses the scheduler-neutral boundary.
 - Change default naming immediately: silently changes collector streams and
   position behavior for existing installations.
+- Remove superseded attempt links after a requeue: stops new lines from being
+  labeled with an earlier attempt, but a shared file is still read again under
+  the new link, so it does not prevent re-ingestion.
+- Reuse the earliest attempt's link for a shared source: avoids re-ingestion
+  but files later attempts' lines under the earlier attempt's name.
+
+## Future Work
+
+Files shared across attempts are not supported. If they become a requirement,
+two directions avoid mixing attempts under one name. The controller could give
+each attempt its own batch stdout by updating the held job's output path between
+`scontrol requeuehold` and release; that changes where the workload's output is
+written and is a new scheduler action. Alternatively, the materializer could
+write each later attempt's entry as a file holding only the bytes added after
+that attempt started; that leaves workload files untouched but turns link
+creation into continuous copying. Neither is implemented, and both need live
+Slurm checks of output handling on requeue.
