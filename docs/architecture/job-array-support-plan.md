@@ -12,7 +12,7 @@ task zero, skips synthetic ranges, and rejects malformed or conflicting identity
 Job Manager projects the array ID into `job_group_id`; storage preserves known
 identity across partial upserts and checks conflicts under the existing row lock.
 HTTP/MySQL tests cover sibling grouping, distinct attempts, metadata round trips,
-and rejected updates. No schema migration is required.
+and rejected updates.
 
 Task recovery reuse is covered by the tests and documentation in
 [PR #64](https://github.com/dsx-ai-factory/NVIDIA-Recovery/pull/64), following
@@ -21,8 +21,12 @@ the task identity implementation in
 No additional recovery business logic is needed for canonical task IDs.
 Generic recovery hardening is a separate follow-up in
 [PR #70](https://github.com/dsx-ai-factory/NVIDIA-Recovery/pull/70).
-Checkpoint association and end-to-end qualification remain subsequent phases;
-merging recovery-reuse coverage does not enable production array recovery.
+Checkpoint association is implemented under
+[ADR 0063](../decisions/0063-resolve-checkpoint-ownership-in-job-manager.md).
+The [array task scenarios](../../tests/e2e/scenarios/58-array-task-recovery)
+exercise independent retry budgets across a controller restart, checkpoint
+saves through raw and composite log labels, and task-scoped audit reads.
+Live qualification remains a release gate.
 
 Focused verification:
 
@@ -117,8 +121,8 @@ For each concrete array task, use the array submission ID as `job_group_id`,
 `job_attempt_index`. Carry the Slurm IDs in `scheduler_metadata`; project only
 the array ID into the existing Job Manager group field. Keep group-level listing
 and filtering available for siblings, while Advice, retries, checkpoints, and
-audits continue to use the task's `job_id` and attempt. No additional array
-identity fields or new persistence model are needed.
+audits continue to use the task's `job_id` and attempt. The indexed raw-task
+alias stays internal to Job Manager storage.
 
 ## Checkpoint Log Identifiers
 
@@ -152,12 +156,12 @@ in the E2E suite uses `%j` so it exercises the supported producer contract.
   reads include both tasks and exclude the standalone job. Partial metadata
   updates must preserve the established group, and conflicting array identity
   must be rejected.
-- Ingest checkpoints through the existing production log/event path using a
-  canonical task ID, explicit array/task metadata, and an unambiguous raw-ID
-  mapping with explicit raw-ID provenance. Test conflicting identity, array-only
-  labels (including when a task's raw ID equals that array ID), shared paths,
+- Ingest checkpoints through the production log/event path using both composite
+  task IDs and raw task IDs, including a raw task ID equal to its parent ID.
+  Cover conflicting identity, labels without a matching task, shared paths,
   explicit attempts awaiting registration, delayed events from an older attempt,
-  and duplicate delivery. Checkpoint loads must not count as saved progress.
+  and duplicate delivery at the appropriate test levels. Checkpoint loads must
+  leave saved progress unchanged.
 - Query persisted audits through the authenticated gateway by task ID and by
   exact attempt UUID. Verify anomaly detection, decisions, actions, and terminal
   outcomes where the scenario exercises them. Task A queries must
@@ -174,6 +178,24 @@ harness for scheduler changes. Final E2E scenarios follow
 production submission, ingestion, and HTTP observation interfaces. Assertions
 must establish task isolation and persisted outcomes, not merely generated
 metadata text. Scheduler-action changes require human review.
+
+### Run the array task scenarios
+
+Run on a disposable action-enabled Slurm stack. The scenarios launch their
+own arrays. They temporarily configure Job Manager retry policy, and the
+retry-budget scenario also restarts Slurm Advisor Controller.
+
+```bash
+E2E_PROFILE=advisor-act E2E_SCENARIOS=58-array-task-recovery make e2e
+```
+
+The checkpoint cases send application output through the configured collector
+and Watcher. The recovery cases inspect live Slurm state and accounting,
+persisted Job Manager records, and exact-attempt and whole-task gateway
+audit reads. Parser tests verify that synthetic pending-range rows are
+skipped and that a concrete task in the same response is retained. A controller
+test covering the transition from a synthetic range in one observation to a
+concrete task in a later observation is still pending.
 
 ## Rollout and Compatibility
 

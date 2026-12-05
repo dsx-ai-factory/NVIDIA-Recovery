@@ -5,8 +5,10 @@ Status: accepted
 Date: 2026-11-03
 
 > **Implementation note (2026-12-03):** Task identity and recovery reuse are implemented,
-> and ADR 0045 removed the eager compatibility path. [ADR 0063](0063-resolve-checkpoint-ownership-in-job-manager.md)
-> supersedes the checkpoint resolution and checkpoint-audit rules below.
+> with checkpoint rules updated by [ADR 0063](0063-resolve-checkpoint-ownership-in-job-manager.md)
+> and the eager path removed under ADR 0045. The
+> [array task scenarios](../../tests/e2e/scenarios/58-array-task-recovery)
+> qualify independent recovery on the disposable Slurm stack.
 > Evidence: [PR #62](https://github.com/dsx-ai-factory/NVIDIA-Recovery/pull/62).
 
 ## Context

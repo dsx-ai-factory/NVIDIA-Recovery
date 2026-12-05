@@ -108,11 +108,11 @@ def disable_attribution(deployment: str) -> Action[E2EServices]:
 
 
 @unsafe
-def restart(deployment: str) -> Action[E2EServices]:
-    """Replace every pod of `deployment` and wait until the new ones are ready."""
+def restart(deployment: str, *, wait_for_old_pods: bool = False) -> Action[E2EServices]:
+    """Wait for the new deployment pods, and optionally for the old pods to exit."""
 
     def action(run: Run[E2EServices]) -> None:
-        run.services.stack.restart(deployment)
+        run.services.stack.restart(deployment, wait_for_old_pods=wait_for_old_pods)
 
     return action
 

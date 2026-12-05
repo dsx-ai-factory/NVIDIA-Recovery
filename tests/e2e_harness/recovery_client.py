@@ -79,6 +79,11 @@ class JobManagerApi:
     def jobs(self, *, job_id: str) -> ApiResponse:
         return _get(self._http, "/jobs", {"job_id": job_id})
 
+    @traced("job_manager.group_attempts")
+    def group_attempts(self, *, job_group_id: str) -> ApiResponse:
+        """Read the persisted attempts grouped under one logical job."""
+        return _get(self._http, "/jobs", {"job_group_id": job_group_id})
+
     @traced("job_manager.post_job")
     def post_job(self, status: Mapping[str, object]) -> ApiResponse:
         """Upsert a scheduler observation of a job attempt, as the scheduler adapter does."""

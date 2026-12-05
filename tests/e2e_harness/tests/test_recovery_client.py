@@ -58,6 +58,7 @@ def _recording_client(status_code: int = 200, text: str = "{}") -> tuple[httpx.C
         ),
         (lambda http: JobManagerApi(http).advice(job_id="6", attempt=0), "/advice/by-job/6/0", {}),
         (lambda http: JobManagerApi(http).jobs(job_id="6"), "/jobs", {"job_id": "6"}),
+        (lambda http: JobManagerApi(http).group_attempts(job_group_id="6"), "/jobs", {"job_group_id": "6"}),
         (
             lambda http: JobManagerApi(http).error_attributions(job_id="6", attempt=0),
             "/job_error_attributions",
