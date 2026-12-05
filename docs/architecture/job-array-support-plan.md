@@ -192,8 +192,10 @@ E2E_PROFILE=advisor-act E2E_SCENARIOS=58-array-task-recovery make e2e
 The checkpoint cases send application output through the configured collector
 and Watcher. The recovery cases inspect live Slurm state and accounting,
 persisted Job Manager records, and exact-attempt and whole-task gateway
-audit reads. Parser-specific cases such as interleaved accounting rows and
-synthetic pending ranges are covered separately.
+audit reads. Parser tests verify that synthetic pending-range rows are
+skipped and that a concrete task in the same response is retained. A controller
+test covering the transition from a synthetic range in one observation to a
+concrete task in a later observation is still pending.
 
 ## Rollout and Compatibility
 
