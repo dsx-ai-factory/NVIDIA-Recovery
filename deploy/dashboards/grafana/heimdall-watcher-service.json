@@ -2123,6 +2123,17 @@
           "legendFormat": "poller_executions",
           "range": true,
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${prometheus}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (query) (increase(watcher_log_query_poller_query_iterations_total{cluster=\"${cluster_var}\", environment=\"${environment_var}\"}[$__rate_interval]))",
+          "legendFormat": "{{query}}",
+          "range": true,
+          "refId": "B"
         }
       ],
       "title": "[Poller] Total Poller Executions (count)",
