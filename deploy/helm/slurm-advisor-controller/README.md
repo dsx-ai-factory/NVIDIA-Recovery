@@ -447,12 +447,16 @@ link. Published names are plans: filesystem creation may lag or fail while job
 publication continues. Final accounting preserves the same naming plan.
 
 Each attempt gets its own generated links, and earlier-attempt links are not
-removed. Paths Slurm reports before an attempt runs, and attempts cancelled
-before they ran, are not published, and Job Manager compares link sources when
-it drops paths carried over from an earlier attempt. Renaming therefore requires
-each attempt to write its own log files. A file written by more than one attempt
-gets a new link for each attempt; the collector reads that link from the start
-and ingests the earlier attempt's lines again under the later attempt.
+removed. Paths Slurm reports before an attempt runs are not published,
+accounting data ignores attempts cancelled before they ran, and Job Manager
+compares link sources when it drops paths carried over from an earlier attempt.
+Renaming therefore requires each attempt to write its own log files. A file
+written by more than one attempt gets a generated link for each attempt; the
+collector reads that link from the start and ingests the earlier attempt's lines
+again under the later attempt. A shared file with an APS-prefixed name keeps
+one link, so both attempts' lines appear under the same name.
+A newly submitted job also needs its own source paths: its link to an earlier
+job's file ingests that earlier output again.
 
 A requeued job keeps its job ID, and Slurm output patterns have no restart-count
 field, so batch stdout such as `slurm-%j.out` is shared by every attempt after
