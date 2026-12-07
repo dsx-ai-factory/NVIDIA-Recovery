@@ -73,6 +73,7 @@ onward. Earlier decisions are not included.
 | [0063](0063-resolve-checkpoint-ownership-in-job-manager.md) | accepted | Resolve checkpoint ownership in Job Manager using indexed task aliases and the registered execution mode. Partially supersedes ADR 0054. |
 | [0064](0064-run-ci-for-dependabot.md) | accepted | Allow verified Dependabot PRs to run CI automatically through NVIDIA copy-pr-bot. Partially supersedes ADR 0034. |
 | [0065](0065-publish-kubernetes-workloads-through-workload-map.md) | proposed | Discover enrolled Kubernetes workloads through Workload-Map and publish metadata and evidenced attempts through the existing job API without HeimdallJob resources. |
+| [0066](0066-stage-blocking-recovery-before-attribution.md) | proposed | Authorize a held restart from scheduler failure or an actionable Watcher anomaly before FAST attribution and release the successor once the recommendation is finalized. |
 
 ADR numbers 0018, 0019, 0023, and 0024 are retired; their external-service
 decisions were removed with maintainer approval. Do not reuse these numbers.
