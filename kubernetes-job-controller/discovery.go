@@ -32,6 +32,8 @@ const (
 
 	// backendCallTimeout bounds each gateway call made by a reconcile.
 	backendCallTimeout = 10 * time.Second
+	// liveReadTimeout bounds a direct Kubernetes read made by the reconcile worker.
+	liveReadTimeout = 10 * time.Second
 	// cacheLagRetry revisits a name whose live object is enrolled with the
 	// tracked UID but has not reached the filtered informer cache yet.
 	cacheLagRetry = 5 * time.Second
@@ -63,8 +65,8 @@ type jobBackend interface {
 // trackedAttempt is the controller's in-memory knowledge of one attempt of
 // one workload object, identified by Kubernetes UID. It lives until verified
 // loss of that UID is closed with a terminal outcome the backend confirms for
-// the exact attempt and UID. Unenrollment does not end tracking, so a recheck
-// of the name or a same-name replacement can still close the attempt.
+// the exact attempt and UID. An unenrolled attempt stays tracked until its
+// terminal outcome is confirmed.
 type trackedAttempt struct {
 	// uid is the exact workload object whose disappearance closes the row.
 	uid types.UID
@@ -230,7 +232,11 @@ func (r *workloadReconciler) reconcileLive(ctx context.Context, name types.Names
 		case tracked.pending():
 			// The object still exists, so only its own observed outcome is
 			// written; failures return to the queue.
-			errs = append(errs, r.confirmTerminal(ctx, name, tracked))
+			if err := r.confirmTerminal(ctx, name, tracked); err != nil {
+				errs = append(errs, err)
+			} else if live.GetLabels()[enrollmentLabel] != "true" {
+				r.tracked.forget(name, tracked)
+			}
 		case live.GetLabels()[enrollmentLabel] == "true":
 			result = requeueBy(result, cacheLagRetry)
 		case tracked.open():
@@ -239,6 +245,8 @@ func (r *workloadReconciler) reconcileLive(ctx context.Context, name types.Names
 			r.logger.Debug("workload is not enrolled; attempt stays open",
 				zap.String("workload", name.String()), zap.String("job_id", tracked.last.GetJobId()))
 			result = requeueBy(result, unenrolledRecheck)
+		case tracked.confirmed && isTerminal(tracked.last.GetState()):
+			r.tracked.forget(name, tracked)
 		}
 	}
 	return r.reconcileResult(name, result, errs)
@@ -286,9 +294,11 @@ func (r *workloadReconciler) reconcileResult(name types.NamespacedName, result r
 // liveWorkload lists by name rather than getting by name: an empty list is
 // exact absence, while a 404 means the resource type itself is not served.
 func (r *workloadReconciler) liveWorkload(ctx context.Context, name types.NamespacedName) (*unstructured.Unstructured, error) {
+	readCtx, cancel := context.WithTimeout(ctx, liveReadTimeout)
+	defer cancel()
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(r.kind.GroupVersion().WithKind(r.kind.Kind + "List"))
-	err := r.live.List(ctx, list, client.InNamespace(name.Namespace), client.MatchingFields{"metadata.name": name.Name})
+	err := r.live.List(readCtx, list, client.InNamespace(name.Namespace), client.MatchingFields{"metadata.name": name.Name})
 	if meta.IsNoMatchError(err) || apierrors.IsNotFound(err) {
 		return nil, errors.Wrapf(err, "workload kind %s is not served", r.kind.String())
 	}

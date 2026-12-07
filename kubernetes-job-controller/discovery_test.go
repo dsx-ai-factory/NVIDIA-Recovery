@@ -457,6 +457,35 @@ func (r failingReader) List(context.Context, client.ObjectList, ...client.ListOp
 	return r.err
 }
 
+type deadlineReader struct {
+	client.Reader
+	t *testing.T
+}
+
+func (r deadlineReader) List(ctx context.Context, _ client.ObjectList, _ ...client.ListOption) error {
+	r.t.Helper()
+	deadline, ok := ctx.Deadline()
+	if !ok || time.Until(deadline) > liveReadTimeout {
+		r.t.Fatalf("live workload read must have a deadline within %v", liveReadTimeout)
+	}
+	return context.DeadlineExceeded
+}
+
+func TestLiveReadTimeoutKeepsOpenAttemptForRetry(t *testing.T) {
+	f := newPyTorchFixture(t, "")
+	reconcileWorkload(t, f.r, f.request)
+	requireWrite(t, f.gateway)
+	f.r.cache = kubeClient(f.r.kinds)
+	f.r.live = deadlineReader{t: t}
+	if _, err := f.r.Reconcile(t.Context(), f.request); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("reconcile must return the read timeout for retry: %v", err)
+	}
+	noWrites(t, f.gateway)
+	if len(f.r.tracked[f.request.NamespacedName]) != 1 {
+		t.Fatal("a live read timeout must leave the attempt tracked")
+	}
+}
+
 // Restart inventory comes from open backend attempts. Each tracked attempt is
 // closed only on exact evidence that its workload UID no longer exists.
 func TestStartupInventoryClosesOnlyAbsentWorkloadUIDs(t *testing.T) {
@@ -1266,6 +1295,30 @@ func TestUnenrolledConfirmedOutcomeIsNotRechecked(t *testing.T) {
 		t.Fatalf("a confirmed outcome must not be rechecked: %v %v", result, err)
 	}
 	noWrites(t, f.gateway)
+	if len(f.r.tracked[f.request.NamespacedName]) != 0 {
+		t.Fatal("confirmed terminal attempts must be released on unenrollment")
+	}
+}
+
+func TestUnenrollmentRetainsTerminalWriteUntilAcknowledged(t *testing.T) {
+	f := newPyTorchFixture(t, "Succeeded")
+	f.gateway.failNext(codes.Unavailable, false)
+	if _, err := f.r.Reconcile(t.Context(), f.request); err == nil {
+		t.Fatal("the terminal write should fail")
+	}
+	f.update(t, func(w *unstructured.Unstructured) { w.SetLabels(map[string]string{jobIDLabel: secondJobID}) })
+	f.r.cache = kubeClient(f.r.kinds)
+	f.gateway.failNext(codes.Unavailable, false)
+	if _, err := f.r.Reconcile(t.Context(), f.request); err == nil || len(f.r.tracked[f.request.NamespacedName]) != 1 {
+		t.Fatalf("failed terminal retry must keep the attempt tracked: %v", err)
+	}
+	reconcileWorkload(t, f.r, f.request)
+	if got := requireWrite(t, f.gateway); got.GetState() != pb.JobStatus_JOB_STATUS_COMPLETED {
+		t.Fatalf("expected original terminal outcome: %v", got)
+	}
+	if len(f.r.tracked[f.request.NamespacedName]) != 0 {
+		t.Fatal("terminal acknowledgment must release the unenrolled attempt")
+	}
 }
 
 // A permanent closure rejection for one UID must not cancel the recheck of
