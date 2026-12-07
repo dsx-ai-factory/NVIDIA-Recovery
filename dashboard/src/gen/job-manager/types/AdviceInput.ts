@@ -37,7 +37,7 @@ export interface AdviceInput {
    * @description Represents the recommendation portion of advice.
    *
    * This model is compatible with the NVIDIA Recovery Advice CRD and matches the Go client schema.
-   * @example {"nodeConstraints":{"exclusions":["exclusions","exclusions"],"inclusions":["inclusions","inclusions"]},"state":"Restarted"}
+   * @example {"finalized":true,"nodeConstraints":{"exclusions":["exclusions","exclusions"],"inclusions":["inclusions","inclusions"]},"state":"Restarted"}
    * @type object
    */
   advice: AdviceRecommendation;

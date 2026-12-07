@@ -1028,6 +1028,58 @@ class TestJobManager(unittest.TestCase):
             )
             terminal_advice_mock.assert_called_once()
 
+    def test_watcher_hang_authorizes_hold_before_attribution_on_running_source(self):
+        """Watcher can start staged recovery before FAST while a straggler alone cannot."""
+        self._config["service"]["advice_management_enabled"] = True
+        self._config["service"]["adi_attribution_request_emit_enabled"] = True
+        self._config["service"]["adi_straggler_emit_enabled"] = True
+        storage = self._job_manager.storage
+        storage.read_application_intention.return_value = None
+        storage.upsert_advice.side_effect = lambda advice, **_: (advice, True, None)
+        storage.read_job_records.return_value = ([], 0)
+
+        for anomaly_type, claimed in (
+            (EventType.HANGNOOUTPUT, False),
+            (EventType.STRAGGLER, False),
+            (EventType.HANGNOOUTPUT, True),
+        ):
+            with self.subTest(anomaly_type=anomaly_type, claimed=claimed):
+                record = create_example_slurm_job_record(state="RUNNING", auto_resume_mode=AutoResumeModeEnum.REQUEUE)
+                record.attribution_request_emitted = claimed
+                storage.claim_attribution_request_emission.return_value = not claimed
+                watcher_event = create_example_anomaly(anomaly_type)
+                anomaly = JobAnomaly(
+                    anomaly_type=anomaly_type,
+                    timestamp=datetime.now(UTC),
+                    uuid=watcher_event.attributes.uuid,
+                    original_watcher_anomaly_event=watcher_event.model_dump_json(),
+                )
+                record.anomalies = [anomaly]
+                storage.read_job_record.return_value = record
+                storage.update_job_record.return_value = UpdateJobResult(updated_record=record, old_record=record)
+                storage.upsert_advice.reset_mock()
+                publisher = self._job_manager.adi_attribution_request_publisher.publish_message
+                publisher.reset_mock()
+
+                advice_at_dispatch = []
+                publisher.side_effect = lambda captured=advice_at_dispatch, **_: captured.extend(
+                    deepcopy(item.args[0]) for item in storage.upsert_advice.call_args_list
+                )
+                self._job_manager.persist_job_anomaly(record, anomaly)
+                if claimed:
+                    publisher.assert_not_called()
+                    storage.upsert_advice.assert_not_called()
+                    continue
+                publisher.assert_called_once()
+                if anomaly_type == EventType.HANGNOOUTPUT:
+                    self.assertEqual(len(advice_at_dispatch), 1)
+                    self.assertEqual(advice_at_dispatch[0].advice_state, AdviceState.RESTARTED.value)
+                    self.assertIs(advice_at_dispatch[0].finalized, False)
+                    self.assertEqual(advice_at_dispatch[0].attempt_index, record.job_attempt_index)
+                else:
+                    self.assertEqual(advice_at_dispatch, [])
+                    storage.upsert_advice.assert_not_called()
+
     def test_attribution_emission_reconciles_application_cancellation_first(self):
         """A pending application cancellation prevents a restart sequence from starting."""
         record = create_example_slurm_job_record(state="FAILED")

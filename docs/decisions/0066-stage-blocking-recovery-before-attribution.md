@@ -1,8 +1,13 @@
 # ADR 0066: Stage Blocking Recovery Before Attribution
 
-Status: proposed
+Status: accepted
 
 Date: 2026-12-07
+
+> **Implementation note (2026-12-07):** Job Manager carries a provisional
+> abandonment that rules out requeue in the finalized generation's pending
+> status, so SAC can still finish an observed held successor. Attempts with
+> an existing attribution request claim retain the attribution-first path.
 
 ## Context
 

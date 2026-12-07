@@ -2163,6 +2163,27 @@ def test_upsert_advice_rejects_visible_empty_recommendation(mysql_storage, sessi
     session.commit.assert_not_called()
 
 
+@pytest.mark.parametrize("state", [AdviceState.RELEASED, AdviceState.TERMINATED])
+def test_upsert_rejects_provisional_nonrestart_advice(mysql_storage, session, state):
+    """The restart-only gate cannot make release or termination impossible to converge."""
+    now = datetime.now(UTC)
+    advice = AdviceRecord(
+        heimdall_id=uuid.uuid4(),
+        visible=True,
+        job_id="provisional-nonrestart",
+        attempt_index=0,
+        advice_state=state.value,
+        finalized=False,
+        created_at=now,
+        updated_at=now,
+    )
+
+    with pytest.raises(RecoveryStorageInputValidationError):
+        mysql_storage.upsert_advice(advice)
+
+    session.commit.assert_not_called()
+
+
 def test_upsert_advice_increments_generation_only_for_action_affecting_changes(mysql_storage, session):
     now = datetime.now(UTC)
     original_desired_state_changed_at = now - timedelta(minutes=10)

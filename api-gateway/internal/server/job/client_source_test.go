@@ -1426,6 +1426,40 @@ func TestJobClientSource_RecordRecoveryMilestone(t *testing.T) {
 	}
 }
 
+func TestJobClientSource_ListAdvice_PreservesFinalizedPresence(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"item_count":4,"advice":[
+			{"id":"waiting","jobId":"1","restartCount":0,"advice":{"state":"Restarted","finalized":false}},
+			{"id":"ready","jobId":"2","restartCount":0,"advice":{"state":"Restarted","finalized":true}},
+			{"id":"legacy","jobId":"3","restartCount":0,"advice":{"state":"Restarted"}},
+			{"id":"null","jobId":"4","restartCount":0,"advice":{"state":"Restarted","finalized":null}}
+		]}`))
+	}))
+	defer server.Close()
+
+	response, err := NewJobClientSource(server.URL).ListAdvice(context.Background(), &v1.ListAdviceRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := response.GetAdvice()
+	if len(items) != 4 {
+		t.Fatalf("ListAdvice returned %d items, want 4", len(items))
+	}
+	if recommendation := items[0].GetAdvice(); recommendation.Finalized == nil || recommendation.GetFinalized() {
+		t.Error("waiting advice should explicitly carry finalized=false")
+	}
+	if recommendation := items[1].GetAdvice(); recommendation.Finalized == nil || !recommendation.GetFinalized() {
+		t.Error("ready advice should explicitly carry finalized=true")
+	}
+	if items[2].GetAdvice().Finalized != nil {
+		t.Error("legacy advice should omit finalized")
+	}
+	if items[3].GetAdvice().Finalized != nil {
+		t.Error("a null backend value should omit finalized")
+	}
+}
+
 func TestJobClientSource_ListAdvice_EmptyResponse(t *testing.T) {
 	emptyResponse := map[string]interface{}{
 		"advice":     []map[string]interface{}{},

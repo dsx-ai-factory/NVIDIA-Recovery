@@ -1615,6 +1615,7 @@ components:
         visible: false
         restartCount: 6
         advice:
+          finalized: true
           nodeConstraints:
             exclusions:
             - exclusions
@@ -1759,6 +1760,7 @@ components:
 
         This model is compatible with the NVIDIA Recovery Advice CRD and matches the Go client schema.
       example:
+        finalized: true
         nodeConstraints:
           exclusions:
           - exclusions
@@ -1770,6 +1772,9 @@ components:
       properties:
         state:
           $ref: "#/components/schemas/AdviceState"
+        finalized:
+          nullable: true
+          type: boolean
         nodeConstraints:
           $ref: "#/components/schemas/NodeConstraints"
       title: AdviceRecommendation
@@ -2941,6 +2946,7 @@ components:
           visible: false
           restartCount: 6
           advice:
+            finalized: true
             nodeConstraints:
               exclusions:
               - exclusions
@@ -3030,6 +3036,7 @@ components:
           visible: false
           restartCount: 6
           advice:
+            finalized: true
             nodeConstraints:
               exclusions:
               - exclusions

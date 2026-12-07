@@ -16,7 +16,8 @@ ADVICE_LIFECYCLE_REVISION = "000000000004"
 ON_DEMAND_REMOVAL_REVISION = "000000000005"
 APPLICATION_INTENTIONS_REVISION = "000000000006"
 EXCLUSION_OUTCOMES_REVISION = "000000000007"
-HEAD_REVISION = "000000000008"
+CANONICAL_JOB_ID_REVISION = "000000000008"
+HEAD_REVISION = "000000000009"
 
 
 def test_storage_history_is_linear_from_parentless_baseline() -> None:
@@ -27,6 +28,7 @@ def test_storage_history_is_linear_from_parentless_baseline() -> None:
 
     assert [revision.revision for revision in revisions] == [
         HEAD_REVISION,
+        CANONICAL_JOB_ID_REVISION,
         EXCLUSION_OUTCOMES_REVISION,
         APPLICATION_INTENTIONS_REVISION,
         ON_DEMAND_REMOVAL_REVISION,
@@ -48,4 +50,5 @@ def test_storage_history_is_linear_from_parentless_baseline() -> None:
         "000000000006_add_application_intentions.py",
         "000000000007_restore_exclusion_application.py",
         "000000000008_add_canonical_job_id.py",
+        "000000000009_finalize_restart_advice.py",
     ]

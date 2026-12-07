@@ -550,10 +550,13 @@ def _invalid_advice_snapshot(
         return f"{snapshot_name}.advice is not a complete recommendation"
     if invalid_fields := _invalid_snapshot_fields(
         recommendation,
-        expected_fields=ADVICE_RECOMMENDATION_FIELDS,
+        expected_fields=ADVICE_RECOMMENDATION_FIELDS | (recommendation.keys() & {"finalized"}),
         snapshot_name=f"{snapshot_name}.advice",
     ):
         return invalid_fields
+    finalized = recommendation.get("finalized")
+    if finalized is not None and not isinstance(finalized, bool):
+        return f"{snapshot_name}.advice.finalized is not a boolean"
     node_constraints = recommendation.get("node_constraints")
     if node_constraints is not None:
         if not isinstance(node_constraints, Mapping):
