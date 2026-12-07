@@ -615,9 +615,23 @@ def create_terminal_advice_for_job(
 ) -> JobTerminalAdvice | None:
     """Build and persist terminal advice, recording its cause once per job attempt.
 
+    ``finalized`` sets the incoming recommendation's field. Use ``False`` to
+    authorize a held restart while FAST attribution is pending, ``True`` for a
+    complete recommendation, or ``None`` to leave the field unspecified.
+
+    ``finalize_restart`` tells storage that the write carries a matching FAST
+    result. With ``finalized=None``, storage checks the current row under lock
+    and sets the field to ``True`` if a visible, unfinalized restart already
+    exists. If the result creates the Advice first, the field stays unset
+    and the controller uses legacy single-step reconciliation.
+
     The causal Issue is intentionally retained even for a scheduler-originated
     terminal decision: DAG descendants use it as durable provenance when they
     are cancelled because of this parent.
+
+    A staged restart write that leaves the generation unchanged returns
+    ``None`` and skips the post-persist callback. No new scheduler instruction
+    was issued, even if the upsert added evidence to the existing revision.
     """
     try:
         existing_advice = _read_existing_advice_for_terminal_event(
