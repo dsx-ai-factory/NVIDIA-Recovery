@@ -20,12 +20,12 @@
   },
   "dependencies": {
     "@hookform/resolvers": "5.1.0",
-    "@nvidia/foundations-react-core": "^1.22.0",
-    "@nvidia/foundations-tailwind-plugin": "^1.22.0",
+    "@nvidia/foundations-react-core": "^1.24.0",
+    "@nvidia/foundations-tailwind-plugin": "^1.24.0",
     "@nvidia/react-gui-icons": "^1.0.0",
     "@t3-oss/env-nextjs": "^0.13.11",
     "@tanstack/react-query": "^5.108.4",
-    "axios": "^1.21.1",
+    "axios": "^1.22.0",
     "chart.js": "^4.6.2",
     "chartjs-adapter-date-fns": "^3.0.0",
     "chartjs-plugin-annotation": "^3.1.0",
@@ -33,10 +33,10 @@
     "date-fns": "^4.4.0",
     "hammerjs": "^2.0.10",
     "iron-session": "^8.0.4",
-    "js-base64": "^3.9.7",
+    "js-base64": "^3.9.8",
     "ldapjs": "^3.0.7",
     "lodash": "^4.18.1",
-    "next": "^16.4.6",
+    "next": "^16.5.0",
     "next-auth": "^4.24.15",
     "pino": "^9.4.0",
     "pino-pretty": "^11.2.2",
@@ -45,18 +45,18 @@
     "react-chartjs-2": "^5.3.1",
     "react-dom": "^19.3.1",
     "react-hook-form": "^7.92.0",
-    "sharp": "^0.35.5",
+    "sharp": "^0.35.6",
     "vitest": "^5.1.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
-    "@kubb/adapter-oas": "^5.28.2",
-    "@kubb/cli": "^5.28.2",
-    "@kubb/core": "^5.28.2",
-    "@kubb/plugin-axios": "^6.7.2",
+    "@biomejs/biome": "2.6.10",
+    "@kubb/adapter-oas": "^5.31.0",
+    "@kubb/cli": "^5.31.0",
+    "@kubb/core": "^5.31.0",
+    "@kubb/plugin-axios": "^6.7.7",
     "@kubb/plugin-ts": "^5.5.6",
-    "@kubb/plugin-zod": "^5.13.3",
+    "@kubb/plugin-zod": "^5.13.7",
     "@tailwindcss/postcss": "^4.3.5",
     "@tanstack/react-query-devtools": "^5.108.4",
     "@types/ldapjs": "^3.0.6",
@@ -67,12 +67,12 @@
     "fs": "^0.0.2",
     "husky": "^9.1.7",
     "jsdom": "^31.0.1",
-    "kubb": "^5.28.2",
+    "kubb": "^5.31.0",
     "lint-staged": "^16.4.0",
     "postcss": "^8.5.34",
     "tailwindcss": "^4.3.5",
     "typescript": "^5",
-    "vite": "^8.4.0"
+    "vite": "^8.4.1"
   },
   "ct3aMetadata": {
     "initVersion": "7.37.0"
@@ -81,7 +81,7 @@
   "resolutions": {
     "react": "^19.3.0-canary-fd524fe0-20251121",
     "@babel/runtime": "^7.28.4",
-    "axios": "^1.21.1",
+    "axios": "^1.22.0",
     "brace-expansion": "^2.0.1",
     "cookie": "^1.0.2",
     "cross-spawn": "^7.0.5",
@@ -101,6 +101,6 @@
     "shell-quote": "^1.10.0",
     "tmp": "^0.2.5",
     "undici": "^8.12.3",
-    "vite": "^8.4.0"
+    "vite": "^8.4.1"
   }
 }
