@@ -71,6 +71,7 @@ onward. Earlier decisions are not included.
 | [0061](0061-restore-attribution-results-and-exclusion-outcomes.md) | accepted | Restore dedicated attribution reads and persisted exclusion outcomes from confirmed recovery constraints while keeping populated constraints stable. |
 | [0062](0062-plan-collector-visible-slurm-log-paths.md) | proposed | Plan opt-in collector-compatible Slurm log-link names and publish matching paths with original-source mappings. |
 | [0063](0063-resolve-checkpoint-ownership-in-job-manager.md) | accepted | Resolve checkpoint ownership in Job Manager using indexed task aliases and the registered execution mode. Partially supersedes ADR 0054. |
+| [0064](0064-stage-blocking-recovery-before-attribution.md) | proposed | Authorize a held restart from scheduler failure or an actionable Watcher anomaly before FAST attribution and release the successor once the recommendation is finalized. |
 
 ADR numbers 0018, 0019, 0023, and 0024 are retired; their external-service
 decisions were removed with maintainer approval. Do not reuse these numbers.
