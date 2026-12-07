@@ -19,29 +19,31 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-func observation(ctx context.Context, w *unstructured.Unstructured, podPlacement *podPlacementIndex) (*pb.CreateOrUpdateJobRequest, error) {
+// observation describes the workload's current attempt. It also returns the
+// Pod placement snapshot whose nodes it reports.
+func observation(ctx context.Context, w *unstructured.Unstructured, podPlacement *podPlacementIndex) (*pb.CreateOrUpdateJobRequest, executionPlacement, error) {
 	id := w.GetLabels()[jobIDLabel]
 	parsed, err := uuid.Parse(id)
 	if err != nil || parsed == uuid.Nil || parsed.String() != id || w.GetUID() == "" {
-		return nil, errors.New("workload requires a stamped canonical job UUID and an object UID")
+		return nil, executionPlacement{}, errors.New("workload requires a stamped canonical job UUID and an object UID")
 	}
 	attempt, err := workloadAttempt(w)
 	if err != nil {
-		return nil, err
+		return nil, executionPlacement{}, err
 	}
 	placed := podPlacement.execution(w, id, attempt)
 
 	definition, err := catalog.Get(w.GroupVersionKind())
 	if err != nil {
-		return nil, errors.Wrap(err, "resolve Workload-Map definition")
+		return nil, executionPlacement{}, errors.Wrap(err, "resolve Workload-Map definition")
 	}
 	root, err := resource.NewComponentFactoryFromObject(definition, w.DeepCopy()).GetRootComponent()
 	if err != nil {
-		return nil, errors.Wrap(err, "resolve Workload-Map root")
+		return nil, executionPlacement{}, errors.Wrap(err, "resolve Workload-Map root")
 	}
 	status, err := root.GetStatus(ctx)
 	if err != nil {
-		return nil, errors.Wrap(err, "read workload status")
+		return nil, executionPlacement{}, errors.Wrap(err, "read workload status")
 	}
 	var matches []v1alpha1.ResourceStatus
 	if status != nil {
@@ -49,7 +51,7 @@ func observation(ctx context.Context, w *unstructured.Unstructured, podPlacement
 	}
 	state, reason, end, err := classifyState(w, matches)
 	if err != nil {
-		return nil, err
+		return nil, executionPlacement{}, err
 	}
 
 	// During a global restart the normalized Running status can still
@@ -76,17 +78,20 @@ func observation(ctx context.Context, w *unstructured.Unstructured, podPlacement
 	}
 	metadata, err := structpb.NewStruct(fields)
 	if err != nil {
-		return nil, errors.Wrap(err, "encode scheduler metadata")
+		return nil, executionPlacement{}, errors.Wrap(err, "encode scheduler metadata")
 	}
 	heimdallID := uuid.NewSHA1(uuid.NameSpaceURL, []byte(id+"-"+strconv.FormatInt(int64(attempt), 10))).String()
 	return &pb.CreateOrUpdateJobRequest{
 		JobId: id, HeimdallJobId: &heimdallID, WorkflowId: id, AttemptIndex: attempt,
 		JobName: new(w.GetName()), State: state, AllocatedNodes: placed.nodes, SchedulerMetadata: metadata,
-	}, nil
+	}, placed, nil
 }
 
 // Native terminal conditions take precedence over overlapping normalized
 // statuses. A suspended workload is pending publication of its next execution.
+// A JobSet's spec.suspend takes effect before its status reports suspension,
+// and its workers are removed in that window. Publishing it as pending rather
+// than running keeps the attempt's nodes through that teardown.
 func classifyState(w *unstructured.Unstructured, matches []v1alpha1.ResourceStatus) (pb.JobStatus, string, time.Time, error) {
 	conditions, _, err := unstructured.NestedSlice(w.Object, "status", "conditions")
 	if err != nil {
@@ -111,10 +116,18 @@ func classifyState(w *unstructured.Unstructured, matches []v1alpha1.ResourceStat
 			reason, _ = condition["reason"].(string)
 		}
 	}
-	switch {
-	case completed:
+	if completed {
 		return pb.JobStatus_JOB_STATUS_COMPLETED, reason, terminalTime(w, end), nil
-	case slices.Contains(matches, v1alpha1.SuspendedStatus),
+	}
+	var suspended bool
+	if w.GroupVersionKind() == jobSetKind {
+		if suspended, _, err = unstructured.NestedBool(w.Object, "spec", "suspend"); err != nil {
+			return pb.JobStatus_JOB_STATUS_UNSPECIFIED, "", time.Time{}, errors.Wrap(err, "read JobSet suspension")
+		}
+	}
+	switch {
+	case suspended,
+		slices.Contains(matches, v1alpha1.SuspendedStatus),
 		slices.Contains(matches, v1alpha1.SuspendingStatus),
 		slices.Contains(matches, v1alpha1.ResumingStatus):
 		return pb.JobStatus_JOB_STATUS_PENDING, "", time.Time{}, nil

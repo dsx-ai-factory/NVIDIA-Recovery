@@ -57,8 +57,8 @@ type gatewayFailure struct {
 // observationGateway is a behavioral fake of the gateway job API. It keeps
 // committed rows so closure verification and startup inventory read the same
 // state that publication wrote. Like Job Manager storage, it rejects a write
-// that would change an attempt's workload UID and keeps a stored terminal
-// outcome against later writes.
+// that would change an attempt's workload UID, keeps a stored terminal outcome
+// against later writes, and adds the stored open nodes to a terminal write.
 type observationGateway struct {
 	pb.UnimplementedHeimdallServiceServer
 	writes       chan *pb.CreateOrUpdateJobRequest
@@ -140,6 +140,15 @@ func (g *observationGateway) upsert(req *pb.CreateOrUpdateJobRequest) (*pb.Job, 
 				return row, nil
 			}
 			return existing, nil
+		}
+		if isTerminal(req.GetState()) {
+			// A final outcome keeps the nodes of the last open snapshot, because
+			// workers are removed while or after a workload ends. Open writes
+			// replace the node set as observed.
+			g.store(req)
+			row := g.rows[req.GetHeimdallJobId()]
+			row.Nodes = unionNodes(existing.GetNodes(), req.GetAllocatedNodes())
+			return row, nil
 		}
 	}
 	g.store(req)
@@ -1909,4 +1918,399 @@ func TestLateCommitCheckSettlesStoredRow(t *testing.T) {
 			}
 		})
 	}
+}
+
+// liveReadEvent models informer events delivered while the reconciler's live
+// workload read is in flight. event runs once, before the first read returns.
+type liveReadEvent struct {
+	client.Reader
+	event func()
+	once  *sync.Once
+}
+
+func (r liveReadEvent) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	r.once.Do(r.event)
+	return r.Reader.List(ctx, list, opts...)
+}
+
+// duringLiveRead makes the next live read deliver event first.
+func (f *pyTorchFixture) duringLiveRead(event func()) {
+	f.r.live = liveReadEvent{Reader: f.r.live, once: &sync.Once{}, event: event}
+}
+
+// placeDuringLiveRead makes the next live read deliver a worker on node first.
+func (f *pyTorchFixture) placeDuringLiveRead(t *testing.T, node string) {
+	t.Helper()
+	f.duringLiveRead(func() { f.placeWorker(t, node) })
+}
+
+// A node removal is published from the observation the live read verified,
+// not from the cached snapshot taken before it. A replacement worker placed
+// while the read was in flight is therefore published, both by ordinary
+// publication and by a late-write repair, and teardown still keeps the
+// removed node.
+func TestNodeRemovalPublishesPodsPlacedDuringLiveRead(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// deleting makes the deletion visible only to the live read.
+		deleting  bool
+		wantNodes []string
+	}{
+		{name: "running workload follows its live Pods", wantNodes: []string{"node-b"}},
+		{name: "deleting workload keeps the removed node", deleting: true, wantNodes: []string{"node-a", "node-b"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPyTorchFixture(t, "Running", "test/hold")
+			reconcileWorkload(t, f.r, f.request)
+			drainWrites(f.gateway)
+			if tc.deleting {
+				stale := workloadObject(pyTorchJobKind)
+				if err := f.kube.Get(t.Context(), f.request.NamespacedName, stale); err != nil {
+					t.Fatal(err)
+				}
+				stale.SetResourceVersion("")
+				f.r.cache = kubeClient(f.r.kinds, stale)
+				f.markDeleting(t)
+			}
+			f.removePod(t)
+			f.placeDuringLiveRead(t, "node-b")
+
+			reconcileWorkload(t, f.r, f.request)
+			if published := requireWrite(t, f.gateway); published.GetState() != pb.JobStatus_JOB_STATUS_RUNNING ||
+				!slices.Equal(published.GetAllocatedNodes(), tc.wantNodes) {
+				t.Fatalf("the verified observation's nodes must be published: %v", published)
+			}
+			noWrites(t, f.gateway)
+		})
+	}
+
+	t.Run("late-write repair follows its live Pods", func(t *testing.T) {
+		f := newPyTorchFixture(t, "Running")
+		clock := f.useClock()
+		second := f.placeWorker(t, "node-b")
+		f.gateway.delayNext()
+		if _, err := f.r.Reconcile(t.Context(), f.request); err == nil {
+			t.Fatal("a timed-out open write must be retried")
+		}
+		f.pods.Delete(t.Context(), event.DeleteEvent{Object: second}, f.queue)
+		reconcileWorkload(t, f.r, f.request)
+		drainWrites(f.gateway)
+		f.gateway.commitDelayed()
+
+		clock.advance(lateCommitGrace)
+		f.placeDuringLiveRead(t, "node-c")
+		reconcileWorkload(t, f.r, f.request)
+		if repaired := requireWrite(t, f.gateway); !slices.Equal(repaired.GetAllocatedNodes(), []string{"node-a", "node-c"}) {
+			t.Fatalf("the repair must write the verified observation's nodes: %v", repaired)
+		}
+		noWrites(t, f.gateway)
+	})
+}
+
+// jobSetFixture is an enrolled, running JobSet whose worker Pod, owned by a
+// child Job of execution zero, is placed on node-a.
+type jobSetFixture struct {
+	gateway *observationGateway
+	r       *workloadReconciler
+	kube    client.WithWatch
+	pods    handler.Funcs
+	jobs    handler.Funcs
+	queue   workqueue.TypedRateLimitingInterface[reconcile.Request]
+	child   *metav1.PartialObjectMetadata
+	worker  *corev1.Pod
+	request reconcile.Request
+}
+
+func newJobSetFixture(t *testing.T) *jobSetFixture {
+	t.Helper()
+	gateway, backend := startGateway(t)
+	kinds := []schema.GroupVersionKind{jobSetKind}
+	jobset := enrolled(object(jobSetKind.GroupVersion().String(), "JobSet", "training", "root-uid", firstJobID))
+	// Workload-Map reports this status as running.
+	jobset.Object["status"] = map[string]any{"replicatedJobsStatus": []any{map[string]any{
+		"name": "workers", "active": int64(1), "ready": int64(1), "failed": int64(0),
+	}}}
+	kube := kubeClient(kinds, jobset)
+	r := newReconciler(jobSetKind, kinds, kube, kube, backend)
+	queue := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[reconcile.Request]())
+	t.Cleanup(queue.ShutDown)
+	f := &jobSetFixture{
+		gateway: gateway, r: r, kube: kube, queue: queue,
+		pods: r.podPlacementEvents(r.podPlacement.updatePod), jobs: r.podPlacementEvents(r.podPlacement.updateJob),
+		request: reconcile.Request{NamespacedName: client.ObjectKeyFromObject(jobset)},
+	}
+	f.child = f.childJob(t, "training-workers", "0")
+	f.worker = f.placeWorker(t, f.child, "worker", "node-a")
+	return f
+}
+
+// childJob registers a child Job of the JobSet with the given native
+// execution label; an empty label leaves the execution unclassified.
+func (f *jobSetFixture) childJob(t *testing.T, name, restartAttempt string) *metav1.PartialObjectMetadata {
+	t.Helper()
+	child := &metav1.PartialObjectMetadata{ObjectMeta: metav1.ObjectMeta{
+		Name: name, Namespace: "training", UID: types.UID(name + "-uid"),
+		OwnerReferences: []metav1.OwnerReference{{
+			APIVersion: jobSetKind.GroupVersion().String(), Kind: "JobSet", Name: "training", UID: "root-uid", Controller: new(true),
+		}},
+	}}
+	if restartAttempt != "" {
+		child.Labels = map[string]string{jobSetRestartLabel: restartAttempt}
+	}
+	child.SetGroupVersionKind(batchJobKind)
+	f.jobs.Create(t.Context(), event.CreateEvent{Object: child}, f.queue)
+	return child
+}
+
+func (f *jobSetFixture) placeWorker(t *testing.T, child *metav1.PartialObjectMetadata, name, node string) *corev1.Pod {
+	t.Helper()
+	worker := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: name, Namespace: "training", UID: types.UID(name + "-uid"), Labels: map[string]string{jobIDLabel: firstJobID},
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: batchJobKind.GroupVersion().String(), Kind: "Job", Name: child.Name, UID: child.UID, Controller: new(true),
+			}},
+		},
+		Spec: corev1.PodSpec{NodeName: node},
+	}
+	f.pods.Create(t.Context(), event.CreateEvent{Object: worker}, f.queue)
+	return worker
+}
+
+func (f *jobSetFixture) update(t *testing.T, change func(*unstructured.Unstructured)) {
+	t.Helper()
+	current := workloadObject(jobSetKind)
+	if err := f.kube.Get(t.Context(), f.request.NamespacedName, current); err != nil {
+		t.Fatal(err)
+	}
+	change(current)
+	if err := f.kube.Update(t.Context(), current); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// publishRunning publishes the fixture's running attempt on node-a.
+func (f *jobSetFixture) publishRunning(t *testing.T) *pb.CreateOrUpdateJobRequest {
+	t.Helper()
+	reconcileWorkload(t, f.r, f.request)
+	running := requireWrite(t, f.gateway)
+	if running.GetState() != pb.JobStatus_JOB_STATUS_RUNNING || !slices.Equal(running.GetAllocatedNodes(), []string{"node-a"}) {
+		t.Fatalf("unexpected running observation: %v", running)
+	}
+	return running
+}
+
+// JobSet applies spec.suspend before its status reports suspension and
+// removes the workers in between. Suspension is pending from the spec, so the
+// attempt keeps its nodes, while a native terminal condition still wins.
+func TestSuspendedJobSetKeepsNodesBeforeStatusCatchesUp(t *testing.T) {
+	f := newJobSetFixture(t)
+	f.publishRunning(t)
+
+	f.update(t, func(w *unstructured.Unstructured) {
+		if err := unstructured.SetNestedField(w.Object, true, "spec", "suspend"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	f.pods.Delete(t.Context(), event.DeleteEvent{Object: f.worker}, f.queue)
+	reconcileWorkload(t, f.r, f.request)
+	if suspended := requireWrite(t, f.gateway); suspended.GetState() != pb.JobStatus_JOB_STATUS_PENDING ||
+		!slices.Equal(suspended.GetAllocatedNodes(), []string{"node-a"}) {
+		t.Fatalf("a suspended JobSet must be pending with its last nodes: %v", suspended)
+	}
+
+	f.update(t, func(w *unstructured.Unstructured) {
+		w.Object["status"].(map[string]any)["conditions"] = []any{map[string]any{
+			"type": "Failed", "status": "True", "reason": "FailedJobs",
+		}}
+	})
+	reconcileWorkload(t, f.r, f.request)
+	if failed := requireWrite(t, f.gateway); failed.GetState() != pb.JobStatus_JOB_STATUS_FAILED ||
+		!slices.Equal(failed.GetAllocatedNodes(), []string{"node-a"}) {
+		t.Fatalf("a native failure takes precedence over suspension: %v", failed)
+	}
+	noWrites(t, f.gateway)
+}
+
+// A replacement worker that arrives during the live read without a usable
+// child Job execution makes the removal unsafe, just as it would before the
+// read, so the attempt keeps its published node.
+func TestUnclassifiedPodDuringLiveReadKeepsNodes(t *testing.T) {
+	f := newJobSetFixture(t)
+	running := f.publishRunning(t)
+	f.pods.Delete(t.Context(), event.DeleteEvent{Object: f.worker}, f.queue)
+	f.r.live = liveReadEvent{Reader: f.kube, once: &sync.Once{}, event: func() {
+		f.placeWorker(t, f.childJob(t, "training-replacement", ""), "replacement", "node-b")
+	}}
+
+	reconcileWorkload(t, f.r, f.request)
+	noWrites(t, f.gateway)
+	if row := f.gateway.row(running.GetHeimdallJobId()); !slices.Equal(row.GetNodes(), []string{"node-a"}) {
+		t.Fatalf("an unclassified replacement must not let a node removal through: %v", row)
+	}
+}
+
+// lateReplyBackend delivers the reply of one successful open write only after
+// the clock advances by delay, as a slow gateway response would.
+type lateReplyBackend struct {
+	jobBackend
+	clock *manualClock
+	delay time.Duration
+}
+
+func (b *lateReplyBackend) CreateOrUpdateJob(ctx context.Context, req *pb.CreateOrUpdateJobRequest, opts ...grpc.CallOption) (*pb.CreateOrUpdateJobResponse, error) {
+	response, err := b.jobBackend.CreateOrUpdateJob(ctx, req, opts...)
+	b.clock.advance(b.delay)
+	b.delay = 0
+	return response, err
+}
+
+// The grace period only schedules the read-back, so an acknowledged later
+// write cannot prove that an ambiguous write did not commit after it, whether
+// its reply arrives after the grace period or it is sent after the period
+// ends. The read-back is kept and revisited through the queue, and it repairs
+// the row once.
+func TestAcknowledgedWriteKeepsDueReadBack(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// wait is the time from the ambiguous write to the later write.
+		wait time.Duration
+		// replyDelay is how long the later write's reply takes.
+		replyDelay time.Duration
+	}{
+		{name: "reply arrives after the grace period", wait: lateCommitGrace - time.Second, replyDelay: 2 * time.Second},
+		{name: "write is sent after the grace period", wait: lateCommitGrace + time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPyTorchFixture(t, "Running")
+			clock := f.useClock()
+			f.gateway.delayNext()
+			if _, err := f.r.Reconcile(t.Context(), f.request); err == nil {
+				t.Fatal("a timed-out open write must be retried")
+			}
+
+			clock.advance(tc.wait)
+			f.placeWorker(t, "node-b")
+			f.r.backend = &lateReplyBackend{jobBackend: f.r.backend, clock: clock, delay: tc.replyDelay}
+			result, err := f.r.Reconcile(t.Context(), f.request)
+			if err != nil || result.RequeueAfter <= 0 {
+				t.Fatalf("a due read-back must be revisited through the queue: %v %v", result, err)
+			}
+			acked := requireWrite(t, f.gateway)
+			if !slices.Equal(acked.GetAllocatedNodes(), []string{"node-a", "node-b"}) {
+				t.Fatalf("unexpected acknowledged observation: %v", acked)
+			}
+			f.gateway.commitDelayed()
+			if row := f.gateway.row(acked.GetHeimdallJobId()); !slices.Equal(row.GetNodes(), []string{"node-a"}) {
+				t.Fatalf("the late write must have replaced the acknowledged row: %v", row)
+			}
+
+			clock.advance(result.RequeueAfter)
+			reconcileWorkload(t, f.r, f.request)
+			if repaired := requireWrite(t, f.gateway); !slices.Equal(repaired.GetAllocatedNodes(), []string{"node-a", "node-b"}) {
+				t.Fatalf("the read-back must repair the late row: %v", repaired)
+			}
+			clock.advance(time.Hour)
+			if result, err := f.r.Reconcile(t.Context(), f.request); err != nil || result.RequeueAfter != 0 {
+				t.Fatalf("a repair ends the read-back: %v %v", result, err)
+			}
+			noWrites(t, f.gateway)
+			if f.gateway.reads() != 1 {
+				t.Fatalf("the read-back must read once, got %d", f.gateway.reads())
+			}
+		})
+	}
+}
+
+// A node can lose its Pod while the live read is in flight. That removal is
+// not verified by the read, and the pre-read node may be the attempt's last
+// open evidence before teardown, so it is published only after the reconcile
+// that its Pod event queues verifies it again.
+func TestNodeRemovedDuringLiveReadWaitsForLaterReconcile(t *testing.T) {
+	t.Run("publication", func(t *testing.T) {
+		f := newPyTorchFixture(t, "Running")
+		second := f.placeWorker(t, "node-b")
+		reconcileWorkload(t, f.r, f.request)
+		drainWrites(f.gateway)
+		f.removePod(t)
+		f.duringLiveRead(func() { f.pods.Delete(t.Context(), event.DeleteEvent{Object: second}, f.queue) })
+
+		reconcileWorkload(t, f.r, f.request)
+		if published := requireWrite(t, f.gateway); !slices.Equal(published.GetAllocatedNodes(), []string{"node-b"}) {
+			t.Fatalf("a node removed during the read must stay until it is verified: %v", published)
+		}
+		reconcileWorkload(t, f.r, f.request)
+		if published := requireWrite(t, f.gateway); len(published.GetAllocatedNodes()) != 0 {
+			t.Fatalf("the next reconcile must verify and publish the removal: %v", published)
+		}
+	})
+
+	t.Run("late-write repair", func(t *testing.T) {
+		f := newPyTorchFixture(t, "Running")
+		clock := f.useClock()
+		second := f.placeWorker(t, "node-b")
+		third := f.placeWorker(t, "node-c")
+		f.gateway.delayNext()
+		if _, err := f.r.Reconcile(t.Context(), f.request); err == nil {
+			t.Fatal("a timed-out open write must be retried")
+		}
+		f.pods.Delete(t.Context(), event.DeleteEvent{Object: third}, f.queue)
+		reconcileWorkload(t, f.r, f.request)
+		drainWrites(f.gateway)
+		f.gateway.commitDelayed()
+
+		clock.advance(lateCommitGrace)
+		f.duringLiveRead(func() { f.pods.Delete(t.Context(), event.DeleteEvent{Object: second}, f.queue) })
+		reconcileWorkload(t, f.r, f.request)
+		if repaired := requireWrite(t, f.gateway); !slices.Equal(repaired.GetAllocatedNodes(), []string{"node-a", "node-b"}) {
+			t.Fatalf("the repair must keep a node removed during the read: %v", repaired)
+		}
+		reconcileWorkload(t, f.r, f.request)
+		if published := requireWrite(t, f.gateway); !slices.Equal(published.GetAllocatedNodes(), []string{"node-a"}) {
+			t.Fatalf("the next reconcile must verify and publish the removal: %v", published)
+		}
+	})
+}
+
+// A read-back repair can find the exact JobSet attempt suspended while the
+// cache still shows it running. The attempt is pending, so the repair records
+// that state and keeps the nodes only the stored row held.
+func TestLiveOnlySuspensionRepairKeepsStoredNodes(t *testing.T) {
+	f := newJobSetFixture(t)
+	clock := &manualClock{now: time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)}
+	f.r.now = clock.Now
+	second := f.placeWorker(t, f.child, "worker-b", "node-b")
+	f.gateway.delayNext()
+	if _, err := f.r.Reconcile(t.Context(), f.request); err == nil {
+		t.Fatal("a timed-out open write must be retried")
+	}
+	f.pods.Delete(t.Context(), event.DeleteEvent{Object: second}, f.queue)
+	reconcileWorkload(t, f.r, f.request)
+	if acked := requireWrite(t, f.gateway); !slices.Equal(acked.GetAllocatedNodes(), []string{"node-a"}) {
+		t.Fatalf("unexpected acknowledged observation: %v", acked)
+	}
+	f.gateway.commitDelayed()
+
+	stale := workloadObject(jobSetKind)
+	if err := f.kube.Get(t.Context(), f.request.NamespacedName, stale); err != nil {
+		t.Fatal(err)
+	}
+	stale.SetResourceVersion("")
+	f.r.cache = kubeClient(f.r.kinds, stale)
+	f.update(t, func(w *unstructured.Unstructured) {
+		if err := unstructured.SetNestedField(w.Object, true, "spec", "suspend"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	clock.advance(lateCommitGrace)
+	reconcileWorkload(t, f.r, f.request)
+	repaired := requireWrite(t, f.gateway)
+	if repaired.GetState() != pb.JobStatus_JOB_STATUS_PENDING || !slices.Equal(repaired.GetAllocatedNodes(), []string{"node-a", "node-b"}) {
+		t.Fatalf("a live suspension must be recorded with the stored nodes: %v", repaired)
+	}
+	if row := f.gateway.row(repaired.GetHeimdallJobId()); row.GetState() != pb.JobStatus_JOB_STATUS_PENDING ||
+		!slices.Equal(row.GetNodes(), []string{"node-a", "node-b"}) {
+		t.Fatalf("the repair must replace the late row: %v", row)
+	}
+	noWrites(t, f.gateway)
 }

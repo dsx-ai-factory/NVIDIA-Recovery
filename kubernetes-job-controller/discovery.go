@@ -326,8 +326,9 @@ func (r *workloadReconciler) liveWorkload(ctx context.Context, name types.Namesp
 // Pod events can arrive before the workload event that explains them, so a
 // cached running object does not prove that a node removal is a running
 // change. Before dropping any tracked node, publish verifies the workload with
-// one live read. When that read shows the same attempt already terminal, the
-// live outcome is published instead of the cached one.
+// one live read and adds the nodes of that later observation. When that read
+// shows the same attempt already terminal, the live outcome is published
+// instead of the cached one, and a pending attempt keeps its nodes.
 //
 // A deduplicated observation after an ambiguous open write goes through
 // checkLateCommit instead.
@@ -348,7 +349,7 @@ func (r *workloadReconciler) publish(ctx context.Context, name types.NamespacedN
 		}
 	}
 
-	update, err := observation(ctx, workload, r.podPlacement)
+	update, _, err := observation(ctx, workload, r.podPlacement)
 	if err != nil {
 		r.logger.Warn("skipping workload observation", zap.String("workload", name.String()), zap.Error(err))
 		return reconcile.Result{}, nil
@@ -371,21 +372,11 @@ func (r *workloadReconciler) publish(ctx context.Context, name types.NamespacedN
 	keep := keepsNodes(workload, update.GetState()) ||
 		r.podPlacement.hasUnclassified(workload, id)
 	if !keep && removesNodes(tracked.last.GetAllocatedNodes(), update.GetAllocatedNodes()) {
-		live, err := r.liveWorkload(ctx, name)
-		if err != nil {
-			// The published nodes stand until the removal can be verified.
-			return reconcile.Result{}, err
-		}
-		current := r.liveAttempt(ctx, live, tracked)
-		switch {
-		case isTerminal(current.GetState()):
-			return r.publishLiveTerminal(ctx, name, tracked, current, update.GetAllocatedNodes())
-		case tracksEnrolled(live, tracked) && live.GetDeletionTimestamp() != nil:
-			keep = true
-		case current.GetState() != pb.JobStatus_JOB_STATUS_RUNNING:
-			// The cache is stale. The live read already decides closure and
-			// revisits, as it would after a cache miss.
-			return r.reconcileLive(ctx, name, live)
+		// The published nodes stand until the removal can be verified.
+		var done bool
+		var result reconcile.Result
+		if keep, done, result, err = r.verifyNodeRemoval(ctx, name, tracked, update, tracked.last.GetAllocatedNodes()); done {
+			return result, err
 		}
 	}
 	if keep {
@@ -463,7 +454,8 @@ func setEarlierStart(target *pb.CreateOrUpdateJobRequest, start time.Time) {
 	}
 }
 
-// sent schedules the read-back carried by an acknowledged open write.
+// sent schedules the read-back carried by an acknowledged open write. A
+// read-back that is already due is revisited after one second.
 func (r *workloadReconciler) sent(next *trackedAttempt, err error) (reconcile.Result, error) {
 	if err != nil || !next.confirmed || next.lateUntil.IsZero() {
 		return reconcile.Result{}, err
@@ -517,24 +509,19 @@ func (r *workloadReconciler) checkLateCommit(ctx context.Context, name types.Nam
 // write may have replaced. stored is the row's node set when known.
 //
 // Dropping a stored node is a node removal, so it needs the same live
-// confirmation of a running, enrolled, undeleted attempt as publish. A live
-// terminal outcome found by that read is published with the stored nodes.
+// confirmation of a running, enrolled, undeleted attempt as publish, and it
+// adds the nodes of that live observation. A live terminal outcome found by
+// that read is published with the stored nodes, and a live pending attempt
+// keeps them.
 // Otherwise the stored nodes are kept; when they are unknown, nothing is
 // written.
 func (r *workloadReconciler) repairLateCommit(ctx context.Context, name types.NamespacedName, tracked *trackedAttempt, update *pb.CreateOrUpdateJobRequest, keep bool, stored []string, known bool) (reconcile.Result, error) {
 	if !keep && (!known || removesNodes(stored, update.GetAllocatedNodes())) {
-		live, err := r.liveWorkload(ctx, name)
-		if err != nil {
-			return reconcile.Result{}, err
-		}
-		current := r.liveAttempt(ctx, live, tracked)
-		switch {
-		case isTerminal(current.GetState()):
-			return r.publishLiveTerminal(ctx, name, tracked, current, stored, update.GetAllocatedNodes())
-		case tracksEnrolled(live, tracked) && live.GetDeletionTimestamp() != nil:
-			keep = true
-		case current.GetState() != pb.JobStatus_JOB_STATUS_RUNNING:
-			return r.reconcileLive(ctx, name, live)
+		var done bool
+		var result reconcile.Result
+		var err error
+		if keep, done, result, err = r.verifyNodeRemoval(ctx, name, tracked, update, stored); done {
+			return result, err
 		}
 	}
 	if keep && !known {
@@ -577,22 +564,68 @@ func removesNodes(kept, observed []string) bool {
 	return false
 }
 
+// verifyNodeRemoval confirms with one live read that dropping a node from
+// kept, the node set an update would replace, is a running change of
+// tracked's attempt.
+//
+// When the live read decides the reconcile instead, done is true and result
+// and err are its outcome: a live terminal outcome of the same attempt is
+// published with kept, the tracked nodes, and every observed node set, and any
+// other non-running live state that is not pending is handled as after a
+// cache miss.
+//
+// Otherwise update gains the nodes of the live observation, whose Pod
+// placement snapshot is taken after the read and so includes replacement Pods
+// placed while it was in flight. Nodes of update's earlier snapshot stay: a
+// Pod removed during the read may be the attempt's last open evidence before
+// teardown, so that removal waits for the reconcile its Pod event queues.
+// keep reports that the caller must still retain kept: the exact attempt is
+// pending, for example a JobSet suspended only in the live read, and update
+// becomes pending too; the live workload is being deleted; or the live
+// snapshot holds a Pod without a usable execution, so a removal is unsafe.
+func (r *workloadReconciler) verifyNodeRemoval(ctx context.Context, name types.NamespacedName, tracked *trackedAttempt, update *pb.CreateOrUpdateJobRequest, kept []string) (keep, done bool, result reconcile.Result, err error) {
+	live, err := r.liveWorkload(ctx, name)
+	if err != nil {
+		return false, true, reconcile.Result{}, err
+	}
+	current, placed := r.liveAttempt(ctx, live, tracked)
+	switch {
+	case isTerminal(current.GetState()):
+		result, err = r.publishLiveTerminal(ctx, name, tracked, current, kept, update.GetAllocatedNodes())
+		return false, true, result, err
+	case current.GetState() == pb.JobStatus_JOB_STATUS_PENDING:
+		update.State, keep = current.GetState(), true
+	case tracksEnrolled(live, tracked) && live.GetDeletionTimestamp() != nil:
+		keep = true
+	case current.GetState() != pb.JobStatus_JOB_STATUS_RUNNING:
+		// The cache is stale. The live read already decides closure and
+		// revisits, as it would after a cache miss.
+		result, err = r.reconcileLive(ctx, name, live)
+		return false, true, result, err
+	default:
+		keep = placed.unclassified
+	}
+	update.AllocatedNodes = unionNodes(update.GetAllocatedNodes(), current.GetAllocatedNodes())
+	return keep, false, reconcile.Result{}, nil
+}
+
 // tracksEnrolled reports whether live is the enrolled object of tracked.
 func tracksEnrolled(live *unstructured.Unstructured, tracked *trackedAttempt) bool {
 	return live != nil && live.GetUID() == tracked.uid && live.GetLabels()[enrollmentLabel] == "true"
 }
 
-// liveAttempt returns the observation of live when it is the enrolled object
-// of tracked and reports the same attempt, or nil otherwise.
-func (r *workloadReconciler) liveAttempt(ctx context.Context, live *unstructured.Unstructured, tracked *trackedAttempt) *pb.CreateOrUpdateJobRequest {
+// liveAttempt returns the observation of live and its Pod placement snapshot
+// when live is the enrolled object of tracked and reports the same attempt,
+// or nil otherwise.
+func (r *workloadReconciler) liveAttempt(ctx context.Context, live *unstructured.Unstructured, tracked *trackedAttempt) (*pb.CreateOrUpdateJobRequest, executionPlacement) {
 	if !tracksEnrolled(live, tracked) {
-		return nil
+		return nil, executionPlacement{}
 	}
-	current, err := observation(ctx, live, r.podPlacement)
+	current, placed, err := observation(ctx, live, r.podPlacement)
 	if err != nil || current.GetHeimdallJobId() != tracked.last.GetHeimdallJobId() {
-		return nil
+		return nil, executionPlacement{}
 	}
-	return current
+	return current, placed
 }
 
 // publishLiveTerminal records the native terminal outcome that a live read
@@ -632,8 +665,12 @@ func unionNodes(kept, observed []string) []string {
 // terminal write stays tracked as rejected and is not later closed as DELETED.
 //
 // An ambiguous open write starts or extends the attempt's read-back. An
-// acknowledged open write keeps a read-back that is not yet due, because the
-// ambiguous write can still replace it, and ends one that is due.
+// acknowledged open write keeps it, even when it is already due: the grace
+// period only schedules the read-back, so the ambiguous write can still commit
+// after this one. sent then schedules the read-back through the queue, and
+// only the read-back ends it. A repair ends its read-back before sending, so
+// an acknowledged repair is not read back again and repair cannot repeat
+// without a new ambiguous write.
 func (r *workloadReconciler) send(ctx context.Context, name types.NamespacedName, next *trackedAttempt) error {
 	if isTerminal(next.last.GetState()) {
 		next.closure = proto.Clone(next.last).(*pb.CreateOrUpdateJobRequest)
@@ -648,7 +685,7 @@ func (r *workloadReconciler) send(ctx context.Context, name types.NamespacedName
 	switch {
 	case err == nil:
 		next.confirmed = true
-		if prev != nil && now.Before(prev.lateUntil) {
+		if prev != nil {
 			next.lateUntil = prev.lateUntil
 		}
 		r.tracked.put(name, next)

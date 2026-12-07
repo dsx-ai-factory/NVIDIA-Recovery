@@ -3,12 +3,17 @@
 
 """Verify publication identity and observations across HTTP and real storage."""
 
+from contextlib import contextmanager
+from datetime import UTC, datetime
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from job_manager.main import app
 from recovery_libs.schema.job_manager.job_identity import generate_heimdall_job_id
+from recovery_libs.storage import mysql_storage
+from recovery_libs.storage.dataclass import SlurmJobExecutionRecord
 from recovery_libs.testing.storage.mysql import check_mysql_available, mysql_container, storage
+from sqlalchemy.exc import OperationalError
 
 __all__ = ["check_mysql_available", "mysql_container", "storage"]
 
@@ -243,3 +248,90 @@ def test_kubernetes_deletion_replaces_an_unrecognized_state(storage):
         assert closed["state"] == "DELETED"
         assert closed["allocated_node_list"] == ["node-a", "node-b"]
         assert publish("RUNNING", ["node-c"])["state"] == "DELETED"
+
+
+@contextmanager
+def _conflict_once(before_retry=lambda: None):
+    """Fail the first commit of an upsert with a MySQL deadlock, as a racing transaction would.
+
+    The failed attempt has already merged the locked row into the incoming record. Its
+    transaction is rolled back before before_retry runs, so a competing writer can commit and
+    the conflict retry locks a different row than the failed attempt saw.
+    """
+    original = mysql_storage._commit_validated_record
+    attempts = []
+    competing = False
+
+    def commit(session, record):
+        nonlocal competing
+        if competing:
+            return original(session, record)
+        attempts.append(record)
+        if len(attempts) > 1:
+            return original(session, record)
+        session.rollback()
+        competing = True
+        try:
+            before_retry()
+        finally:
+            competing = False
+        raise OperationalError("UPDATE job_execution_records", {}, Exception(mysql_storage.MYSQL_DEADLOCK_ERROR_CODE))
+
+    with patch.object(mysql_storage, "_commit_validated_record", commit):
+        yield
+    # The competing writer's commit is not an attempt of the upsert under test.
+    assert len(attempts) == 2, f"expected one conflict retry, got {len(attempts) - 1}"
+
+
+def test_kubernetes_conflict_retry_merges_against_the_newly_locked_row(storage):
+    """A conflict retry must not reuse nodes, outcome, or timestamps merged from a rolled-back row."""
+    client = TestClient(app)
+    removal_id = "5d0c3f43-90a4-4b8e-9a51-2a3d0c6f7e13"
+    enrichment_id = "5d0c3f43-90a4-4b8e-9a51-2a3d0c6f7e14"
+
+    def publish(job_id, state, nodes, **times):
+        response = client.post(
+            "/jobs",
+            json={
+                "job_id": job_id,
+                "workflow_id": job_id,
+                "job_attempt_index": 0,
+                "state": state,
+                "allocated_node_list": nodes,
+                "scheduler_metadata": _workload_metadata("uid-a", **times),
+            },
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    with patch("job_manager.main.job_manager") as manager:
+        manager.storage = storage
+        manager.upsert_job_record.side_effect = storage.upsert_job_record
+
+        # The failed attempt saw node-a and node-b open, but node-a was released by an open
+        # write that committed before the retry. Closure keeps only the last open nodes.
+        publish(removal_id, "RUNNING", ["node-a", "node-b"])
+        released = SlurmJobExecutionRecord(
+            job_id=removal_id,
+            job_attempt_index=0,
+            workflow_id=removal_id,
+            state="RUNNING",
+            allocated_node_list=["node-b"],
+            scheduler_metadata=_workload_metadata("uid-a"),
+            last_updated_at=datetime.now(UTC),
+        )
+        with _conflict_once(lambda: storage.upsert_job_record(released)):
+            closed = publish(removal_id, "DELETED", ["node-b"])
+        assert closed["state"] == "DELETED"
+        assert closed["allocated_node_list"] == ["node-b"]
+
+        # A same-outcome terminal write fills an end that was unknown, even when retried.
+        publish(enrichment_id, "RUNNING", ["node-a"], kubernetes_start_time="2026-11-17T15:01:00Z")
+        publish(enrichment_id, "FAILED", ["node-a"])
+        with _conflict_once():
+            enriched = publish(enrichment_id, "FAILED", [], kubernetes_end_time="2026-11-17T15:03:00Z")
+        assert enriched["state"] == "FAILED"
+        assert enriched["end_time"] == "2026-11-17T15:03:00Z"
+        assert enriched["schedulerMetadata"]["kubernetes_end_time"] == "2026-11-17T15:03:00Z"
+        assert enriched["start_time"] == "2026-11-17T15:01:00Z"
+        assert enriched["allocated_node_list"] == ["node-a"]
