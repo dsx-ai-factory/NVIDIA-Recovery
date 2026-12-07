@@ -174,7 +174,9 @@ def test_retire_on_demand_tracking_preserves_job_data(migration_connection: Conn
     assert retired_columns.isdisjoint(
         column["name"] for column in inspect(connection).get_columns("job_execution_records")
     )
-    assert dict(connection.execute(text("SELECT * FROM job_execution_records")).mappings().one()) == expected
+    assert dict(connection.execute(text("SELECT * FROM job_execution_records")).mappings().one()) == expected | {
+        "canonical_job_id": None
+    }
 
     command.downgrade(config, ADVICE_LIFECYCLE_REVISION)
     connection.commit()
@@ -184,7 +186,9 @@ def test_retire_on_demand_tracking_preserves_job_data(migration_connection: Conn
     assert all(restored_columns[column]["nullable"] for column in retired_columns)
 
     _upgrade(connection)
-    assert dict(connection.execute(text("SELECT * FROM job_execution_records")).mappings().one()) == expected
+    assert dict(connection.execute(text("SELECT * FROM job_execution_records")).mappings().one()) == expected | {
+        "canonical_job_id": None
+    }
     command.check(config)
 
 

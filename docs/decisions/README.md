@@ -70,6 +70,7 @@ onward. Earlier decisions are not included.
 | [0060](0060-publish-all-go-modules.md) | accepted | Independently version and publish all Go modules using directory-prefixed SemVer tags, and include Advice Operator source and its standalone chart in release source archives; partially supersedes ADR 0034. |
 | [0061](0061-restore-attribution-results-and-exclusion-outcomes.md) | accepted | Restore dedicated attribution reads and persisted exclusion outcomes from confirmed recovery constraints while keeping populated constraints stable. |
 | [0062](0062-plan-collector-visible-slurm-log-paths.md) | proposed | Plan opt-in collector-compatible Slurm log-link names and publish matching paths with original-source mappings. |
+| [0063](0063-resolve-checkpoint-ownership-in-job-manager.md) | accepted | Resolve checkpoint ownership in Job Manager using indexed task aliases and the registered execution mode. Partially supersedes ADR 0054. |
 
 ADR numbers 0018, 0019, 0023, and 0024 are retired; their external-service
 decisions were removed with maintainer approval. Do not reuse these numbers.

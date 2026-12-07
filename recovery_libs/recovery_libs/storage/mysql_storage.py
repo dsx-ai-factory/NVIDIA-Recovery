@@ -23,6 +23,7 @@ from recovery_libs.schema.job_manager.models import (
     AdviceReconciliationDisposition,
     AdviceReconciliationReason,
     AdviceState,
+    JobCheckpointInfo,
     JobTimeFilter,
     SortOrderEnum,
 )
@@ -155,12 +156,18 @@ def _preserve_slurm_identity(incoming: SlurmJobExecutionRecord, existing: SlurmJ
     try:
         group = project_slurm_job_group(incoming.job_id, metadata, incoming.job_group_id)
         if existing is not None:
-            project_slurm_job_group(incoming.job_id, metadata, existing.job_group_id)
+            stored_group = project_slurm_job_group(incoming.job_id, metadata, existing.job_group_id)
+            group = group if group is not None else stored_group
     except ValueError as error:
         raise RecoveryStorageInputValidationError(str(error)) from error
     if metadata.get("scheduler") == "slurm":
         incoming.scheduler_metadata = metadata
         incoming.job_group_id = group
+    incoming.canonical_job_id = (
+        metadata.get("slurm_raw_job_id")
+        if metadata.get("scheduler") == "slurm" and group is not None and "_" in incoming.job_id
+        else None
+    )
 
 
 _JOB_UPSERT_TIMESTAMP_FIELDS = ("submit_time", "start_time", "end_time")
@@ -483,8 +490,14 @@ class MySQLStorage(BaseStorage):
 
                 if existing_job.heimdall_job_id is None:
                     existing_job.heimdall_job_id = job_record.heimdall_job_id
+                if job_record.canonical_job_id is not None:
+                    existing_job.canonical_job_id = job_record.canonical_job_id
                 metadata = job_record.scheduler_metadata or {}
-                if metadata.get("scheduler") == "slurm" and metadata.get("slurm_array_job_id") is not None:
+                if (
+                    metadata.get("scheduler") == "slurm"
+                    and job_record.job_group_id is not None
+                    and "_" in job_record.job_id
+                ):
                     existing_job.job_group_id = job_record.job_group_id
                 if (
                     populate_heimdall_id_log_path
@@ -555,6 +568,34 @@ class MySQLStorage(BaseStorage):
         except Exception as e:
             logger.exception("Failed to read job record", extra={"error": str(e)})
             raise RecoveryStorageException(f"Failed to read job record: {e}") from e
+
+    def read_job_group_member(self, job_group_id: str) -> SlurmJobExecutionRecord | None:
+        """Read one representative for group classification using the group index."""
+        try:
+            with self.connection.session() as session:
+                query = select(SlurmJobExecutionRecord).where(SlurmJobExecutionRecord.job_group_id == job_group_id)
+                return session.scalars(query.limit(1)).first()
+        except Exception as error:
+            raise RecoveryStorageException(f"Failed to read job group {job_group_id}") from error
+
+    def read_job_by_canonical_id(self, canonical_job_id: str) -> SlurmJobExecutionRecord | None:
+        """Read the latest attempt of the sole job known by this scheduler alias."""
+        job = SlurmJobExecutionRecord
+        try:
+            with self.connection.session() as session:
+                owner_ids = session.scalars(
+                    select(job.job_id).where(job.canonical_job_id == canonical_job_id).distinct().limit(2)
+                ).all()
+                if not owner_ids:
+                    return None
+                if len(owner_ids) > 1:
+                    raise RecoveryStorageInputValidationError(f"Ambiguous scheduler alias {canonical_job_id}")
+                query = select(job).where(job.job_id == owner_ids[0]).order_by(desc(job.job_attempt_index))
+                return session.scalars(query.limit(1)).first()
+        except RecoveryStorageInputValidationError:
+            raise
+        except Exception as error:
+            raise RecoveryStorageException(f"Failed to read job by canonical ID {canonical_job_id}") from error
 
     def get_allocated_nodes_batch(self, job_runs: list[tuple[str, int]]) -> dict[str, set[str]]:
         """
@@ -972,6 +1013,8 @@ class MySQLStorage(BaseStorage):
         self,
         job_id: str,
         job_attempt_index: int | None,
+        *,
+        append_checkpoint: JobCheckpointInfo | None = None,
         **kwargs: Any,
     ) -> UpdateJobResult:
         """Partially update a Job and return its committed transition.
@@ -979,7 +1022,8 @@ class MySQLStorage(BaseStorage):
         The target row remains locked from the pre-update snapshot through the
         write and commit. When the attempt index is omitted, the latest attempt
         is selected under that same lock so a concurrent writer cannot make the
-        returned snapshots describe a different transition.
+        returned snapshots describe a different transition. A checkpoint append
+        is deduplicated by source UUID while holding the target row lock.
         """
         try:
             # Remove None and empty collections from the kwargs to avoid overriding existing values with empty values.
@@ -1040,6 +1084,12 @@ class MySQLStorage(BaseStorage):
                         f"({known_record.node_count}), skip updating node_count field."
                     )
                     update_values.pop("node_count")
+
+                if append_checkpoint is not None:
+                    checkpoints = known_record.checkpoints or []
+                    if any(checkpoint.uuid == append_checkpoint.uuid for checkpoint in checkpoints):
+                        return UpdateJobResult(updated_record=known_record, old_record=old_record)
+                    update_values["checkpoints"] = [*checkpoints, append_checkpoint]
 
                 session.execute(
                     update(SlurmJobExecutionRecord)
