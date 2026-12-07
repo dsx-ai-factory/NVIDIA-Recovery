@@ -21,4 +21,10 @@ export interface V1AdviceRecommendation {
    * @type object | undefined
    */
   nodeConstraints?: V1NodeConstraints;
+  /**
+   * @description Whether the Advisor has finished computing this recommendation. An omitted
+   * value preserves the legacy behavior of a finalized recommendation.
+   * @type boolean | undefined
+   */
+  finalized?: boolean;
 }

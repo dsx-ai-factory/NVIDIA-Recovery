@@ -607,10 +607,15 @@ def post_jobs(
                 on_advice_ready=job_manager._begin_sequence_for_advice,  # type: ignore[union-attr]
             )
 
-        # Attribution produces the terminal Restarted/Terminated Advice that a
-        # scheduler adapter is allowed to act on. Emit only after the anomaly is
-        # durable so ADI and the controller cannot observe a partial attempt.
-        if updated_record.anomalies and not application_intention_result.blocks_recovery:
+        # Authorize eligible recovery before dispatching attribution. A
+        # scheduler-confirmed failure can authorize requeue before Watcher
+        # supplies the anomaly needed to dispatch FAST.
+        failed_requeue_job = (
+            effective_final_state == SlurmJobFinalStates.FAILED.value
+            and updated_record.aps_spec is not None
+            and updated_record.aps_spec.auto_resume_mode == AutoResumeModeEnum.REQUEUE
+        )
+        if (updated_record.anomalies or failed_requeue_job) and not application_intention_result.blocks_recovery:
             job_manager._maybe_emit_attribution_request(  # type: ignore[union-attr]
                 updated_record, application_intention_result=application_intention_result
             )

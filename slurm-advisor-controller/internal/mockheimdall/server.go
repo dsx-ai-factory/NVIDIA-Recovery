@@ -250,7 +250,9 @@ type DebugAdvice struct {
 	AdviceID          string         `json:"advice_id"`
 	JobID             string         `json:"job_id"`
 	AttemptIndex      int32          `json:"attempt_index"`
+	Generation        int64          `json:"generation"`
 	State             string         `json:"state"`
+	Finalized         *bool          `json:"finalized"`
 	Inclusions        []string       `json:"inclusions"`
 	Exclusions        []string       `json:"exclusions"`
 	SchedulerMetadata map[string]any `json:"scheduler_metadata"`
@@ -311,11 +313,13 @@ func buildAdviceItem(fixture DebugAdvice) (*pb.Advice, error) {
 		HeimdallJobId:     fixture.AdviceID,
 		JobId:             fixture.JobID,
 		AttemptIndex:      fixture.AttemptIndex,
+		Generation:        fixture.Generation,
 		SchedulerMetadata: metadata,
 		CreatedAt:         timestamppb.Now(),
 		Advice: &pb.AdviceRecommendation{
 			State:           state,
 			NodeConstraints: constraints,
+			Finalized:       fixture.Finalized,
 		},
 	}, nil
 }

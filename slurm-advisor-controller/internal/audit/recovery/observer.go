@@ -17,7 +17,7 @@ import (
 )
 
 // maxPlannedEvaluations bounds process-local audit deduplication. Eviction or a
-// controller restart may reannounce an otherwise unchanged observe evaluation.
+// controller restart may reannounce an otherwise unchanged evaluation.
 const maxPlannedEvaluations = 4096
 
 type adviceIdentity struct {
@@ -28,9 +28,11 @@ type adviceIdentity struct {
 }
 
 type plannedEvaluation struct {
-	identity       adviceIdentity
-	generation     int64
-	plannedActions string
+	identity            adviceIdentity
+	generation          int64
+	outcome             reconcile.AdviceApplicationOutcome
+	plannedActions      string
+	restartObservations string
 }
 
 // Observer emits audit events from completed controller recovery observations.
@@ -72,11 +74,12 @@ func (observer *Observer) ObserveAdviceSchedulerAction(
 		producedAt = observer.now()
 	}
 	observer.add(audit.AdviceSchedulerActionCompletedEvent{
-		HeimdallJobID:   application.AdviceID,
-		JobID:           application.JobID,
-		AttemptIndex:    application.AttemptIndex,
-		CorrelationUUID: application.CorrelationUUID,
-		Generation:      application.Generation, RecoverySequenceID: application.RecoverySequenceID, TraceID: action.TraceID, SpanID: action.SpanID,
+		HeimdallJobID:    application.AdviceID,
+		JobID:            application.JobID,
+		AttemptIndex:     application.AttemptIndex,
+		SuccessorAttempt: application.SuccessorAttempt,
+		CorrelationUUID:  application.CorrelationUUID,
+		Generation:       application.Generation, RecoverySequenceID: application.RecoverySequenceID, TraceID: action.TraceID, SpanID: action.SpanID,
 		Action:         string(action.Action),
 		Success:        action.Outcome == reconcile.SchedulerActionOutcomeSuccess,
 		Error:          errorString(action.Err),
@@ -87,7 +90,7 @@ func (observer *Observer) ObserveAdviceSchedulerAction(
 
 // ObserveAdviceApplication emits one application event for a completed Advice
 // observation. Returned scheduler commands are emitted separately at command
-// completion; only changed planned evaluations are emitted for observe mode.
+// completion. Repeated plans and unchanged restart observations are suppressed.
 func (observer *Observer) ObserveAdviceApplication(
 	observation reconcile.AdviceApplicationObservation,
 ) {
@@ -98,7 +101,19 @@ func (observer *Observer) ObserveAdviceApplication(
 		}
 	}
 
-	if observer.unchangedEvaluation(observation, plannedActions) {
+	if len(observation.RestartObservations) > 0 {
+		evaluation := observation
+		if evaluation.Outcome != reconcile.AdviceApplicationOutcomePlanned {
+			evaluation.Outcome = reconcile.AdviceApplicationOutcomeObserved
+		}
+		if !observer.unchangedEvaluation(evaluation, plannedActions) {
+			observer.emitAdviceEvaluation(evaluation, plannedActions)
+		}
+		if observation.Outcome == reconcile.AdviceApplicationOutcomePlanned ||
+			(observation.Outcome != reconcile.AdviceApplicationOutcomeFailed && len(observation.Actions) == 0) {
+			return
+		}
+	} else if observer.unchangedEvaluation(observation, plannedActions) {
 		return
 	}
 
@@ -118,17 +133,7 @@ func (observer *Observer) ObserveAdviceApplication(
 		// a workload recovery transition, so they are not audit events.
 		return
 	case reconcile.AdviceApplicationOutcomePlanned:
-		observer.add(audit.AdviceApplicationEvaluatedEvent{
-			HeimdallJobID:   observation.AdviceID,
-			JobID:           observation.JobID,
-			AttemptIndex:    observation.AttemptIndex,
-			CorrelationUUID: observation.CorrelationUUID,
-			Generation:      observation.Generation, RecoverySequenceID: observation.RecoverySequenceID, TraceID: observation.TraceID, SpanID: observation.SpanID,
-			Outcome:        string(observation.Outcome),
-			PlannedActions: plannedActions,
-			ProducedAt:     observation.CompletedAt,
-			IdempotencyKey: observation.OccurrenceID,
-		})
+		observer.emitAdviceEvaluation(observation, plannedActions)
 	case reconcile.AdviceApplicationOutcomeFailed:
 		observer.add(audit.AdviceApplicationFailedEvent{
 			HeimdallJobID:   observation.AdviceID,
@@ -143,10 +148,32 @@ func (observer *Observer) ObserveAdviceApplication(
 	}
 }
 
+func (observer *Observer) emitAdviceEvaluation(observation reconcile.AdviceApplicationObservation, plannedActions []string) {
+	idempotencyKey := observation.OccurrenceID
+	if observation.Outcome == reconcile.AdviceApplicationOutcomeObserved {
+		// An observed step and a returned application can occur in the same
+		// poll. Each producer event requires its own idempotency key.
+		idempotencyKey = observer.newID()
+	}
+	observer.add(audit.AdviceApplicationEvaluatedEvent{
+		HeimdallJobID:   observation.AdviceID,
+		JobID:           observation.JobID,
+		AttemptIndex:    observation.AttemptIndex,
+		CorrelationUUID: observation.CorrelationUUID,
+		Generation:      observation.Generation, RecoverySequenceID: observation.RecoverySequenceID, TraceID: observation.TraceID, SpanID: observation.SpanID,
+		Outcome:             string(observation.Outcome),
+		PlannedActions:      plannedActions,
+		RestartObservations: observation.RestartObservations,
+		SuccessorAttempt:    observation.SuccessorAttempt,
+		ProducedAt:          observation.CompletedAt,
+		IdempotencyKey:      idempotencyKey,
+	})
+}
+
 // unchangedEvaluation only suppresses audit emission after reconciliation. Any
-// non-planned outcome invalidates the prior plan so a later return to observe
-// mode or an earlier plan is visible. The lock protects the LRU, never scheduler
-// work or sink delivery; action and terminal-status events bypass this cache.
+// non-evaluated outcome invalidates the prior evaluation so a later return to
+// the same plan or observation is visible. The lock protects the LRU rather
+// than scheduler work or sink delivery.
 func (observer *Observer) unchangedEvaluation(
 	observation reconcile.AdviceApplicationObservation,
 	plannedActions []string,
@@ -161,7 +188,8 @@ func (observer *Observer) unchangedEvaluation(
 	defer observer.evaluationsMu.Unlock()
 
 	previous := observer.evaluations[identity]
-	if observation.Outcome != reconcile.AdviceApplicationOutcomePlanned {
+	if observation.Outcome != reconcile.AdviceApplicationOutcomePlanned &&
+		observation.Outcome != reconcile.AdviceApplicationOutcomeObserved {
 		if previous != nil {
 			observer.evaluationLRU.Remove(previous)
 			delete(observer.evaluations, identity)
@@ -170,9 +198,11 @@ func (observer *Observer) unchangedEvaluation(
 	}
 
 	current := plannedEvaluation{
-		identity:       identity,
-		generation:     observation.Generation,
-		plannedActions: strings.Join(plannedActions, "\x00"),
+		identity:            identity,
+		generation:          observation.Generation,
+		outcome:             observation.Outcome,
+		plannedActions:      strings.Join(plannedActions, "\x00"),
+		restartObservations: strings.Join(observation.RestartObservations, "\x00"),
 	}
 	if previous != nil {
 		observer.evaluationLRU.MoveToFront(previous)
@@ -206,23 +236,27 @@ func (observer *Observer) ObserveAdviceTerminalStatus(
 	switch observation.Disposition {
 	case pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_CONVERGED:
 		observer.add(audit.AdviceReconciliationConvergedEvent{
-			HeimdallJobID:  observation.AdviceID,
-			JobID:          observation.JobID,
-			AttemptIndex:   observation.AttemptIndex,
-			Generation:     observation.Generation,
-			Reason:         reason,
-			ProducedAt:     producedAt,
-			IdempotencyKey: observer.newID(),
+			HeimdallJobID:      observation.AdviceID,
+			JobID:              observation.JobID,
+			AttemptIndex:       observation.AttemptIndex,
+			Generation:         observation.Generation,
+			RecoverySequenceID: observation.RecoverySequenceID,
+			SuccessorAttempt:   observation.SuccessorAttempt,
+			Reason:             reason,
+			ProducedAt:         producedAt,
+			IdempotencyKey:     observer.newID(),
 		})
 	case pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_ABANDONED:
 		observer.add(audit.AdviceReconciliationAbandonedEvent{
-			HeimdallJobID:  observation.AdviceID,
-			JobID:          observation.JobID,
-			AttemptIndex:   observation.AttemptIndex,
-			Generation:     observation.Generation,
-			Reason:         reason,
-			ProducedAt:     producedAt,
-			IdempotencyKey: observer.newID(),
+			HeimdallJobID:      observation.AdviceID,
+			JobID:              observation.JobID,
+			AttemptIndex:       observation.AttemptIndex,
+			Generation:         observation.Generation,
+			RecoverySequenceID: observation.RecoverySequenceID,
+			SuccessorAttempt:   observation.SuccessorAttempt,
+			Reason:             reason,
+			ProducedAt:         producedAt,
+			IdempotencyKey:     observer.newID(),
 		})
 	}
 }

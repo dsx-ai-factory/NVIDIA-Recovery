@@ -53,6 +53,13 @@ from recovery_libs.storage.timestamps import normalize_mysql_timestamp
 
 logger = logging.getLogger(__name__)
 
+_REQUEUE_FENCE_REASONS = {
+    AdviceReconciliationReason.ADVICE_EXPIRED.value,
+    AdviceReconciliationReason.ADVICE_REJECTED.value,
+    AdviceReconciliationReason.STALE_ATTEMPT.value,
+    AdviceReconciliationReason.UNSUPPORTED_RECOMMENDATION.value,
+}
+
 SCHEMA_UPGRADE_LOCK_NAME = "heimdall_mysql_schema_upgrade_lock"
 SCHEMA_UPGRADE_TIMEOUT_SECS = 5
 SCHEMA_UPGRADE_WAIT_INTERVAL_SECS = 5
@@ -865,6 +872,7 @@ class MySQLStorage(BaseStorage):
         job_group_id: str | None = None,
         include_job_group_attempts: bool = True,
         workflow_id: str | None = None,
+        include_unfinalized_failed_restarts: bool = False,
     ) -> tuple[list[SlurmJobExecutionRecord], int]:
         """
         Reads job execution records from the database based on provided filters, with support for pagination and sorting.
@@ -889,6 +897,8 @@ class MySQLStorage(BaseStorage):
             include_job_group_attempts (bool): When job_group_id is not provided, controls whether to include job
                 attempts that belong to a job group. Default is True (include all). When False, only returns job
                 attempts that are not part of any job group (job_group_id IS NULL).
+            include_unfinalized_failed_restarts: Include requeued source attempts whose provisional restart
+                Advice records a scheduler failure, so missing FAST triggers can still be repaired.
 
         Returns:
             tuple[list[SlurmJobExecutionRecord], int]: A tuple containing the list of job records for the current page and the total count (ignoring pagination).
@@ -954,9 +964,27 @@ class MySQLStorage(BaseStorage):
                     select_query = select_query.where(SlurmJobExecutionRecord.job_group_id.is_(None))
                     select_count_query = select_count_query.where(SlurmJobExecutionRecord.job_group_id.is_(None))
 
-                # Pre-existing code was querying with a single state, keep this for backward compatiblity
-                # in case using IN clause changes index selection in mySQL
-                if len(states) == 1:
+                if include_unfinalized_failed_restarts:
+                    pending_failed_restart = (
+                        select(AdviceRecord.heimdall_id)
+                        .where(
+                            AdviceRecord.job_id == SlurmJobExecutionRecord.job_id,
+                            AdviceRecord.attempt_index == SlurmJobExecutionRecord.job_attempt_index,
+                            AdviceRecord.advice_state == AdviceState.RESTARTED.value,
+                            AdviceRecord.visible.is_(True),
+                            AdviceRecord.finalized.is_(False),
+                            AdviceRecord.scheduler_metadata["slurm_state"].as_string() == "FAILED",
+                        )
+                        .exists()
+                    )
+                    state_match = or_(
+                        SlurmJobExecutionRecord.state.in_(states),
+                        and_(SlurmJobExecutionRecord.state == "REQUEUED", pending_failed_restart),
+                    )
+                    select_query = select_query.where(state_match)
+                    select_count_query = select_count_query.where(state_match)
+                # Retain equality for an ordinary single-state query to preserve its MySQL index selection.
+                elif len(states) == 1:
                     select_query = select_query.where(SlurmJobExecutionRecord.state == states[0])
                     select_count_query = select_count_query.where(SlurmJobExecutionRecord.state == states[0])
                 elif len(states) > 1:
@@ -1726,6 +1754,7 @@ class MySQLStorage(BaseStorage):
         advice: AdviceRecord,
         *,
         issue_merge: AdviceIssueMerge = AdviceIssueMerge.REPLACE,
+        finalize_restart: bool = False,
     ) -> UpsertAdviceResult:
         """
         Create or update an advice record.
@@ -1738,6 +1767,8 @@ class MySQLStorage(BaseStorage):
             advice: The AdviceRecord to upsert.
             issue_merge: How incoming Issues combine with the stored Issues. The
                 stored row is locked while they are combined. See AdviceIssueMerge.
+            finalize_restart: Apply a matched FAST result to an existing provisional
+                restart. A result that wins the creation race keeps legacy semantics.
 
         Returns:
             The stored record, whether it was created, and the transient
@@ -1754,9 +1785,11 @@ class MySQLStorage(BaseStorage):
                 f"Visible advice for job {advice.job_id} attempt {advice.attempt_index} "
                 "must contain a desired state or non-empty node constraints."
             )
+        if advice.finalized is False and advice.advice_state != AdviceState.RESTARTED.value:
+            raise RecoveryStorageInputValidationError("Only restart Advice can be provisional.")
 
         try:
-            return self._upsert_advice_once(advice, issue_merge)
+            return self._upsert_advice_once(advice, issue_merge, finalize_restart)
         except RecoveryStorageInputValidationError:
             raise
         except Exception as e:
@@ -1764,9 +1797,13 @@ class MySQLStorage(BaseStorage):
             raise RecoveryStorageException(f"Failed to upsert advice record: {e}") from e
 
     @retry_on_conflict(
-        describe=lambda advice, issue_merge: f"advice for job {advice.job_id}, attempt index {advice.attempt_index}"
+        describe=lambda advice, issue_merge, finalize_restart: (
+            f"advice for job {advice.job_id}, attempt index {advice.attempt_index}"
+        )
     )
-    def _upsert_advice_once(self, advice: AdviceRecord, issue_merge: AdviceIssueMerge) -> UpsertAdviceResult:
+    def _upsert_advice_once(
+        self, advice: AdviceRecord, issue_merge: AdviceIssueMerge, finalize_restart: bool
+    ) -> UpsertAdviceResult:
         """Run one attempt of upsert_advice(). A conflict retry runs it again from the start.
 
         Job Manager replicas, its job-update consumers, and its leader repair loop can
@@ -1821,6 +1858,24 @@ class MySQLStorage(BaseStorage):
                         f"attempt {advice.attempt_index} with {advice.advice_state}."
                     )
 
+                if existing is not None and existing.advice_state == advice.advice_state == AdviceState.RESTARTED.value:
+                    if (advice.finalized is False and existing.finalized is not False) or (
+                        finalize_restart
+                        and (not existing.visible or existing.finalized is True)
+                        and existing.restart_provisional_generation is not None
+                    ):
+                        # Repeated triggers cannot replace a prior restart decision, including one that
+                        # received FAST before the provisional writer got the lock.
+                        old_record = deepcopy(existing)
+                        make_transient(old_record)
+                        return self._commit_and_detach_advice(
+                            session, existing, was_created=False, old_record=old_record
+                        )
+                    if advice.finalized is None:
+                        advice.finalized = (
+                            True if finalize_restart and existing.finalized is False else existing.finalized
+                        )
+
                 self._attach_recovery_context_to_advice(session, advice)
 
                 if existing is not None:
@@ -1852,6 +1907,7 @@ class MySQLStorage(BaseStorage):
                     existing.scheduler_metadata = advice.scheduler_metadata
                     existing.attempt_index = advice.attempt_index
                     existing.advice_state = advice.advice_state
+                    existing.finalized = advice.finalized
                     existing.node_exclusions = advice.node_exclusions
                     existing.node_inclusions = advice.node_inclusions
                     if issue_merge == AdviceIssueMerge.REPLACE:
@@ -1867,11 +1923,17 @@ class MySQLStorage(BaseStorage):
                     if desired_state_changed:
                         existing.generation += 1
                         existing.desired_state_changed_at = now
+                        if old_record.advice_state != existing.advice_state:
+                            existing.restart_provisional_generation = None
+                        if existing.finalized is False:
+                            existing.restart_provisional_generation = existing.generation
+                        self._carry_requeue_fence(session, existing)
                     existing.updated_at = now
                     return self._commit_and_detach_advice(session, existing, was_created=False, old_record=old_record)
 
                 # Create new record
                 advice.generation = 1
+                advice.restart_provisional_generation = advice.generation if advice.finalized is False else None
                 advice.desired_state_changed_at = now
                 advice.created_at = now
                 advice.updated_at = now
@@ -1921,10 +1983,54 @@ class MySQLStorage(BaseStorage):
 
         return (
             existing.advice_state != incoming.advice_state
+            or existing.finalized != incoming.finalized
             or normalized_nodes(existing.node_exclusions) != normalized_nodes(incoming.node_exclusions)
             or normalized_nodes(existing.node_inclusions) != normalized_nodes(incoming.node_inclusions)
             or routing_scope(existing.scheduler_metadata) != routing_scope(incoming.scheduler_metadata)
         )
+
+    @staticmethod
+    def _carry_requeue_fence(session, advice: AdviceRecord) -> None:
+        """Carry a provisional abandonment onto finalized Advice under the Advice row lock.
+
+        The current revision can still complete an observed successor, so the copied
+        status stays pending. Terminal status already reported for that revision wins.
+        """
+        if advice.finalized is not True or advice.restart_provisional_generation is None:
+            return
+        history = session.scalars(
+            select(AdviceReconciliationStatusRecord)
+            .where(
+                AdviceReconciliationStatusRecord.advice_id == advice.heimdall_id,
+                AdviceReconciliationStatusRecord.observed_generation >= advice.restart_provisional_generation,
+                AdviceReconciliationStatusRecord.observed_generation < advice.generation,
+                AdviceReconciliationStatusRecord.disposition == AdviceReconciliationDisposition.ABANDONED.value,
+                AdviceReconciliationStatusRecord.reason.in_(_REQUEUE_FENCE_REASONS),
+            )
+            .order_by(AdviceReconciliationStatusRecord.observed_generation.desc())
+            .limit(1)
+        ).first()
+        if history is None:
+            return
+        current = session.scalars(
+            select(AdviceReconciliationStatusRecord).where(
+                AdviceReconciliationStatusRecord.advice_id == advice.heimdall_id,
+                AdviceReconciliationStatusRecord.observed_generation == advice.generation,
+            )
+        ).first()
+        if current is None:
+            session.add(
+                AdviceReconciliationStatusRecord(
+                    advice_id=advice.heimdall_id,
+                    observed_generation=advice.generation,
+                    disposition=AdviceReconciliationDisposition.PENDING.value,
+                    reason=history.reason,
+                    observed_at=history.observed_at,
+                    transitioned_at=history.transitioned_at,
+                )
+            )
+        elif current.disposition == AdviceReconciliationDisposition.PENDING.value:
+            current.reason = history.reason
 
     def upsert_advice_reconciliation_status(
         self,
@@ -1960,6 +2066,12 @@ class MySQLStorage(BaseStorage):
                         f"Observed Advice generation {status_record.observed_generation} exceeds current generation "
                         f"{advice.generation}."
                     )
+                if (
+                    status_record.observed_generation == advice.generation
+                    and advice.finalized is False
+                    and status_record.disposition == AdviceReconciliationDisposition.CONVERGED.value
+                ):
+                    raise RecoveryStorageInputValidationError("Provisional restart Advice cannot converge.")
 
                 existing = session.scalars(
                     select(AdviceReconciliationStatusRecord)
@@ -1985,6 +2097,14 @@ class MySQLStorage(BaseStorage):
                             "A terminal reconciliation status cannot return to pending."
                         )
 
+                    if (
+                        advice.finalized is True
+                        and advice.restart_provisional_generation is not None
+                        and existing.disposition == status_record.disposition == AdviceReconciliationDisposition.PENDING
+                        and existing.reason in _REQUEUE_FENCE_REASONS
+                    ):
+                        status_record.reason = existing.reason
+
                     if existing.disposition != status_record.disposition or existing.reason != status_record.reason:
                         existing.transitioned_at = status_record.transitioned_at
                     existing.disposition = status_record.disposition
@@ -1996,6 +2116,8 @@ class MySQLStorage(BaseStorage):
                     session.add(status_record)
                     persisted = status_record
 
+                if status_record.observed_generation < advice.generation:
+                    self._carry_requeue_fence(session, advice)
                 confirm_exclusions(session, advice, persisted)
                 session.commit()
                 session.refresh(persisted)

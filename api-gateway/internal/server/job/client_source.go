@@ -883,6 +883,7 @@ func transformAdviceToProto(jmAdvice *jobmanager.AdviceOutput) (*v1.Advice, erro
 			}
 		}
 	}
+	pbRecommendation.Finalized = jmAdvice.Advice.Finalized.Get()
 	pbAdvice.Advice = pbRecommendation
 
 	// Transform issues

@@ -40,6 +40,7 @@ def storage_to_http_advice(record: AdviceRecord) -> Advice:
 
     advice_recommendation = AdviceRecommendation(
         state=advice_state,
+        finalized=record.finalized,
         node_constraints=node_constraints,
     )
     current_status = next(
@@ -107,6 +108,7 @@ def http_to_storage_advice(advice: Advice) -> AdviceRecord:
         scheduler_metadata=advice.scheduler_metadata,
         attempt_index=advice.restart_count,
         advice_state=advice_state,
+        finalized=advice.advice.finalized if advice.advice is not None else None,
         node_exclusions=node_exclusions,
         node_inclusions=node_inclusions,
         issues=advice.issues,
