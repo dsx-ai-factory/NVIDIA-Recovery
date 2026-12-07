@@ -240,16 +240,21 @@ type executionPlacement struct {
 	nodes   []string
 	start   time.Time
 	running bool
+	// unclassified reports, in the same snapshot as nodes, a currently owned
+	// Pod without a usable child Job execution. Such a Pod may belong to this
+	// execution, so dropping a node based on nodes alone would be unsafe.
+	unclassified bool
 }
 
 // execution collects only evidence tied to the exact workload UID and native
 // execution. Unclassified children do not contribute nodes or timestamps.
 func (p *podPlacementIndex) execution(workload client.Object, id string, attempt int32) executionPlacement {
 	key := podPlacementKey{ownerKey{workload.GetNamespace(), workload.GetUID()}, id, attempt}
+	unknown := podPlacementKey{key.ownerKey, id, unknownAttempt}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	var result executionPlacement
+	result := executionPlacement{unclassified: len(p.members[unknown]) != 0}
 	for node := range p.nodes[key] {
 		result.nodes = append(result.nodes, node)
 	}

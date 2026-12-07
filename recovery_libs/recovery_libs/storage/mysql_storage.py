@@ -227,6 +227,22 @@ _KUBERNETES_OUTCOME_FIELDS = ("state", "state_reason", "allocated_node_list")
 """Fields a direct Kubernetes observation may not rewrite after a final outcome."""
 
 
+_UPSERT_ATTEMPT_RESTORED_FIELDS = (
+    "log_file_paths",
+    "scheduler_metadata",
+    *_KUBERNETES_OUTCOME_FIELDS,
+    "start_time",
+    "end_time",
+)
+"""Caller-supplied job fields that one upsert attempt may rewrite from the locked row.
+
+A conflict retry reuses the same record, so each attempt restores these values
+before reading the row again. Otherwise a value merged from a row that the
+failed attempt saw, such as a node union or a cleared terminal state, would be
+applied to a different row the retry locks.
+"""
+
+
 _KUBERNETES_FINAL_STATES = frozenset({"STOPPED", "COMPLETED", "FAILED", "CANCELLED", "DELETED"})
 """Final states positively recognized for direct Kubernetes observations.
 
@@ -542,8 +558,7 @@ class MySQLStorage(BaseStorage):
             return self._upsert_job_record_once(
                 job_record,
                 populate_heimdall_id_log_path,
-                job_record.log_file_paths,
-                deepcopy(job_record.scheduler_metadata),
+                {field: deepcopy(getattr(job_record, field)) for field in _UPSERT_ATTEMPT_RESTORED_FIELDS},
             )
         except RecoveryStorageInputValidationError:
             raise
@@ -552,7 +567,7 @@ class MySQLStorage(BaseStorage):
             raise RecoveryStorageException(f"Failed to upsert job record: {e}") from e
 
     @retry_on_conflict(
-        describe=lambda job_record, populate_heimdall_id_log_path, original_log_file_paths, original_scheduler_metadata: (
+        describe=lambda job_record, populate_heimdall_id_log_path, original_fields: (
             f"job {job_record.job_id}, attempt index {job_record.job_attempt_index}"
         )
     )
@@ -560,8 +575,7 @@ class MySQLStorage(BaseStorage):
         self,
         job_record: SlurmJobExecutionRecord,
         populate_heimdall_id_log_path: bool,
-        original_log_file_paths: list | None,
-        original_scheduler_metadata: dict[str, Any] | None,
+        original_fields: dict[str, Any],
     ) -> UpsertJobResult:
         """Single-attempt body of upsert_job_record(), run fresh for each conflict retry.
 
@@ -572,15 +586,15 @@ class MySQLStorage(BaseStorage):
         MySQLConnection -- so this method doesn't pay a per-call SET/RESET round trip. When
         disabled, it falls back to the per-transaction override below on the shared pool.
 
-        Restores job_record.log_file_paths to the caller's original value on every attempt: a
-        failed create attempt (below) may have mutated it to a placeholder, and job_record is
-        reused across retries, so that stale value would otherwise leak into a retry's UPDATE and
-        overwrite real log paths the winning transaction already committed.
-        Scheduler metadata is likewise reset before identity preservation so a retry
-        merges against the newly locked row, not metadata copied by a failed attempt.
+        Restores the caller's original values of _UPSERT_ATTEMPT_RESTORED_FIELDS on every
+        attempt, because job_record is reused across retries. A failed create attempt (below)
+        may have set log_file_paths to a placeholder that would otherwise overwrite real log
+        paths the winning transaction already committed. Identity preservation and the
+        Kubernetes observation guard merge metadata, outcome, nodes, and timestamps from the
+        locked row; a retry must merge against the newly locked row instead.
         """
-        job_record.log_file_paths = original_log_file_paths
-        job_record.scheduler_metadata = deepcopy(original_scheduler_metadata)
+        for field, value in original_fields.items():
+            setattr(job_record, field, deepcopy(value))
         with self.connection.write_session() as session:
             if not self.connection.write_pool_enabled:
                 session.connection(execution_options={"isolation_level": "READ COMMITTED"})
