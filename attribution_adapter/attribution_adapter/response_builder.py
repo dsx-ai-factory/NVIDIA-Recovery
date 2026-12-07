@@ -95,7 +95,7 @@ def _flagged_ranks(report: Any) -> list[int]:
         {
             rank_score["rank"]
             for rank_score in rank_scores
-            if isinstance(rank_score, dict) and isinstance(rank_score.get("rank"), int)
+            if isinstance(rank_score, dict) and type(rank_score.get("rank")) is int and rank_score["rank"] >= 0
         }
     )
 

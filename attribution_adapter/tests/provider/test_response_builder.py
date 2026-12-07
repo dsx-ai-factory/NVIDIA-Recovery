@@ -251,6 +251,9 @@ def test_straggler_report_is_ignored_for_other_signals(detection_signal):
         {"megatron_straggler": {"nodeA": "not a report"}},
         {"megatron_straggler": {"nodeA": {"pattern": "Megatron Pattern", "rank_scores": [], "sources": []}}},
         {"nvrx_straggler": {"nodeA": {"pattern": "NVRX Pattern", "rank_scores": [{"score": 1.0}]}}},
+        {"megatron_straggler": {"nodeA": {"rank_scores": [{"rank": True}], "sources": []}}},
+        {"megatron_straggler": {"nodeA": {"rank_scores": [{"rank": False}], "sources": []}}},
+        {"megatron_straggler": {"nodeA": {"rank_scores": [{"rank": -1}], "sources": []}}},
         {"megatron_straggler": {"nodeA": {"pattern": "Megatron Pattern", "rank_scores": [{"rank": 5}], "sources": 42}}},
     ],
 )
