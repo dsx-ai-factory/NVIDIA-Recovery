@@ -23,9 +23,11 @@ from recovery_libs.schema.job_manager.models import (
     AdviceReconciliationDisposition,
     AdviceReconciliationReason,
     AdviceState,
+    JobCheckpointInfo,
     JobTimeFilter,
     SortOrderEnum,
 )
+from recovery_libs.schema.job_manager.slurm_identity import SLURM_IDENTITY_KEYS, project_slurm_job_group
 from recovery_libs.storage.base import (
     BaseStorage,
     RecoveryStorageException,
@@ -35,6 +37,7 @@ from recovery_libs.storage.base import (
 from recovery_libs.storage.dataclass import (
     AdviceReconciliationStatusRecord,
     AdviceRecord,
+    ApplicationIntentionRecord,
     DagDependency,
     DagDependencyActionStatus,
     DataClassBase,
@@ -44,6 +47,7 @@ from recovery_libs.storage.dataclass import (
     SlurmJobExecutionRecord,
     WorkflowRecord,
 )
+from recovery_libs.storage.exclusion_application import confirm_exclusions
 from recovery_libs.storage.mysql_connection import MySQLConnection
 from recovery_libs.storage.timestamps import normalize_mysql_timestamp
 
@@ -134,6 +138,36 @@ def retry_on_conflict(describe: Callable[..., str]) -> Callable:
         return wrapper
 
     return decorator
+
+
+def _preserve_slurm_identity(incoming: SlurmJobExecutionRecord, existing: SlurmJobExecutionRecord | None) -> None:
+    """Validate immutable identity against the locked attempt before applying an upsert."""
+    metadata = dict(incoming.scheduler_metadata or {})
+    stored = (existing.scheduler_metadata or {}) if existing is not None else {}
+    if incoming.scheduler_metadata is None:
+        metadata = dict(stored)
+    if stored.get("scheduler") == "slurm":
+        for key in ("scheduler", *SLURM_IDENTITY_KEYS):
+            if key not in stored:
+                continue
+            if key in metadata and metadata[key] != stored[key]:
+                raise RecoveryStorageInputValidationError("conflicting stored Slurm identity")
+            metadata[key] = stored[key]
+    try:
+        group = project_slurm_job_group(incoming.job_id, metadata, incoming.job_group_id)
+        if existing is not None:
+            stored_group = project_slurm_job_group(incoming.job_id, metadata, existing.job_group_id)
+            group = group if group is not None else stored_group
+    except ValueError as error:
+        raise RecoveryStorageInputValidationError(str(error)) from error
+    if metadata.get("scheduler") == "slurm":
+        incoming.scheduler_metadata = metadata
+        incoming.job_group_id = group
+    incoming.canonical_job_id = (
+        metadata.get("slurm_raw_job_id")
+        if metadata.get("scheduler") == "slurm" and group is not None and "_" in incoming.job_id
+        else None
+    )
 
 
 _JOB_UPSERT_TIMESTAMP_FIELDS = ("submit_time", "start_time", "end_time")
@@ -390,7 +424,12 @@ class MySQLStorage(BaseStorage):
         try:
             _normalize_job_upsert_timestamps(job_record)
             self._fill_heimdall_job_id(job_record)
-            return self._upsert_job_record_once(job_record, populate_heimdall_id_log_path, job_record.log_file_paths)
+            return self._upsert_job_record_once(
+                job_record,
+                populate_heimdall_id_log_path,
+                job_record.log_file_paths,
+                deepcopy(job_record.scheduler_metadata),
+            )
         except RecoveryStorageInputValidationError:
             raise
         except Exception as e:
@@ -398,7 +437,7 @@ class MySQLStorage(BaseStorage):
             raise RecoveryStorageException(f"Failed to upsert job record: {e}") from e
 
     @retry_on_conflict(
-        describe=lambda job_record, populate_heimdall_id_log_path, original_log_file_paths: (
+        describe=lambda job_record, populate_heimdall_id_log_path, original_log_file_paths, original_scheduler_metadata: (
             f"job {job_record.job_id}, attempt index {job_record.job_attempt_index}"
         )
     )
@@ -407,6 +446,7 @@ class MySQLStorage(BaseStorage):
         job_record: SlurmJobExecutionRecord,
         populate_heimdall_id_log_path: bool,
         original_log_file_paths: list | None,
+        original_scheduler_metadata: dict[str, Any] | None,
     ) -> UpsertJobResult:
         """Single-attempt body of upsert_job_record(), run fresh for each conflict retry.
 
@@ -421,8 +461,11 @@ class MySQLStorage(BaseStorage):
         failed create attempt (below) may have mutated it to a placeholder, and job_record is
         reused across retries, so that stale value would otherwise leak into a retry's UPDATE and
         overwrite real log paths the winning transaction already committed.
+        Scheduler metadata is likewise reset before identity preservation so a retry
+        merges against the newly locked row, not metadata copied by a failed attempt.
         """
         job_record.log_file_paths = original_log_file_paths
+        job_record.scheduler_metadata = deepcopy(original_scheduler_metadata)
         with self.connection.write_session() as session:
             if not self.connection.write_pool_enabled:
                 session.connection(execution_options={"isolation_level": "READ COMMITTED"})
@@ -437,6 +480,8 @@ class MySQLStorage(BaseStorage):
 
             now = datetime.now(UTC)
 
+            _preserve_slurm_identity(job_record, existing_job)
+
             if existing_job:
                 # Snapshot before mutating the ORM-managed instance. Making the
                 # copy transient prevents accidental persistence by callers.
@@ -445,6 +490,15 @@ class MySQLStorage(BaseStorage):
 
                 if existing_job.heimdall_job_id is None:
                     existing_job.heimdall_job_id = job_record.heimdall_job_id
+                if job_record.canonical_job_id is not None:
+                    existing_job.canonical_job_id = job_record.canonical_job_id
+                metadata = job_record.scheduler_metadata or {}
+                if (
+                    metadata.get("scheduler") == "slurm"
+                    and job_record.job_group_id is not None
+                    and "_" in job_record.job_id
+                ):
+                    existing_job.job_group_id = job_record.job_group_id
                 if (
                     populate_heimdall_id_log_path
                     and job_record.log_file_paths is None
@@ -514,6 +568,34 @@ class MySQLStorage(BaseStorage):
         except Exception as e:
             logger.exception("Failed to read job record", extra={"error": str(e)})
             raise RecoveryStorageException(f"Failed to read job record: {e}") from e
+
+    def read_job_group_member(self, job_group_id: str) -> SlurmJobExecutionRecord | None:
+        """Read one representative for group classification using the group index."""
+        try:
+            with self.connection.session() as session:
+                query = select(SlurmJobExecutionRecord).where(SlurmJobExecutionRecord.job_group_id == job_group_id)
+                return session.scalars(query.limit(1)).first()
+        except Exception as error:
+            raise RecoveryStorageException(f"Failed to read job group {job_group_id}") from error
+
+    def read_job_by_canonical_id(self, canonical_job_id: str) -> SlurmJobExecutionRecord | None:
+        """Read the latest attempt of the sole job known by this scheduler alias."""
+        job = SlurmJobExecutionRecord
+        try:
+            with self.connection.session() as session:
+                owner_ids = session.scalars(
+                    select(job.job_id).where(job.canonical_job_id == canonical_job_id).distinct().limit(2)
+                ).all()
+                if not owner_ids:
+                    return None
+                if len(owner_ids) > 1:
+                    raise RecoveryStorageInputValidationError(f"Ambiguous scheduler alias {canonical_job_id}")
+                query = select(job).where(job.job_id == owner_ids[0]).order_by(desc(job.job_attempt_index))
+                return session.scalars(query.limit(1)).first()
+        except RecoveryStorageInputValidationError:
+            raise
+        except Exception as error:
+            raise RecoveryStorageException(f"Failed to read job by canonical ID {canonical_job_id}") from error
 
     def get_allocated_nodes_batch(self, job_runs: list[tuple[str, int]]) -> dict[str, set[str]]:
         """
@@ -931,6 +1013,8 @@ class MySQLStorage(BaseStorage):
         self,
         job_id: str,
         job_attempt_index: int | None,
+        *,
+        append_checkpoint: JobCheckpointInfo | None = None,
         **kwargs: Any,
     ) -> UpdateJobResult:
         """Partially update a Job and return its committed transition.
@@ -938,7 +1022,8 @@ class MySQLStorage(BaseStorage):
         The target row remains locked from the pre-update snapshot through the
         write and commit. When the attempt index is omitted, the latest attempt
         is selected under that same lock so a concurrent writer cannot make the
-        returned snapshots describe a different transition.
+        returned snapshots describe a different transition. A checkpoint append
+        is deduplicated by source UUID while holding the target row lock.
         """
         try:
             # Remove None and empty collections from the kwargs to avoid overriding existing values with empty values.
@@ -999,6 +1084,12 @@ class MySQLStorage(BaseStorage):
                         f"({known_record.node_count}), skip updating node_count field."
                     )
                     update_values.pop("node_count")
+
+                if append_checkpoint is not None:
+                    checkpoints = known_record.checkpoints or []
+                    if any(checkpoint.uuid == append_checkpoint.uuid for checkpoint in checkpoints):
+                        return UpdateJobResult(updated_record=known_record, old_record=old_record)
+                    update_values["checkpoints"] = [*checkpoints, append_checkpoint]
 
                 session.execute(
                     update(SlurmJobExecutionRecord)
@@ -1336,6 +1427,115 @@ class MySQLStorage(BaseStorage):
             )
 
     # ============================================================================
+    # Application Intention CRUD Operations
+    # ============================================================================
+
+    def create_or_get_application_intention(
+        self,
+        intention: ApplicationIntentionRecord,
+    ) -> tuple[ApplicationIntentionRecord, bool]:
+        """Persist the first application intention for a scheduler job.
+
+        The first committed row is the durable, absorbing decision for the job.
+        Concurrent duplicate requests return that row rather than changing its
+        original reason or timestamp.
+
+        Returns:
+            The stored intention and whether this call created it.
+        """
+        try:
+            return self._create_or_get_application_intention_once(intention)
+        except Exception as error:
+            logger.exception(
+                "Failed to persist application intention",
+                extra={"job_id": intention.job_id, "error": str(error)},
+            )
+            raise RecoveryStorageException(f"Failed to persist application intention: {error}") from error
+
+    @retry_on_conflict(describe=lambda intention: f"application intention for job {intention.job_id}")
+    def _create_or_get_application_intention_once(
+        self,
+        intention: ApplicationIntentionRecord,
+    ) -> tuple[ApplicationIntentionRecord, bool]:
+        """Run one conflict-retryable create-or-get transaction."""
+        with self.connection.write_session() as session:
+            if not self.connection.write_pool_enabled:
+                session.connection(execution_options={"isolation_level": "READ COMMITTED"})
+            try:
+                existing = session.scalars(
+                    select(ApplicationIntentionRecord)
+                    .where(ApplicationIntentionRecord.job_id == intention.job_id)
+                    .with_for_update()
+                ).first()
+                if existing is not None:
+                    session.expunge(existing)
+                    return existing, False
+
+                session.add(intention)
+                session.commit()
+                session.refresh(intention)
+                session.expunge(intention)
+                return intention, True
+            except Exception:
+                session.rollback()
+                raise
+
+    def read_application_intention(self, job_id: str) -> ApplicationIntentionRecord | None:
+        """Return the durable application intention for a scheduler job, if any."""
+        try:
+            with self.connection.session() as session:
+                return session.scalars(
+                    select(ApplicationIntentionRecord).where(ApplicationIntentionRecord.job_id == job_id)
+                ).first()
+        except Exception as error:
+            logger.exception(
+                "Failed to read application intention",
+                extra={"job_id": job_id, "error": str(error)},
+            )
+            raise RecoveryStorageException(f"Failed to read application intention: {error}") from error
+
+    def claim_application_intention_audit_attempt(
+        self,
+        job_id: str,
+        attempt_index: int,
+    ) -> tuple[ApplicationIntentionRecord | None, bool]:
+        """Associate a request audit event with the first latest known attempt.
+
+        The row lock makes concurrent background reconciliation and scheduler
+        updates agree on one attempt. Returning ``claimed=False`` suppresses
+        duplicate request events on later polls and repeated API calls.
+        """
+        try:
+            with self.connection.write_session() as session:
+                if not self.connection.write_pool_enabled:
+                    session.connection(execution_options={"isolation_level": "READ COMMITTED"})
+                try:
+                    intention = session.scalars(
+                        select(ApplicationIntentionRecord)
+                        .where(ApplicationIntentionRecord.job_id == job_id)
+                        .with_for_update()
+                    ).first()
+                    if intention is None or intention.audit_attempt_index is not None:
+                        if intention is not None:
+                            session.expunge(intention)
+                        return intention, False
+
+                    intention.audit_attempt_index = attempt_index
+                    session.commit()
+                    session.refresh(intention)
+                    session.expunge(intention)
+                    return intention, True
+                except Exception:
+                    session.rollback()
+                    raise
+        except Exception as error:
+            logger.exception(
+                "Failed to claim application intention audit attempt",
+                extra={"job_id": job_id, "attempt_index": attempt_index, "error": str(error)},
+            )
+            raise RecoveryStorageException(f"Failed to claim application intention audit attempt: {error}") from error
+
+    # ============================================================================
     # Advice CRUD Operations
     # ============================================================================
 
@@ -1626,6 +1826,22 @@ class MySQLStorage(BaseStorage):
                 if existing is not None:
                     old_record = deepcopy(existing)
                     make_transient(old_record)
+                    # Attribution should populate constraints once. Ignore unexpected replacements
+                    # without blocking legitimate state transitions such as cancellation.
+                    if (
+                        advice.advice_state != AdviceState.TERMINATED.value
+                        and (existing.node_exclusions or existing.node_inclusions)
+                        and (
+                            set(existing.node_exclusions or []) != set(advice.node_exclusions or [])
+                            or set(existing.node_inclusions or []) != set(advice.node_inclusions or [])
+                        )
+                    ):
+                        logger.warning(
+                            "Ignoring replacement of populated Advice node constraints",
+                            extra={"job_id": existing.job_id, "attempt_index": existing.attempt_index},
+                        )
+                        advice.node_exclusions = existing.node_exclusions
+                        advice.node_inclusions = existing.node_inclusions
                     desired_state_changed = self._advice_desired_state_changed(existing, advice)
                     # Canonicalize heimdall_id to the job record's UUID
                     if existing.heimdall_id != advice.heimdall_id:
@@ -1780,6 +1996,7 @@ class MySQLStorage(BaseStorage):
                     session.add(status_record)
                     persisted = status_record
 
+                confirm_exclusions(session, advice, persisted)
                 session.commit()
                 session.refresh(persisted)
                 session.expunge(persisted)

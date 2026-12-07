@@ -102,6 +102,15 @@ class CommandFailed(RuntimeError):
         self.result = result
 
 
+def _slurm_json_id(value: object) -> int | None:
+    """Decode a concrete numeric ID from either representation used in Slurm JSON."""
+    if isinstance(value, Mapping):
+        if value.get("set") is not True or value.get("infinite"):
+            return None
+        value = value.get("number")
+    return value if type(value) is int else None
+
+
 class _SlurmCommandClient:
     """A `SlurmClient` that runs Slurm commands on a login node. Subclasses define how a command runs."""
 
@@ -117,6 +126,11 @@ class _SlurmCommandClient:
         options = (
             f"--job-name={description['name']}",
             f"--chdir={description['current_working_directory']}",
+            *(
+                (f"--output={description['standard_output']}",)
+                if description.get("standard_output") is not None
+                else ()
+            ),
             *((f"--time={time_limit['number']}",) if time_limit else ()),
             *(("--hold",) if description.get("hold") else ()),
             *((f"--comment={description['comment']}",) if description.get("comment") else ()),
@@ -133,6 +147,20 @@ class _SlurmCommandClient:
         if result.returncode != 0 and "Invalid job id" in result.stderr:
             return None
         jobs = json.loads(result.checked().stdout).get("jobs", [])
+        array_id, _, task_id = job_id.partition("_")
+        if array_id.isdecimal() and task_id.isdecimal():
+            array_number, task_number = int(array_id), int(task_id)
+            # scontrol dumps the loaded array before its text-output task filter runs.
+            # Match concrete task fields so a sibling or pending range cannot stand in for this task.
+            return next(
+                (
+                    job
+                    for job in jobs
+                    if _slurm_json_id(job.get("array_job_id")) == array_number
+                    and _slurm_json_id(job.get("array_task_id")) == task_number
+                ),
+                None,
+            )
         return jobs[0] if jobs else None
 
     def accounting(self, *, job_id: str) -> Mapping[str, Any] | None:

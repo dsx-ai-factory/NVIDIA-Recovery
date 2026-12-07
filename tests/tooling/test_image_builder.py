@@ -16,6 +16,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).parents[2]
 IMAGE_BUILDER = REPO_ROOT / "scripts" / "build-images.sh"
+ATTRIBUTION_PIN = (REPO_ROOT / "scripts" / "ci" / "attribution-source-ref").read_text().strip()
 PUBLIC_SERVICES = {
     "anomaly-detection-isolator",
     "api-gateway",
@@ -47,7 +48,7 @@ with open(os.environ["BUILD_COMMAND_LOG"], "a") as log:
     log.write(json.dumps([name, *args]) + "\\n")
 if name == "git" and os.environ.get("BUILD_PROVIDER_AVAILABLE") == "1":
     if args[-2:] == ["rev-parse", "HEAD"]:
-        print(os.environ["ATTRIBUTION_SOURCE_REF"])
+        print(os.environ["BUILD_PROVIDER_HEAD"])
     elif args[-3:] == ["config", "--get", "remote.origin.url"]:
         print(os.environ["ATTRIBUTION_SOURCE_URL"])
     elif args[-2:] != ["status", "--porcelain"]:
@@ -71,6 +72,7 @@ elif args[:2] != ["buildx", "build"]:
         path.chmod(0o755)
     return {
         **os.environ,
+        "CI": "",
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "BUILD_COMMAND_LOG": str(tmp_path / "commands.jsonl"),
         "IMAGE_PREFIX": "registry.example.com/consumer/nvidia-recovery",
@@ -141,7 +143,7 @@ def test_attribution_build_requires_source_preparation(build_environment: dict[s
     result = _build({**build_environment, "ATTRIBUTION_ENABLED": "true"}, "--load", service)
 
     assert result.returncode == 2
-    assert "SOURCE_COMMIT must be a full lowercase Git commit SHA" in result.stderr
+    assert "full lowercase Git commit SHA" in result.stderr
     assert not any(command[:3] == ["docker", "buildx", "build"] for command in _commands(build_environment))
 
 
@@ -155,13 +157,33 @@ def test_invalid_service_is_rejected_before_any_docker_command(build_environment
     assert _commands(build_environment) == []
 
 
-def test_list_keeps_optional_attribution_services_discoverable(build_environment: dict[str, str]) -> None:
+def test_list_keeps_explicit_services_discoverable(build_environment: dict[str, str]) -> None:
     """Listing the supported selection requires neither Docker nor source access."""
     result = _build(build_environment, "--list")
 
     assert result.returncode == 0, result.stderr
-    assert PUBLIC_SERVICES | {"attribution-adapter", "attribution-service"} == set(result.stdout.splitlines())
+    assert PUBLIC_SERVICES | {"advice-operator", "attribution-adapter", "attribution-service"} == set(
+        result.stdout.splitlines()
+    )
     assert _commands(build_environment) == []
+
+
+@pytest.mark.parametrize("mode", ("--load", "--publish"))
+def test_explicit_operator_build_uses_sibling_module_context(build_environment: dict[str, str], mode: str) -> None:
+    """Operator builds include sibling API sources without selecting other services."""
+    result = _build(build_environment, mode, "advice-operator")
+
+    assert result.returncode == 0, result.stderr
+    commands = _commands(build_environment)
+    builds = [command for command in commands if command[:3] == ["docker", "buildx", "build"]]
+    assert len(builds) == 1
+    build = builds[0]
+    assert build[build.index("--file") + 1] == str(REPO_ROOT / "advice-operator/Dockerfile")
+    assert build[-1] == str(REPO_ROOT)
+    assert build[build.index("--tag") + 1] == f"{build_environment['IMAGE_PREFIX']}/advice-operator:public-test"
+    assert all(command[0] == "docker" for command in commands)
+    assert ("--load" in build) == (mode == "--load")
+    assert ("--push" in build) == (mode == "--publish")
 
 
 @pytest.mark.parametrize("service", ["api-gateway", "slurm-advisor-controller", "slurm-watchdog"])
@@ -238,12 +260,16 @@ def test_unqualified_attribution_platform_is_rejected_before_building(build_envi
 
 @pytest.mark.parametrize("mode", ("--load", "--publish"))
 @pytest.mark.parametrize("entrypoint", ("script", "make"))
-def test_default_build_includes_provider_and_adapter(build_environment, mode, entrypoint):
+@pytest.mark.parametrize("override", ("", "a" * 40))
+def test_default_build_includes_provider_and_adapter(build_environment, mode, entrypoint, override):
     """A validated provider checkout feeds both images in the default build."""
     environment = {
         key: value for key, value in build_environment.items() if key not in {"ATTRIBUTION_ENABLED", "PLATFORMS"}
     }
-    environment.update(BUILD_PROVIDER_AVAILABLE="1", ATTRIBUTION_SOURCE_REF="a" * 40)
+    expected_ref = override or ATTRIBUTION_PIN
+    environment.update(
+        BUILD_PROVIDER_AVAILABLE="1", BUILD_PROVIDER_HEAD=expected_ref, ATTRIBUTION_SOURCE_REF=override, CI="true"
+    )
     source = Path(environment["ATTRIBUTION_SOURCE_DIR"])
     for directory in (
         "service/attribution-lib",
@@ -278,7 +304,37 @@ def test_default_build_includes_provider_and_adapter(build_environment, mode, en
     provider_builds = [command for command in builds if "/attribution-" in command[command.index("--tag") + 1]]
     assert all(command[command.index("--platform") + 1] == "linux/amd64" for command in provider_builds)
     adapter = next(command for command in provider_builds if "--build-context" in command)
+    provider = next(command for command in provider_builds if command is not adapter)
+    assert f"nvidia.com/attribution-source-revision={expected_ref}" in adapter
+    assert f"org.opencontainers.image.revision={expected_ref}" in provider
     assert (
         adapter[adapter.index("--build-context") + 1]
         == f"attribution-client={source}/service/service-app/nvidia_attribution_client"
     )
+
+
+@pytest.mark.parametrize("override", ("", "a" * 40))
+def test_attribution_e2e_uses_pin_or_explicit_override_in_ci(build_environment, override):
+    """Qualification follows the same source selection as publishing."""
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'source "$1"; printf "%s" "$ATTRIBUTION_SOURCE_REF"',
+            "fixture",
+            str(REPO_ROOT / "scripts/ci/e2e/env.sh"),
+        ],
+        env={
+            **build_environment,
+            "CI": "true",
+            "REPO_ROOT": str(REPO_ROOT),
+            "E2E_ATTRIBUTION_MODE": "available",
+            "ATTRIBUTION_SOURCE_REF": override,
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == (override or ATTRIBUTION_PIN)

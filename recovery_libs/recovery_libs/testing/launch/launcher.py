@@ -9,7 +9,7 @@ import json
 import re
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any, Protocol
@@ -18,6 +18,7 @@ from recovery_libs.testing.http.tracing import traced
 from recovery_libs.testing.launch.clients import SlurmClient, SlurmHttpClient, SlurmKubectlClient, SlurmSshClient
 from recovery_libs.testing.launch.jobs import Job, JobNotFound, JobSpec, JobState
 from recovery_libs.testing.launch.kubernetes import KubernetesJobSetLauncher
+from recovery_libs.testing.launch.pytorch import KubernetesPyTorchLauncher
 
 _ENVIRONMENT_NAME = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 _UNREPRESENTABLE_ENVIRONMENT = frozenset(("\x00", "\n", "\r", ","))
@@ -103,7 +104,8 @@ class SlurmLauncher:
         record = self._client.get(job_id=job_id)
         if record is None:
             raise JobNotFound(job_id)
-        return job_from_record(record)
+        # Slurm reports a numeric allocation ID even when queried by array/task selector.
+        return replace(job_from_record(record), job_id=job_id)
 
     @traced("launcher.history")
     def history(self, *, job_id: str) -> Job:
@@ -112,7 +114,7 @@ class SlurmLauncher:
         record = self._client.accounting(job_id=job_id)
         if record is None:
             raise JobNotFound(job_id)
-        return job_from_accounting(record)
+        return replace(job_from_accounting(record), job_id=job_id)
 
     @traced("launcher.wait")
     def wait(self, *, job_id: str, until: Callable[[Job], bool], timeout: float) -> Job:
@@ -156,6 +158,7 @@ DEFAULT_LAUNCHER = "slurm-kubectl"
 LAUNCHERS: Mapping[str, Callable[[], Launcher]] = MappingProxyType(
     {
         "kubernetes-jobset": KubernetesJobSetLauncher.from_environment,
+        "kubernetes-pytorch": KubernetesPyTorchLauncher.from_environment,
         "slurm-ssh": lambda: SlurmLauncher(SlurmSshClient.from_environment()),
         "slurm-kubectl": lambda: SlurmLauncher(SlurmKubectlClient.from_environment()),
         "slurm-http": lambda: SlurmLauncher(SlurmHttpClient.from_environment()),
@@ -180,6 +183,8 @@ class SlurmWorkload:
     script: str
     working_directory: str = "/tmp"
     hold: bool = False
+    # Explicit stdout destination shared by command and HTTP submission.
+    standard_output: str | None = None
 
     @classmethod
     def of(cls, spec: JobSpec) -> SlurmWorkload:
@@ -200,6 +205,8 @@ def slurm_job_description(spec: JobSpec) -> dict[str, Any]:
         "current_working_directory": workload.working_directory,
         "hold": workload.hold,
     }
+    if workload.standard_output is not None:
+        description["standard_output"] = workload.standard_output
     if spec.time_limit_minutes is not None:
         description["time_limit"] = {"set": True, "number": spec.time_limit_minutes}
     if spec.metadata:

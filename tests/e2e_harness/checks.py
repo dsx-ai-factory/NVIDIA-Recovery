@@ -358,20 +358,21 @@ def state_based_crash(*, attempt: int = 0) -> Check[RecoveryClient]:
     return check
 
 
-def log_line(marker: Marker) -> Check[RecoveryClient]:
-    """The log backend collected the job's line containing `marker`, labelled with the job and its file."""
+def log_line(marker: Marker, *, use_raw_slurm_id: bool = False) -> Check[RecoveryClient]:
+    """The log backend collected the line under the job ID or its raw Slurm allocation ID."""
 
     def check(run: Run[RecoveryClient]) -> Evidence:
         text = _text(marker, run)
+        label = str(run.job.metadata["job_id"]) if use_raw_slurm_id else run.job.job_id
         logs = run.services.logs
         response = logs.query(
-            labels={"cluster": "slurm", "appName": "slurm-app-log", "job_id": run.job.job_id},
+            labels={"cluster": "slurm", "appName": "slurm-app-log", "job_id": label},
             contains=text,
             start=_submitted_at(run),
             end=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         )
         evidence = evaluate_log_response(
-            response.text, job_id=run.job.job_id, marker=text, submitted_at=_submitted_at(run), backend=logs.backend
+            response.text, job_id=label, marker=text, submitted_at=_submitted_at(run), backend=logs.backend
         )
         return Evidence(evidence.observed, evidence.summary)
 
@@ -743,6 +744,25 @@ def audit_trail(expectations: AuditExpectations, *, attempt: int = 0) -> Check[R
     def check(run: Run[RecoveryClient]) -> Evidence:
         evaluation = audit.evaluate_audit_trail(_audit_events(run, attempt), expectations(_audit_job(run)))
         return Evidence(evaluation.satisfied, evaluation.summary)
+
+    return check
+
+
+def gateway_attempt_audits(*attempts: int) -> Check[RecoveryClient]:
+    """Exact-attempt and whole-job gateway queries include each requested attempt's persisted events."""
+
+    def check(run: Run[RecoveryClient]) -> Evidence:
+        persisted = {attempt: _audit_events(run, attempt) for attempt in attempts}
+        whole_job = _gateway_events(run, attempt=None)
+        missing = []
+        for attempt, records in persisted.items():
+            observed = audit.evaluate_audit_trail(
+                records, (audit.job_observed_event(_audit_job(run), attempt=attempt),)
+            )
+            exact = _gateway_events(run, attempt=attempt)
+            if not observed.satisfied or any(event not in exact or event not in whole_job for event in records):
+                missing.append(attempt)
+        return Evidence(not missing, f"gateway audit for {run.job.job_id}, missing attempts: {missing}")
 
     return check
 

@@ -55,10 +55,13 @@ All RPCs are unary. HTTP uses protobuf JSON field names (for example,
 | `GetJob` | `GET /v1/jobs/{heimdall_job_id}` | Lookup by NVIDIA Recovery UUID |
 | `GetJobsBySchedulerId` | `GET /v1/jobs/by-scheduler-id/{scheduler_job_id}` | Paginated scheduler-ID lookup; IDs may have multiple attempts |
 | `CreateOrUpdateJob` | `POST /v1/jobs` | Publish workload state and scheduler metadata |
+| `CreateApplicationIntention` | `POST /v1/application-intentions` | Durably request cancellation by scheduler job ID |
 | `GetWorkflows` | `GET /v1/workflows` | List workflows |
 | `GetWorkflow` | `GET /v1/workflows:lookup` or `GET /v1/workflows/{workflow_id}` | Workflow lookup; prefer the query route for IDs containing reserved characters |
 | `ListAdvice` | `GET /v1/advice` | Desired state and exclusions, optionally only active advice |
 | `UpdateAdviceReconciliationStatus` | `PUT /v1/advice/{heimdall_job_id}/reconciliation-status` | Idempotent observation for one advice generation; HTTP body is `status` |
+| `GetErrorAttributions` | `GET /v1/error-attributions` | Filtered node/global attribution results with limit/offset pagination |
+| `GetJobErrorAttributions` | `GET /v1/job-error-attributions` | Attribution results, summary, and insight for a scheduler job |
 | `AuditService.GetAuditEvents` | `GET /v1/audit/events` | Query persisted events by job, attempt, event filters, and opaque cursors |
 | `AuditService.CreateAuditEvents` | `POST /v1/audit/events` | Submit a batch of producer audit events; the body contains `items` |
 
@@ -69,6 +72,24 @@ Omitting `state` (or using `null` or `JOB_STATUS_UNSPECIFIED`) leaves the state
 unspecified for a partial update. A nullable backend state is returned as
 `JOB_STATUS_UNSPECIFIED` without interrupting the gateway.
 
+Application cancellation accepts `jobId`, the required `CANCELLED` desired
+state, and an optional reason of at most 1,024 characters. The request may
+arrive before the job is registered. HTTP 200 means the intention is durably
+accepted; it does not wait for terminal Advice, DAG propagation, SAC polling,
+or Slurm cancellation. It is idempotent by scheduler job ID and permanent in
+this version: the first accepted reason and timestamp are retained, and there
+is no release or revocation operation. Job Manager turns the request into
+exact-attempt Terminated Advice in the background; SAC remains responsible for
+the scheduler cancellation. Authentication is mandatory outside explicit
+insecure evaluation mode.
+
+```bash
+curl --fail-with-body "$RECOVERY_HTTP_URL/v1/application-intentions" \
+  --header "Authorization: Bearer $RECOVERY_ACCESS_TOKEN" \
+  --header "Content-Type: application/json" \
+  --data '{"jobId":"12345","desiredState":"APPLICATION_INTENTION_DESIRED_STATE_CANCELLED","reason":"application cannot continue safely"}'
+```
+
 Use response `nextPageToken` values for pagination without changing filters
 mid-traversal. Job-list `pageToken` and `pageNumber` are mutually exclusive;
 `limit` defaults to 100 and is capped at 250. Active-advice tokens are opaque and
@@ -76,6 +97,46 @@ bind the query filters. Set `onlyActive=true` for controller reconciliation;
 historical listings remain available when that filter is omitted. The server's
 active filter does not replace controller ownership, exact-attempt, expiration,
 or scheduler-state checks. Status applies only to its matching generation.
+
+## Attribution results and exclusion outcomes
+
+Dedicated attribution reads return an `attributions` object containing `count`,
+`events`, `globalEvents`, `attributionSummary`, and `attributionInsight`.
+Node events preserve scheduler `jobId`, `jobAttemptIndex`, `node`, `timestamp`,
+`jobExecutionError`, attribution classification/source fields, `exclusionType`,
+`originalExclusionType`, `factStatus`, and `exclusionApplied`.
+
+Use repeatable `jobIds` for indexed batch queries, for example
+`/v1/error-attributions?jobIds=123&jobIds=456&limit=200&offset=0`.
+A nonempty `anomalyUuid` also scopes a batch query without another selector;
+requests with no job, node, anomaly, or timestamp selector are rejected.
+Node-only queries return matching node events and an empty `globalEvents` list.
+Global events have no node identity; a job, anomaly, or timestamp selector is
+required to include them. In mixed queries, those selectors scope global events
+independently of the node filter.
+The batch endpoint uses limit/offset pagination; the single-job endpoint uses
+`jobId` with optional `jobAttemptIndex` and `anomalyUuid` filters. An exact
+matching event remains useful even when the base job index has expired.
+
+`exclusionType` is the effective classification after ADI's allocation and
+isolation-safety filtering. `originalExclusionType` records the earlier
+classification and does not authorize an exclusion. Eligible exclusion types
+are `TEMPORARY` and `CONFIRMED`; a filtered `NONE` is not applied.
+
+`exclusionApplied` uses the inherited enum strings
+`EXCLUSION_APPLICATION_STATUS_UNKNOWN`,
+`EXCLUSION_APPLICATION_STATUS_NOT_APPLICABLE`,
+`EXCLUSION_APPLICATION_STATUS_NOT_APPLIED`, and
+`EXCLUSION_APPLICATION_STATUS_APPLIED` (with `UNSPECIFIED` reserved for an
+unspecified value). `APPLIED` means the requested constraints were confirmed
+satisfied, regardless of which actor executed the mutation. Job Manager
+projects applicable SAC convergence reports into eligible FAST attribution
+rows; SLOW diagnosis never causes exclusions. An empty read or an unknown
+historical outcome is not proof that an exclusion was applied.
+
+Attribution results are a persisted diagnosis/outcome contract; audit events
+remain a separate timeline API. See
+[ADR 0061](../decisions/0061-restore-attribution-results-and-exclusion-outcomes.md).
 
 ## Audit ingestion
 

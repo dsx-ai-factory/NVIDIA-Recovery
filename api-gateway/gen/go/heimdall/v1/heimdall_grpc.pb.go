@@ -26,8 +26,11 @@ const (
 	HeimdallService_GetJob_FullMethodName                           = "/heimdall.v1.HeimdallService/GetJob"
 	HeimdallService_GetJobsBySchedulerId_FullMethodName             = "/heimdall.v1.HeimdallService/GetJobsBySchedulerId"
 	HeimdallService_CreateOrUpdateJob_FullMethodName                = "/heimdall.v1.HeimdallService/CreateOrUpdateJob"
+	HeimdallService_CreateApplicationIntention_FullMethodName       = "/heimdall.v1.HeimdallService/CreateApplicationIntention"
 	HeimdallService_GetWorkflows_FullMethodName                     = "/heimdall.v1.HeimdallService/GetWorkflows"
 	HeimdallService_GetWorkflow_FullMethodName                      = "/heimdall.v1.HeimdallService/GetWorkflow"
+	HeimdallService_GetErrorAttributions_FullMethodName             = "/heimdall.v1.HeimdallService/GetErrorAttributions"
+	HeimdallService_GetJobErrorAttributions_FullMethodName          = "/heimdall.v1.HeimdallService/GetJobErrorAttributions"
 	HeimdallService_ListAdvice_FullMethodName                       = "/heimdall.v1.HeimdallService/ListAdvice"
 	HeimdallService_UpdateAdviceReconciliationStatus_FullMethodName = "/heimdall.v1.HeimdallService/UpdateAdviceReconciliationStatus"
 	HeimdallService_GetRecoverySequence_FullMethodName              = "/heimdall.v1.HeimdallService/GetRecoverySequence"
@@ -46,10 +49,16 @@ type HeimdallServiceClient interface {
 	GetJobsBySchedulerId(ctx context.Context, in *GetJobsBySchedulerIdRequest, opts ...grpc.CallOption) (*GetJobsBySchedulerIdResponse, error)
 	// Creates or updates a job.
 	CreateOrUpdateJob(ctx context.Context, in *CreateOrUpdateJobRequest, opts ...grpc.CallOption) (*CreateOrUpdateJobResponse, error)
+	// Records an application request to stop recovery and cancel a scheduler job.
+	CreateApplicationIntention(ctx context.Context, in *CreateApplicationIntentionRequest, opts ...grpc.CallOption) (*CreateApplicationIntentionResponse, error)
 	// Returns the workflows.
 	GetWorkflows(ctx context.Context, in *GetWorkflowsRequest, opts ...grpc.CallOption) (*GetWorkflowsResponse, error)
 	// Returns the workflow with the given ID.
 	GetWorkflow(ctx context.Context, in *GetWorkflowRequest, opts ...grpc.CallOption) (*GetWorkflowResponse, error)
+	// Returns error attributions matching the given filters.
+	GetErrorAttributions(ctx context.Context, in *GetErrorAttributionsRequest, opts ...grpc.CallOption) (*GetErrorAttributionsResponse, error)
+	// Returns error attributions for a single job.
+	GetJobErrorAttributions(ctx context.Context, in *GetJobErrorAttributionsRequest, opts ...grpc.CallOption) (*GetJobErrorAttributionsResponse, error)
 	// Returns advice for jobs.
 	ListAdvice(ctx context.Context, in *ListAdviceRequest, opts ...grpc.CallOption) (*ListAdviceResponse, error)
 	// Records one generation-scoped Advice reconciliation observation.
@@ -104,6 +113,15 @@ func (c *heimdallServiceClient) CreateOrUpdateJob(ctx context.Context, in *Creat
 	return out, nil
 }
 
+func (c *heimdallServiceClient) CreateApplicationIntention(ctx context.Context, in *CreateApplicationIntentionRequest, opts ...grpc.CallOption) (*CreateApplicationIntentionResponse, error) {
+	out := new(CreateApplicationIntentionResponse)
+	err := c.cc.Invoke(ctx, HeimdallService_CreateApplicationIntention_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *heimdallServiceClient) GetWorkflows(ctx context.Context, in *GetWorkflowsRequest, opts ...grpc.CallOption) (*GetWorkflowsResponse, error) {
 	out := new(GetWorkflowsResponse)
 	err := c.cc.Invoke(ctx, HeimdallService_GetWorkflows_FullMethodName, in, out, opts...)
@@ -116,6 +134,24 @@ func (c *heimdallServiceClient) GetWorkflows(ctx context.Context, in *GetWorkflo
 func (c *heimdallServiceClient) GetWorkflow(ctx context.Context, in *GetWorkflowRequest, opts ...grpc.CallOption) (*GetWorkflowResponse, error) {
 	out := new(GetWorkflowResponse)
 	err := c.cc.Invoke(ctx, HeimdallService_GetWorkflow_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *heimdallServiceClient) GetErrorAttributions(ctx context.Context, in *GetErrorAttributionsRequest, opts ...grpc.CallOption) (*GetErrorAttributionsResponse, error) {
+	out := new(GetErrorAttributionsResponse)
+	err := c.cc.Invoke(ctx, HeimdallService_GetErrorAttributions_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *heimdallServiceClient) GetJobErrorAttributions(ctx context.Context, in *GetJobErrorAttributionsRequest, opts ...grpc.CallOption) (*GetJobErrorAttributionsResponse, error) {
+	out := new(GetJobErrorAttributionsResponse)
+	err := c.cc.Invoke(ctx, HeimdallService_GetJobErrorAttributions_FullMethodName, in, out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -170,10 +206,16 @@ type HeimdallServiceServer interface {
 	GetJobsBySchedulerId(context.Context, *GetJobsBySchedulerIdRequest) (*GetJobsBySchedulerIdResponse, error)
 	// Creates or updates a job.
 	CreateOrUpdateJob(context.Context, *CreateOrUpdateJobRequest) (*CreateOrUpdateJobResponse, error)
+	// Records an application request to stop recovery and cancel a scheduler job.
+	CreateApplicationIntention(context.Context, *CreateApplicationIntentionRequest) (*CreateApplicationIntentionResponse, error)
 	// Returns the workflows.
 	GetWorkflows(context.Context, *GetWorkflowsRequest) (*GetWorkflowsResponse, error)
 	// Returns the workflow with the given ID.
 	GetWorkflow(context.Context, *GetWorkflowRequest) (*GetWorkflowResponse, error)
+	// Returns error attributions matching the given filters.
+	GetErrorAttributions(context.Context, *GetErrorAttributionsRequest) (*GetErrorAttributionsResponse, error)
+	// Returns error attributions for a single job.
+	GetJobErrorAttributions(context.Context, *GetJobErrorAttributionsRequest) (*GetJobErrorAttributionsResponse, error)
 	// Returns advice for jobs.
 	ListAdvice(context.Context, *ListAdviceRequest) (*ListAdviceResponse, error)
 	// Records one generation-scoped Advice reconciliation observation.
@@ -201,11 +243,20 @@ func (UnimplementedHeimdallServiceServer) GetJobsBySchedulerId(context.Context, 
 func (UnimplementedHeimdallServiceServer) CreateOrUpdateJob(context.Context, *CreateOrUpdateJobRequest) (*CreateOrUpdateJobResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CreateOrUpdateJob not implemented")
 }
+func (UnimplementedHeimdallServiceServer) CreateApplicationIntention(context.Context, *CreateApplicationIntentionRequest) (*CreateApplicationIntentionResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CreateApplicationIntention not implemented")
+}
 func (UnimplementedHeimdallServiceServer) GetWorkflows(context.Context, *GetWorkflowsRequest) (*GetWorkflowsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetWorkflows not implemented")
 }
 func (UnimplementedHeimdallServiceServer) GetWorkflow(context.Context, *GetWorkflowRequest) (*GetWorkflowResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetWorkflow not implemented")
+}
+func (UnimplementedHeimdallServiceServer) GetErrorAttributions(context.Context, *GetErrorAttributionsRequest) (*GetErrorAttributionsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetErrorAttributions not implemented")
+}
+func (UnimplementedHeimdallServiceServer) GetJobErrorAttributions(context.Context, *GetJobErrorAttributionsRequest) (*GetJobErrorAttributionsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetJobErrorAttributions not implemented")
 }
 func (UnimplementedHeimdallServiceServer) ListAdvice(context.Context, *ListAdviceRequest) (*ListAdviceResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListAdvice not implemented")
@@ -304,6 +355,24 @@ func _HeimdallService_CreateOrUpdateJob_Handler(srv interface{}, ctx context.Con
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HeimdallService_CreateApplicationIntention_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateApplicationIntentionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HeimdallServiceServer).CreateApplicationIntention(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HeimdallService_CreateApplicationIntention_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HeimdallServiceServer).CreateApplicationIntention(ctx, req.(*CreateApplicationIntentionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _HeimdallService_GetWorkflows_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetWorkflowsRequest)
 	if err := dec(in); err != nil {
@@ -336,6 +405,42 @@ func _HeimdallService_GetWorkflow_Handler(srv interface{}, ctx context.Context, 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(HeimdallServiceServer).GetWorkflow(ctx, req.(*GetWorkflowRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HeimdallService_GetErrorAttributions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetErrorAttributionsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HeimdallServiceServer).GetErrorAttributions(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HeimdallService_GetErrorAttributions_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HeimdallServiceServer).GetErrorAttributions(ctx, req.(*GetErrorAttributionsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HeimdallService_GetJobErrorAttributions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetJobErrorAttributionsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HeimdallServiceServer).GetJobErrorAttributions(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HeimdallService_GetJobErrorAttributions_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HeimdallServiceServer).GetJobErrorAttributions(ctx, req.(*GetJobErrorAttributionsRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -436,12 +541,24 @@ var HeimdallService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _HeimdallService_CreateOrUpdateJob_Handler,
 		},
 		{
+			MethodName: "CreateApplicationIntention",
+			Handler:    _HeimdallService_CreateApplicationIntention_Handler,
+		},
+		{
 			MethodName: "GetWorkflows",
 			Handler:    _HeimdallService_GetWorkflows_Handler,
 		},
 		{
 			MethodName: "GetWorkflow",
 			Handler:    _HeimdallService_GetWorkflow_Handler,
+		},
+		{
+			MethodName: "GetErrorAttributions",
+			Handler:    _HeimdallService_GetErrorAttributions_Handler,
+		},
+		{
+			MethodName: "GetJobErrorAttributions",
+			Handler:    _HeimdallService_GetJobErrorAttributions_Handler,
 		},
 		{
 			MethodName: "ListAdvice",

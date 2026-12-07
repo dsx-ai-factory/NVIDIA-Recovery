@@ -61,6 +61,46 @@ func TestParseJobAndAttemptIndex(t *testing.T) {
 	}
 }
 
+func TestCreateApplicationIntention(t *testing.T) {
+	createdAt := time.Now().UTC().Truncate(time.Microsecond)
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/application-intentions" {
+			t.Fatalf("request = %s %s, want POST /application-intentions", r.Method, r.URL.Path)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if body["job_id"] != "42" || body["desired_state"] != "CANCELLED" {
+			t.Fatalf("unexpected request body: %#v", body)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"id":7,"job_id":"42","desired_state":"CANCELLED","reason":"training converged","created_at":%q}`, createdAt.Format(time.RFC3339Nano))
+	}))
+	defer backend.Close()
+	reason := "training converged"
+
+	response, err := NewJobClientSource(backend.URL).CreateApplicationIntention(
+		context.Background(),
+		&v1.CreateApplicationIntentionRequest{
+			JobId:        "42",
+			DesiredState: v1.ApplicationIntentionDesiredState_APPLICATION_INTENTION_DESIRED_STATE_CANCELLED,
+			Reason:       &reason,
+		},
+	)
+
+	if err != nil {
+		t.Fatalf("CreateApplicationIntention() failed: %v", err)
+	}
+	got := response.GetApplicationIntention()
+	if got.GetId() != 7 || got.GetJobId() != "42" || got.GetReason() != reason {
+		t.Fatalf("unexpected response: %#v", got)
+	}
+	if !got.GetCreatedAt().AsTime().Equal(createdAt) {
+		t.Fatalf("created_at = %v, want %v", got.GetCreatedAt().AsTime(), createdAt)
+	}
+}
+
 type testSlurmJobExecutionStatus struct {
 	jobId             string
 	jobAttemptIndex   int32
@@ -1231,6 +1271,9 @@ func TestJobClientSource_UpdateAdviceReconciliationStatus(t *testing.T) {
 		if _, present := payload["controllerScope"]; present {
 			t.Error("controllerScope must not be sent")
 		}
+		if payload["reason"] != "ADVICE_REJECTED" {
+			t.Errorf("reason = %v, want ADVICE_REJECTED", payload["reason"])
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(payload)
 	}))
@@ -1243,8 +1286,8 @@ func TestJobClientSource_UpdateAdviceReconciliationStatus(t *testing.T) {
 			HeimdallJobId: "advice-001",
 			Status: &v1.AdviceReconciliationStatus{
 				ObservedGeneration: 3,
-				Disposition:        v1.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_CONVERGED,
-				Reason:             v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_DESIRED_STATE_OBSERVED,
+				Disposition:        v1.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_ABANDONED,
+				Reason:             v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED,
 				ObservedAt:         timestamppb.New(observedAt),
 				TransitionedAt:     timestamppb.New(observedAt),
 			},
@@ -1255,6 +1298,9 @@ func TestJobClientSource_UpdateAdviceReconciliationStatus(t *testing.T) {
 	}
 	if response.GetStatus().GetObservedGeneration() != 3 {
 		t.Fatalf("observed generation = %d, want 3", response.GetStatus().GetObservedGeneration())
+	}
+	if response.GetStatus().GetReason() != v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED {
+		t.Fatalf("reason = %v, want ADVICE_REJECTED", response.GetStatus().GetReason())
 	}
 }
 

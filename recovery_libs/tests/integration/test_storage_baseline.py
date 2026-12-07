@@ -27,11 +27,11 @@ from sqlalchemy.exc import SQLAlchemyError
 BASELINE_REVISION = "000000000001"
 DAG_OBSERVABILITY_REVISION = "000000000002"
 ADVICE_LIFECYCLE_REVISION = "000000000004"
-HEAD_REVISION = "000000000005"
 ALEMBIC_DIRECTORY = Path(storage_dataclass.__file__).parent / "alembic"
 APPLICATION_TABLES = {
     "advice",
     "advice_reconciliation_status",
+    "application_intentions",
     "dag_dependency",
     "global_events",
     "job_events",
@@ -118,7 +118,6 @@ def test_storage_baseline_matches_metadata_and_round_trips(migration_connection:
     _upgrade(connection)
 
     assert set(inspect(connection).get_table_names()) == APPLICATION_TABLES | {"alembic_version"}
-    assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == HEAD_REVISION
     command.check(config)
     command.current(config, check_heads=True)
 
@@ -175,7 +174,9 @@ def test_retire_on_demand_tracking_preserves_job_data(migration_connection: Conn
     assert retired_columns.isdisjoint(
         column["name"] for column in inspect(connection).get_columns("job_execution_records")
     )
-    assert dict(connection.execute(text("SELECT * FROM job_execution_records")).mappings().one()) == expected
+    assert dict(connection.execute(text("SELECT * FROM job_execution_records")).mappings().one()) == expected | {
+        "canonical_job_id": None
+    }
 
     command.downgrade(config, ADVICE_LIFECYCLE_REVISION)
     connection.commit()
@@ -185,7 +186,9 @@ def test_retire_on_demand_tracking_preserves_job_data(migration_connection: Conn
     assert all(restored_columns[column]["nullable"] for column in retired_columns)
 
     _upgrade(connection)
-    assert dict(connection.execute(text("SELECT * FROM job_execution_records")).mappings().one()) == expected
+    assert dict(connection.execute(text("SELECT * FROM job_execution_records")).mappings().one()) == expected | {
+        "canonical_job_id": None
+    }
     command.check(config)
 
 

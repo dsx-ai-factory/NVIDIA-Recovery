@@ -11,6 +11,9 @@ model_advice_reconciliation_reason.go
 model_advice_reconciliation_status.go
 model_advice_state.go
 model_anomaly_detection_config.go
+model_application_intention.go
+model_application_intention_desired_state.go
+model_application_intention_input.go
 model_aps_slurm_job_spec_input.go
 model_aps_slurm_job_spec_output.go
 model_auto_resume_mode_enum.go
@@ -19,6 +22,7 @@ model_dag_dependency_reason_code_enum.go
 model_dag_dependency_response.go
 model_dag_dependency_step.go
 model_dag_trigger_condition_enum.go
+model_exclusion_application_status.go
 model_get_recovery_sequence_response.go
 model_get_workflows_response.go
 model_global_event.go

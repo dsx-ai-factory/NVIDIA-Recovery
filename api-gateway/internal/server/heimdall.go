@@ -142,6 +142,27 @@ func (s *heimdallServer) CreateOrUpdateJob(ctx context.Context, req *pb.CreateOr
 	return s.jobSource.CreateOrUpdateJob(ctx, req)
 }
 
+func (s *heimdallServer) CreateApplicationIntention(ctx context.Context, req *pb.CreateApplicationIntentionRequest) (*pb.CreateApplicationIntentionResponse, error) {
+	ctx, _ = util.GetZapLoggerFromContextWith(ctx, zap.String("job_id", req.JobId))
+
+	if err := validateRequiredBoundedString("job id", req.JobId, 64); err != nil {
+		return nil, err
+	}
+	if req.DesiredState != pb.ApplicationIntentionDesiredState_APPLICATION_INTENTION_DESIRED_STATE_CANCELLED {
+		return nil, status.Error(codes.InvalidArgument, "desired_state must be CANCELLED")
+	}
+	if req.Reason != nil {
+		if !utf8.ValidString(*req.Reason) {
+			return nil, status.Error(codes.InvalidArgument, "reason must be valid UTF-8")
+		}
+		if utf8.RuneCountInString(*req.Reason) > 1024 {
+			return nil, status.Error(codes.InvalidArgument, "reason must not exceed 1024 characters")
+		}
+	}
+
+	return s.jobSource.CreateApplicationIntention(ctx, req)
+}
+
 func (s *heimdallServer) GetJobsBySchedulerId(ctx context.Context, req *pb.GetJobsBySchedulerIdRequest) (*pb.GetJobsBySchedulerIdResponse, error) {
 	if err := validateSchedulerJobId(req.SchedulerJobId); err != nil {
 		return nil, err
@@ -367,4 +388,36 @@ func validRecoverySchedulerActionOutcome(outcome pb.RecoverySchedulerActionOutco
 	default:
 		return false
 	}
+}
+
+// GetErrorAttributions returns a bounded page of filtered attribution results.
+func (s *heimdallServer) GetErrorAttributions(ctx context.Context, req *pb.GetErrorAttributionsRequest) (*pb.GetErrorAttributionsResponse, error) {
+	if err := validateJobIds(req.JobIds); err != nil {
+		return nil, err
+	}
+	if len(req.JobIds) == 0 && len(req.NodeNames) == 0 && req.GetStartTimestamp() == "" && req.GetEndTimestamp() == "" && req.GetAnomalyUuid() == "" {
+		return nil, status.Error(codes.InvalidArgument, "at least one job, node, anomaly, or timestamp filter is required")
+	}
+	if req.Limit == nil || req.GetLimit() <= 0 {
+		limit := defaultPageSize
+		req.Limit = &limit
+	}
+	if err := validateLimit(req.GetLimit()); err != nil {
+		return nil, err
+	}
+	if req.GetOffset() < 0 {
+		return nil, status.Error(codes.InvalidArgument, "offset must be non-negative")
+	}
+	return s.jobSource.GetErrorAttributions(ctx, req)
+}
+
+// GetJobErrorAttributions returns attribution details for one scheduler job.
+func (s *heimdallServer) GetJobErrorAttributions(ctx context.Context, req *pb.GetJobErrorAttributionsRequest) (*pb.GetJobErrorAttributionsResponse, error) {
+	if err := validateJobId(req.JobId); err != nil {
+		return nil, err
+	}
+	if req.JobAttemptIndex != nil && req.GetJobAttemptIndex() < -1 {
+		return nil, status.Error(codes.InvalidArgument, "job_attempt_index must be -1 or non-negative")
+	}
+	return s.jobSource.GetJobErrorAttributions(ctx, req)
 }

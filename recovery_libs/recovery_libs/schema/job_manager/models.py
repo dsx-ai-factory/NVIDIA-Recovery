@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PositiveInt, model_validator
 
+from recovery_libs.schema.anomaly_isolator.exclusion_application import ExclusionApplicationStatus
 from recovery_libs.schema.aps_spec.spec import ApsSlurmJobSpec
 from recovery_libs.schema.event_type import EventType
 from recovery_libs.schema.workflow_identity import CanonicalWorkflowID
@@ -58,6 +59,33 @@ class JobTerminalAdvice(str, Enum):
 
     MANUAL_RELEASE = "manual_release"
     """Job was manually released via API."""
+
+    APPLICATION_REQUESTED_CANCELLATION = "application_requested_cancellation"
+    """The application requested that the scheduler job and its retries stop."""
+
+
+class ApplicationIntentionDesiredState(str, Enum):
+    """Desired states that an application may request for its scheduler job."""
+
+    CANCELLED = "CANCELLED"
+
+
+class ApplicationIntentionInput(BaseModel):
+    """Application request to stop a scheduler job and prevent later retries."""
+
+    job_id: str = Field(min_length=1, max_length=64)
+    desired_state: ApplicationIntentionDesiredState
+    reason: str | None = Field(default=None, max_length=1024)
+
+
+class ApplicationIntention(BaseModel):
+    """Durably accepted application intention for a scheduler job."""
+
+    id: int = Field(json_schema_extra={"format": "int64"})
+    job_id: str
+    desired_state: ApplicationIntentionDesiredState
+    reason: str | None = None
+    created_at: datetime
 
 
 class JobAnomaly(BaseModel):
@@ -374,6 +402,8 @@ class NodeEvent(BaseModel):
     exclusion_type: str
     # The original type of exclusion before sanitization
     original_exclusion_type: str | None = None
+    # Whether the effective exclusion has been confirmed satisfied.
+    exclusion_applied: ExclusionApplicationStatus = ExclusionApplicationStatus.UNKNOWN
     # The status of the FACT service
     fact_status: str
 
@@ -601,6 +631,7 @@ class AdviceReconciliationReason(str, Enum):
     SUCCESSOR_ALREADY_RUNNING = "SUCCESSOR_ALREADY_RUNNING"
     INVALID_RECOMMENDATION = "INVALID_RECOMMENDATION"
     UNSUPPORTED_RECOMMENDATION = "UNSUPPORTED_RECOMMENDATION"
+    ADVICE_REJECTED = "ADVICE_REJECTED"
 
 
 class ResourceDetail(BaseModel):

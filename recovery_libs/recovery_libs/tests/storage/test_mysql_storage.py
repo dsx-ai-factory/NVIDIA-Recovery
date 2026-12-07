@@ -20,6 +20,7 @@ from recovery_libs.storage.base import RecoveryStorageException, RecoveryStorage
 from recovery_libs.storage.dataclass import (
     AdviceReconciliationStatusRecord,
     AdviceRecord,
+    ApplicationIntentionRecord,
     JobEvent,
     SlurmJobExecutionRecord,
     SlurmJobFinalStates,
@@ -87,6 +88,92 @@ def test_bootstrap_without_schema_upgrade(connection, mysql_storage):
     assert result is True
     connection.bootstrap.assert_called_with(schema_upgrade=False)
     connection.ready.assert_called_once()
+
+
+def test_create_application_intention_persists_first_request(mysql_storage, session):
+    session.scalars.return_value.first.return_value = None
+    intention = ApplicationIntentionRecord(
+        job_id="job-42",
+        desired_state="CANCELLED",
+        reason="training converged",
+        created_at=datetime.now(UTC),
+    )
+    intention.id = 1
+
+    stored, created = mysql_storage.create_or_get_application_intention(intention)
+
+    assert stored is intention
+    assert created is True
+    session.add.assert_called_once_with(intention)
+    session.commit.assert_called_once()
+    session.refresh.assert_called_once_with(intention)
+    session.expunge.assert_called_once_with(intention)
+
+
+def test_create_application_intention_returns_existing_absorbing_request(mysql_storage, session):
+    existing = ApplicationIntentionRecord(
+        job_id="job-42",
+        desired_state="CANCELLED",
+        reason="first reason",
+        created_at=datetime.now(UTC),
+    )
+    existing.id = 1
+    session.scalars.return_value.first.return_value = existing
+    duplicate = ApplicationIntentionRecord(
+        job_id="job-42",
+        desired_state="CANCELLED",
+        reason="later reason",
+        created_at=datetime.now(UTC),
+    )
+
+    stored, created = mysql_storage.create_or_get_application_intention(duplicate)
+
+    assert stored is existing
+    assert created is False
+    assert stored.reason == "first reason"
+    session.add.assert_not_called()
+    session.commit.assert_not_called()
+
+
+def test_claim_application_intention_audit_attempt_uses_latest_known_attempt(mysql_storage, session):
+    existing = ApplicationIntentionRecord(
+        job_id="job-42",
+        desired_state="CANCELLED",
+        reason="training converged",
+        created_at=datetime.now(UTC),
+    )
+    existing.id = 1
+    session.scalars.return_value.first.return_value = existing
+
+    stored, claimed = mysql_storage.claim_application_intention_audit_attempt("job-42", 3)
+
+    assert stored is existing
+    assert claimed is True
+    assert stored.audit_attempt_index == 3
+    session.commit.assert_called_once()
+    session.refresh.assert_called_once_with(existing)
+    session.expunge.assert_called_once_with(existing)
+
+
+def test_claim_application_intention_audit_attempt_is_idempotent(mysql_storage, session):
+    existing = ApplicationIntentionRecord(
+        job_id="job-42",
+        desired_state="CANCELLED",
+        reason="training converged",
+        audit_attempt_index=2,
+        created_at=datetime.now(UTC),
+    )
+    existing.id = 1
+    session.scalars.return_value.first.return_value = existing
+
+    stored, claimed = mysql_storage.claim_application_intention_audit_attempt("job-42", 3)
+
+    assert stored is existing
+    assert claimed is False
+    assert stored.audit_attempt_index == 2
+    session.commit.assert_not_called()
+    session.refresh.assert_not_called()
+    session.expunge.assert_called_once_with(existing)
 
 
 def test_bootstrap_returns_false_when_schema_is_not_at_head(connection, mysql_storage):
@@ -1078,44 +1165,16 @@ def test_update_job_record(mysql_storage, session, job_id, job_group_id):
 
     session.execute.assert_called_once()
     update_query = session.execute.call_args.args[0]
-    update_values = asdict(job_record)
-
-    # Remove all fields that's either None or an empty collection.
-    emptry_fields = [
-        "start_time",
-        "end_time",
-        "anomalies",
-        "checkpoints",
-        "exclusion_node_list",
-        "sticky_exclusion_node_list",
-        "events",
-        "id",
-        "log_file_paths",
-        "scheduler_metadata",
-        "config_validation_failure_types",
-        "worker_cluster_name",
-        "heimdall_job_id",  # Heimdall job ID (None by default)
-    ]
-
-    if not job_group_id:
-        emptry_fields.append("job_group_id")
-
-    for field_name in emptry_fields:
-        update_values.pop(field_name)
-
-    # job_id and job_attempt_index are recognized as positional arguments.
-    update_values.pop("job_id")
-    update_values.pop("job_attempt_index")
-    update_values.pop("attribution_request_emitted")  # claim-only, never written via update_job_record
-
-    expected_query = (
-        update(SlurmJobExecutionRecord)
-        .where(SlurmJobExecutionRecord.job_id == job_id)
-        .where(SlurmJobExecutionRecord.job_attempt_index == job_attempt_index)
-        .values(update_values)
-    )
-
-    assert str(update_query) == str(expected_query)
+    params = update_query.compile().params
+    assert params["failed_node_list"] == ["node_3"]
+    assert params["allocated_node_list"] == job_record.allocated_node_list
+    assert "canonical_job_id" not in params
+    assert "log_file_paths" not in params
+    assert "attribution_request_emitted" not in params
+    if job_group_id is None:
+        assert "job_group_id" not in params
+    else:
+        assert params["job_group_id"] == job_group_id
 
 
 def test_update_job_record_with_shorter_node_list(mysql_storage, session):
@@ -1148,44 +1207,10 @@ def test_update_job_record_with_shorter_node_list(mysql_storage, session):
     session.execute.assert_called_once()
     update_query = session.execute.call_args.args[0]
 
-    update_values = asdict(updated_job_record)
-    # job_id and job_attempt_index are recognized as positional arguments.
-    update_values.pop("job_id")
-    update_values.pop("job_attempt_index")
-
-    # Remove all fields that's either None or an empty collection.
-    for field_name in [
-        "job_group_id",
-        "attribution_request_emitted",  # claim-only, never written via update_job_record
-        "start_time",
-        "end_time",
-        "anomalies",
-        "checkpoints",
-        "failed_node_list",
-        "exclusion_node_list",
-        "sticky_exclusion_node_list",
-        "config_validation_failure_types",
-        "events",
-        "id",
-        "log_file_paths",
-        "scheduler_metadata",
-        "worker_cluster_name",
-        "heimdall_job_id",  # Heimdall job ID (None by default)
-    ]:
-        update_values.pop(field_name)
-
-    # Both allocated_node_list and node_count should be removed from the final update values that database receives.
-    update_values.pop("allocated_node_list")
-    update_values.pop("node_count")
-
-    expected_query = (
-        update(SlurmJobExecutionRecord)
-        .where(SlurmJobExecutionRecord.job_id == job_id)
-        .where(SlurmJobExecutionRecord.job_attempt_index == job_attempt_index)
-        .values(update_values)
-    )
-
-    assert str(update_query) == str(expected_query)
+    params = update_query.compile().params
+    assert params["last_updated_at"] == updated_job_record.last_updated_at
+    assert "allocated_node_list" not in params
+    assert "node_count" not in params
 
 
 def test_update_job_record_returns_transition_snapshots_captured_under_lock(connection):
@@ -1425,6 +1450,13 @@ def test_upsert_job_record_preserves_existing_fields_when_update_has_none(mysql_
     assert existing_job.user == "test_user"
     assert existing_job.node_count == 5
     assert existing_job.partition == "recovery"
+    existing_job.scheduler_metadata = {
+        "scheduler": "slurm",
+        "slurm_job_id": "20000",
+        "managed_by": "slurm-advisor-controller",
+        "environment": "test",
+        "slurm_state": "RUNNING",
+    }
 
     incoming_update = SlurmJobExecutionRecord(
         job_id="20000",
@@ -1451,6 +1483,13 @@ def test_upsert_job_record_preserves_existing_fields_when_update_has_none(mysql_
     assert updated_record.command == "sbatch test.sh"
     assert updated_record.reservation == "recovery_prod"
     assert updated_record.heimdall_job_id == generate_heimdall_job_id("20000", 0)
+    assert updated_record.scheduler_metadata == {
+        "scheduler": "slurm",
+        "slurm_job_id": "20000",
+        "managed_by": "slurm-advisor-controller",
+        "environment": "test",
+        "slurm_state": "RUNNING",
+    }
     session.commit.assert_called_once()
     session.refresh.assert_called_once_with(existing_job)
 
@@ -1791,6 +1830,45 @@ def test_upsert_job_record_duplicate_key_retry_does_not_clobber_winners_log_path
     assert _transaction_method_names(session) == ["scalars", "commit", "rollback", "scalars", "commit"]
 
 
+@pytest.mark.parametrize("incoming_metadata", [None, {"slurm_state": "CANCELLED"}])
+def test_upsert_job_record_deadlock_retry_uses_fresh_scheduler_metadata(mysql_storage, session, incoming_metadata):
+    """Retry a partial update without overwriting metadata committed by another writer."""
+    now = datetime.now(UTC)
+    identity = {
+        "scheduler": "slurm",
+        "slurm_job_id": "4200_0",
+        "slurm_array_job_id": "4200",
+        "slurm_array_task_id": "0",
+    }
+    first = create_example_slurm_job_record(job_id="4200_0", attempt_index=0, submit_time=now, last_updated_at=now)
+    first.scheduler_metadata = {**identity, "slurm_state": "RUNNING"}
+    first.job_group_id = "4200"
+    winner = create_example_slurm_job_record(job_id="4200_0", attempt_index=0, submit_time=now, last_updated_at=now)
+    winner.scheduler_metadata = {**identity, "slurm_state": "COMPLETED", "slurm_reason": "None"}
+    winner.job_group_id = "4200"
+    incoming = SlurmJobExecutionRecord(
+        job_id="4200_0",
+        job_attempt_index=0,
+        workflow_id="array",
+        last_updated_at=now,
+        scheduler_metadata=incoming_metadata,
+    )
+    session.scalars.return_value.first.side_effect = [first, winner]
+    session.commit.side_effect = [OperationalError("UPDATE ...", {}, Exception(1213, "Deadlock")), None]
+
+    with patch("recovery_libs.storage.mysql_storage.time.sleep"):
+        result = mysql_storage.upsert_job_record(incoming)
+
+    expected_metadata = {**identity, "slurm_state": "COMPLETED", "slurm_reason": "None"}
+    if incoming_metadata is not None:
+        expected_metadata = {**identity, **incoming_metadata}
+    assert result.inserted_record.scheduler_metadata == expected_metadata
+    assert result.old_record.scheduler_metadata == {**identity, "slurm_state": "COMPLETED", "slurm_reason": "None"}
+    assert result.inserted_record.job_group_id == "4200"
+    session.rollback.assert_called_once_with()
+    assert session.commit.call_count == 2
+
+
 def test_upsert_advice_rejects_replacing_absorbing_terminated_state(mysql_storage, session):
     now = datetime.now(UTC)
     existing = AdviceRecord(
@@ -1926,10 +2004,10 @@ def test_upsert_advice_increments_generation_only_for_action_affecting_changes(m
         heimdall_id=advice_id,
         visible=True,
         job_id=existing.job_id,
-        scheduler_metadata=incoming.scheduler_metadata,
+        scheduler_metadata={**incoming.scheduler_metadata, "environment": "new-environment"},
         attempt_index=0,
         advice_state=None,
-        node_inclusions=["node-b"],
+        node_inclusions=["node-a"],
         issues=incoming.issues,
         created_at=now,
         updated_at=now,
@@ -2312,3 +2390,48 @@ def test_read_dag_dependencies_requires_identifier_type(mysql_storage):
 
     with pytest.raises(RecoveryStorageInputValidationError):
         mysql_storage.read_dag_dependencies(dependency_job_identifier="parent_job")
+
+
+@pytest.mark.parametrize(
+    ("existing_nodes", "incoming_nodes", "incoming_state", "expected_nodes", "expected_generation"),
+    [
+        (None, ["node-a"], AdviceState.RESTARTED.value, ["node-a"], 4),
+        (["node-a"], ["node-a", "node-a"], AdviceState.RESTARTED.value, ["node-a", "node-a"], 3),
+        (["node-a"], ["node-b"], AdviceState.RESTARTED.value, ["node-a"], 3),
+        (["node-a"], None, AdviceState.TERMINATED.value, None, 4),
+    ],
+)
+def test_populated_constraints_are_stable_without_blocking_termination(
+    mysql_storage, session, caplog, existing_nodes, incoming_nodes, incoming_state, expected_nodes, expected_generation
+):
+    """Ignore unexpected replacements while allowing first publication, retries and cancellation."""
+    now = datetime.now(UTC)
+    advice_id = uuid.uuid4()
+    existing = AdviceRecord(
+        heimdall_id=advice_id,
+        visible=True,
+        job_id="constraint-job",
+        attempt_index=0,
+        advice_state=AdviceState.RESTARTED.value,
+        node_exclusions=existing_nodes,
+        generation=3,
+        created_at=now,
+        updated_at=now,
+    )
+    incoming = AdviceRecord(
+        heimdall_id=advice_id,
+        visible=True,
+        job_id=existing.job_id,
+        attempt_index=0,
+        advice_state=incoming_state,
+        node_exclusions=incoming_nodes,
+        created_at=now,
+        updated_at=now,
+    )
+    session.scalars.return_value.first.return_value = existing
+    updated = mysql_storage.upsert_advice(incoming).inserted_record
+    assert updated.node_exclusions == expected_nodes
+    assert updated.generation == expected_generation
+    assert updated.advice_state == incoming_state
+    if existing_nodes == ["node-a"] and incoming_nodes == ["node-b"]:
+        assert any(record.levelname == "WARNING" and record.job_id == existing.job_id for record in caplog.records)

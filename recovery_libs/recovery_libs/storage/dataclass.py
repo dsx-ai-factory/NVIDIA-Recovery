@@ -577,6 +577,8 @@ class SlurmJobExecutionRecord(DataClassBase):
 
     # job_id has str type instead of int to be more future-proof.
     job_id: Mapped[str] = mapped_column(String(64), kw_only=True)
+    # Internal lookup alias for the raw scheduler ID of an array task.
+    canonical_job_id: Mapped[str | None] = mapped_column(String(64), default=None, kw_only=True)
     job_attempt_index: Mapped[int] = mapped_column(kw_only=True)
     job_group_id: Mapped[str | None] = mapped_column(String(64), default=None, kw_only=True)
 
@@ -663,6 +665,7 @@ class SlurmJobExecutionRecord(DataClassBase):
     __table_args__ = (
         Index("heimdall_job_id_index", "heimdall_job_id"),
         Index("job_id_attempt_unique_index", "job_id", "job_attempt_index", unique=True),
+        Index("canonical_job_id_index", "canonical_job_id", "job_id"),
         Index("job_group_id_index", "job_group_id"),
         Index("ix_job_execution_records_workflow_id", "workflow_id"),
         Index("job_name_index", "job_name"),
@@ -1090,6 +1093,27 @@ class RecoverySequenceRecord(DataClassBase):
         Index("idx_recovery_sequence_status_triggered", "status", "triggered_at"),
         Index("idx_recovery_sequence_job_attempt", "job_id", "source_attempt_index"),
     )
+
+
+class ApplicationIntentionRecord(DataClassBase):
+    """Persistent job-level instruction supplied by the running application.
+
+    The record intentionally has no foreign key to an execution attempt. An
+    application can report an unrecoverable condition before SAC has published
+    the first attempt, and the instruction must also apply to retry attempts
+    created after the original request.
+    """
+
+    __tablename__ = "application_intentions"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, init=False, autoincrement=True)
+    job_id: Mapped[str] = mapped_column(String(64), kw_only=True)
+    desired_state: Mapped[str] = mapped_column(String(32), kw_only=True)
+    reason: Mapped[str | None] = mapped_column(Text, default=None, kw_only=True)
+    audit_attempt_index: Mapped[int | None] = mapped_column(Integer, default=None, kw_only=True)
+    created_at: Mapped[datetime] = mapped_column(TZDateTimeMicrosecondsType, kw_only=True)
+
+    __table_args__ = (UniqueConstraint("job_id", name="uq_application_intention_job_id"),)
 
 
 class RecoveryMilestoneRecord(DataClassBase):
