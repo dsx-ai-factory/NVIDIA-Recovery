@@ -6,11 +6,17 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
+from unittest.mock import MagicMock
 
 import pytest
+from e2e_harness.checks import log_line
 from e2e_harness.config import e2e_config_from_environment
 from e2e_harness.log_backend import decode_log_response
 from e2e_harness.recovery import evaluate_log_response, evaluate_system_log_response
+from e2e_harness.recovery_client import ApiResponse, LogsApi, RecoveryClient
+from recovery_libs.testing.launch.jobs import Job, JobState
+from recovery_libs.testing.scenario import Run
 
 START = "2026-07-14T12:00:00Z"
 OBSERVED = "2026-07-14T12:00:01Z"
@@ -36,6 +42,23 @@ def response(backend: str, labels: dict[str, str], message: str = MARKER, timest
             }
         )
     return json.dumps({"_time": timestamp, "_msg": message, "_stream": "{}", **labels}) + "\n"
+
+
+@pytest.mark.parametrize("backend", ["loki", "victorialogs"])
+@pytest.mark.parametrize(("use_raw_slurm_id", "source_id"), [(True, "4200"), (False, "4200_1")])
+def test_log_check_uses_array_task_source_identity(backend: str, use_raw_slurm_id: bool, source_id: str) -> None:
+    """A task may emit logs under its raw allocation ID, including the array-ID collision."""
+    job = Job(
+        "4200_1", "array", JobState.RUNNING, (), None, 0, datetime.fromisoformat(START), metadata={"job_id": 4200}
+    )
+    logs = MagicMock(spec=LogsApi)
+    logs.backend = backend
+    labels = {**APPLICATION_LABELS, "job_id": source_id, "filename": f"/home/log-links/slurm-{source_id}.out"}
+    logs.query.return_value = ApiResponse("http://logs.test", 200, response(backend, labels))
+    services = MagicMock(spec=RecoveryClient, logs=logs)
+
+    assert log_line(MARKER, use_raw_slurm_id=use_raw_slurm_id)(Run({"job": job}, None, services)).observed
+    assert logs.query.call_args.kwargs["labels"]["job_id"] == source_id
 
 
 def test_backend_defaults_to_loki() -> None:
