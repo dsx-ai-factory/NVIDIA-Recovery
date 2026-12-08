@@ -9,7 +9,9 @@ The default-off Attribution rule below is superseded by
 distribution exclusion is superseded by
 [ADR 0060](0060-publish-all-go-modules.md), which also
 extends public API scope to exported Go packages in all repository modules.
-The remaining release and contribution decisions continue to apply.
+[ADR 0064](0064-run-ci-for-dependabot.md) adds a CI approval exception for
+verified Dependabot PRs. The remaining release and contribution decisions
+continue to apply.
 
 ## Context
 
