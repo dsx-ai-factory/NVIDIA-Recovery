@@ -76,6 +76,7 @@ global:
                 - '_msg:~"(?i)(save-checkpoint)|(SAVE_CHECKPOINT: iteration:.*, ckpt saving takes .* seconds)|(Saved checkpoint to)"'
                 - '_msg:~"checkpoint_save_" AND _msg:~"type=complete.*stop_event.name=span_stop.*name=checkpoint_save_"'
                 - '_msg:~"saving distributed checkpoint" AND _msg:~"(?i)(Done saving distributed checkpoint)"'
+                - '_msg:~"Async distributed checkpoint finalized:"'
               synthetic_application_log_events:
                 query:
                 - '_msg:~"heartbeat_application_logs"'

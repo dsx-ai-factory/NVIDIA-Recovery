@@ -119,12 +119,27 @@ async def test_workflow_cosmos_ckp_load_notification(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "event",
+    [
+        EVENT_CKP_SAVE,
+        (
+            "2026-01-01 12:19:20,858 [RANK=0,HOSTNAME=train-node] [INFO] auto.torch.train.checkpoint: "
+            "Async distributed checkpoint finalized: /checkpoints/model.ckpt-35201"
+        ),
+        (
+            "2026-01-01 12:19:20,858 [RANK=0,HOSTNAME=train-node] [INFO] auto.torch.train.checkpoint: "
+            "Async distributed checkpoint finalized: /checkpoints/epoch/model.ckpt-1"
+        ),
+    ],
+)
 async def test_workflow_cosmos_ckp_save_notification(
     rules_engine_async,
+    event,
 ):
     # setup
-    workflow_item = generate_workflow_item(event=EVENT_CKP_SAVE)
-    checkpoint = generate_checkpoint(event=EVENT_CKP_SAVE)
+    workflow_item = generate_workflow_item(event=event)
+    checkpoint = generate_checkpoint(event=event)
 
     workflow_config_step = WorkflowStep(
         **get_cosmos_config_schema(

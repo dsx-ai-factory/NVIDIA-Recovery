@@ -68,6 +68,7 @@ global:
                 - '|~ "(?i)(save-checkpoint)|(SAVE_CHECKPOINT: iteration:.*, ckpt saving takes .* seconds)|(Saved checkpoint to)"'
                 - '|= "checkpoint_save_" |~ "type=complete.*stop_event.name=span_stop.*name=checkpoint_save_"'
                 - '|= "saving distributed checkpoint" |~ "(?i)(Done saving distributed checkpoint)"'
+                - '|= "Async distributed checkpoint finalized:"'
               synthetic_application_log_events:
                 query:
                 - '|= "heartbeat_application_logs"'
@@ -446,6 +447,7 @@ config:
           regex:
           - 'type=complete.*stop_event.name=span_stop.*name=checkpoint_save_'
           - 'Done saving distributed checkpoint'
+          - 'Async distributed checkpoint finalized:'
       children:
       - name: chkpt_save_action
         type: simple_action

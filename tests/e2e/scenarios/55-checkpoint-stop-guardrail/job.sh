@@ -15,7 +15,7 @@ attempt="${SLURM_RESTART_COUNT:-0}"
 sleep "$JOB_MIN_RUNTIME"
 if [[ "$attempt" == "$CHECKPOINT_ATTEMPT" ]]; then
   # Ordinary application output follows the collector -> Watcher -> JM path.
-  echo "Done saving distributed checkpoint for checkpoint-stop-guardrail"
+  echo "Async distributed checkpoint finalized: /checkpoints/model.ckpt-1600"
 fi
 
 # Let the test observe the exact running attempt and, where requested, wait for
