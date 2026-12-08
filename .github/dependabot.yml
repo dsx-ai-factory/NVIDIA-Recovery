@@ -1,4 +1,4 @@
-# One updater. Bot changes use the same maintainer SHA approval and checks.
+# Copy-pr-bot can start CI automatically for trusted Dependabot PRs.
 version: 2
 updates:
   - package-ecosystem: uv
