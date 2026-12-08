@@ -42,8 +42,24 @@ type jobSetChild struct {
 type membershipChanges map[podPlacementKey]struct{}
 
 // podPlacementIndex consumes ordered events within each informer. The mutex
-// serializes the independent Pod and Job streams and lets reconcile take a
-// consistent snapshot. Pending child placements survive either arrival order.
+// serializes the independent Pod, Job, and workload streams and lets reconcile
+// take a consistent snapshot. Pending child placements survive either arrival
+// order.
+//
+// Node membership follows live Pods, but the earliest sandbox-ready time of an
+// execution does not: a Pod can report it and disappear before any reconcile
+// publishes it. starts therefore keeps one minimum per exact execution. It is
+// recorded only once a Pod is classified to that execution, so a Pod of an
+// unknown generation contributes nothing, and a Pod that disappears before
+// its child Job is ever observed leaves no attributable evidence. An owner's
+// starts live while its workload is in the informer, the index still holds a
+// classified Pod or child Job for it, or the reconciler pins it because it
+// tracks one of the workload's attempts. Pins let a closure that runs after
+// every event of a deleted workload still read the starts. Once none of these
+// holds, the starts expire after releaseGrace, which covers a workload
+// informer that has not yet delivered a workload whose Pods it already saw.
+// Expiry is checked on later index events, so released evidence is bounded
+// by recent activity rather than accumulating.
 type podPlacementIndex struct {
 	mu       sync.Mutex
 	kind     schema.GroupVersionKind
@@ -52,13 +68,35 @@ type podPlacementIndex struct {
 	members  map[podPlacementKey]map[types.UID]podPlacement
 	pods     map[types.UID]podPlacement
 	children map[ownerKey]map[types.UID]struct{}
+	// starts holds the earliest sandbox-ready time of each exact execution,
+	// grouped by workload so an owner's evidence is released together.
+	starts map[ownerKey]map[podPlacementKey]time.Time
+	// refs counts the classified member Pods and child Jobs naming a workload.
+	refs map[ownerKey]int
+	// workloads holds the workload UIDs present in the enrolled informer.
+	workloads map[ownerKey]struct{}
+	// pinned holds owners with an attempt tracked by the reconciler.
+	pinned map[ownerKey]struct{}
+	// released lists owners that lost their last evidence during the current
+	// event. They are checked when the event ends, because one event can
+	// release and re-add the same owner, as when a Pod moves between nodes.
+	released []ownerKey
+	// expiring holds when the starts of each unretained owner are dropped.
+	expiring map[ownerKey]time.Time
+	// now is the expiry clock; nil uses time.Now.
+	now func() time.Time
 }
+
+// releaseGrace is how long an owner's starts outlive its last retention.
+const releaseGrace = time.Minute
 
 func newPodPlacementIndex(kind schema.GroupVersionKind) *podPlacementIndex {
 	return &podPlacementIndex{
 		kind: kind, nodes: make(map[podPlacementKey]map[string]int),
 		jobs: make(map[ownerKey]jobSetChild), members: make(map[podPlacementKey]map[types.UID]podPlacement), pods: make(map[types.UID]podPlacement),
-		children: make(map[ownerKey]map[types.UID]struct{}),
+		children: make(map[ownerKey]map[types.UID]struct{}), starts: make(map[ownerKey]map[podPlacementKey]time.Time),
+		refs: make(map[ownerKey]int), workloads: make(map[ownerKey]struct{}),
+		pinned: make(map[ownerKey]struct{}), expiring: make(map[ownerKey]time.Time),
 	}
 }
 
@@ -92,6 +130,7 @@ func (p *podPlacementIndex) updatePod(old, current client.Object) membershipChan
 		p.setPod(previousUID, podPlacement{}, &changes)
 	}
 	p.setPod(uid, after, &changes)
+	p.prune()
 	return changes
 }
 
@@ -154,7 +193,99 @@ func (p *podPlacementIndex) updateJob(old, current client.Object) membershipChan
 		p.setJob(before, jobSetChild{}, &changes)
 	}
 	p.setJob(after, root, &changes)
+	p.prune()
 	return changes
+}
+
+// updateWorkload records whether a workload UID is present in the enrolled
+// informer. A present workload keeps its retained starts through gaps in its
+// Pod and child Job evidence, such as a lone worker being replaced.
+func (p *podPlacementIndex) updateWorkload(old, current client.Object) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if old != nil && (current == nil || old.GetUID() != current.GetUID()) {
+		owner := ownerKey{old.GetNamespace(), old.GetUID()}
+		delete(p.workloads, owner)
+		p.released = append(p.released, owner)
+	}
+	if current != nil {
+		p.workloads[ownerKey{current.GetNamespace(), current.GetUID()}] = struct{}{}
+	}
+	p.prune()
+}
+
+// reference adjusts the evidence count of a workload and notes when it
+// reaches zero.
+func (p *podPlacementIndex) reference(owner ownerKey, delta int) {
+	if owner.uid == "" {
+		return
+	}
+	count := p.refs[owner] + delta
+	if count > 0 {
+		p.refs[owner] = count
+		return
+	}
+	delete(p.refs, owner)
+	p.released = append(p.released, owner)
+}
+
+// retains reports whether an owner's starts are still held.
+func (p *podPlacementIndex) retains(owner ownerKey) bool {
+	_, present := p.workloads[owner]
+	_, pinned := p.pinned[owner]
+	return present || pinned || p.refs[owner] > 0
+}
+
+// prune schedules expiry for the starts of owners released during this event
+// that are no longer retained, and drops starts whose expiry has passed.
+func (p *podPlacementIndex) prune() {
+	now := time.Now()
+	if p.now != nil {
+		now = p.now()
+	}
+	for _, owner := range p.released {
+		if _, scheduled := p.expiring[owner]; !scheduled && p.starts[owner] != nil && !p.retains(owner) {
+			p.expiring[owner] = now.Add(releaseGrace)
+		}
+	}
+	p.released = p.released[:0]
+	for owner, deadline := range p.expiring {
+		switch {
+		case p.retains(owner):
+			delete(p.expiring, owner)
+		case !now.Before(deadline):
+			delete(p.starts, owner)
+			delete(p.expiring, owner)
+		}
+	}
+}
+
+// pin retains a workload's starts while the reconciler tracks one of its
+// attempts, so its closure can still read them after the workload's last
+// event.
+func (p *podPlacementIndex) pin(namespace string, uid types.UID) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.pinned[ownerKey{namespace, uid}] = struct{}{}
+}
+
+// unpin ends the reconciler's retention of a workload's starts.
+func (p *podPlacementIndex) unpin(namespace string, uid types.UID) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	owner := ownerKey{namespace, uid}
+	delete(p.pinned, owner)
+	p.released = append(p.released, owner)
+	p.prune()
+}
+
+// retainedStart returns the earliest start retained for an exact execution,
+// whether or not its workload or Pods still exist.
+func (p *podPlacementIndex) retainedStart(namespace string, uid types.UID, id string, attempt int32) time.Time {
+	owner := ownerKey{namespace, uid}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.starts[owner][podPlacementKey{owner, id, attempt}]
 }
 
 func jobSetOwner(obj client.Object) (ownerKey, jobSetChild) {
@@ -179,6 +310,10 @@ func (p *podPlacementIndex) setJob(job ownerKey, root jobSetChild, changes *memb
 	} else {
 		p.jobs[job] = root
 	}
+	// The Job's own reference to its new owner is taken before its Pods move
+	// and the one to its previous owner is dropped after, so a reclassified
+	// child never leaves either owner briefly without evidence.
+	p.reference(ownerKey{job.namespace, root.uid}, 1)
 	for uid := range p.children[job] {
 		pod := p.pods[uid]
 		key := pod.podPlacementKey
@@ -187,6 +322,7 @@ func (p *podPlacementIndex) setJob(job ownerKey, root jobSetChild, changes *memb
 		key.uid, key.attempt = root.uid, root.attempt
 		p.adjust(key, uid, pod, 1, changes)
 	}
+	p.reference(ownerKey{job.namespace, previous.uid}, -1)
 }
 
 func (p *podPlacementIndex) adjust(key podPlacementKey, uid types.UID, pod podPlacement, delta int, changes *membershipChanges) {
@@ -194,16 +330,24 @@ func (p *podPlacementIndex) adjust(key podPlacementKey, uid types.UID, pod podPl
 		return
 	}
 	members := p.members[key]
+	_, member := members[uid]
 	if delta > 0 {
 		if members == nil {
 			members = make(map[types.UID]podPlacement)
 			p.members[key] = members
 		}
 		members[uid] = pod
+		if !member {
+			p.reference(key.ownerKey, 1)
+		}
+		p.retainStart(key, pod.start)
 	} else {
 		delete(members, uid)
 		if len(members) == 0 {
 			delete(p.members, key)
+		}
+		if member {
+			p.reference(key.ownerKey, -1)
 		}
 	}
 
@@ -236,6 +380,20 @@ func (p *podPlacementIndex) adjust(key podPlacementKey, uid types.UID, pod podPl
 	}
 }
 
+// retainStart records a classified Pod's sandbox-ready time as evidence of
+// its exact execution. A Pod of an unknown generation is not attributed.
+func (p *podPlacementIndex) retainStart(key podPlacementKey, start time.Time) {
+	if start.IsZero() || key.attempt == unknownAttempt {
+		return
+	}
+	starts := p.starts[key.ownerKey]
+	if starts == nil {
+		starts = make(map[podPlacementKey]time.Time)
+		p.starts[key.ownerKey] = starts
+	}
+	starts[key] = earlierTime(starts[key], start)
+}
+
 type executionPlacement struct {
 	nodes   []string
 	start   time.Time
@@ -247,20 +405,21 @@ type executionPlacement struct {
 }
 
 // execution collects only evidence tied to the exact workload UID and native
-// execution. Unclassified children do not contribute nodes or timestamps.
+// execution. Unclassified children do not contribute nodes or timestamps. The
+// start is the earliest one retained for the execution, including from Pods
+// that have since been removed.
 func (p *podPlacementIndex) execution(workload client.Object, id string, attempt int32) executionPlacement {
 	key := podPlacementKey{ownerKey{workload.GetNamespace(), workload.GetUID()}, id, attempt}
 	unknown := podPlacementKey{key.ownerKey, id, unknownAttempt}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	result := executionPlacement{unclassified: len(p.members[unknown]) != 0}
+	result := executionPlacement{unclassified: len(p.members[unknown]) != 0, start: p.starts[key.ownerKey][key]}
 	for node := range p.nodes[key] {
 		result.nodes = append(result.nodes, node)
 	}
 	slices.Sort(result.nodes)
 	for _, pod := range p.members[key] {
-		result.start = earlierTime(result.start, pod.start)
 		result.running = result.running || pod.running
 	}
 	return result

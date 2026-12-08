@@ -146,6 +146,60 @@ def test_kubernetes_final_outcome_survives_cleanup_and_late_observations(storage
         assert "kubernetes_start_time" not in after_end["schedulerMetadata"]
 
 
+def test_kubernetes_end_before_established_start_keeps_the_start(storage):
+    """A terminal end that precedes the attempt's established start must not invert its window.
+
+    Job Manager matches events to attempts by their start and end, so a stored end before the
+    start would misattribute them. The established start wins, and a later valid end of the same
+    outcome can still be recorded.
+    """
+    client = TestClient(app)
+    job_id = "0b9b8c8e-2d0f-4f3e-9d3c-1c1f6f1d2a04"
+
+    def publish(state, nodes, **times):
+        response = client.post(
+            "/jobs",
+            json={
+                "job_id": job_id,
+                "workflow_id": job_id,
+                "job_attempt_index": 0,
+                "job_name": "training",
+                "state": state,
+                "allocated_node_list": nodes,
+                "scheduler_metadata": _workload_metadata("uid-a", **times),
+            },
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    with patch("job_manager.main.job_manager") as manager:
+        manager.storage = storage
+        manager.upsert_job_record.side_effect = storage.upsert_job_record
+        publish("RUNNING", ["node-a"], kubernetes_start_time="2026-11-17T15:02:00Z")
+        # The terminal observation omits its own start because it is after the reported end.
+        failed = publish("FAILED", ["node-a"], kubernetes_end_time="2026-11-17T15:01:00Z")
+        assert failed["state"] == "FAILED"
+        assert failed["start_time"] == "2026-11-17T15:02:00Z"
+        assert failed["end_time"] is None
+        assert failed["schedulerMetadata"]["kubernetes_start_time"] == "2026-11-17T15:02:00Z"
+        assert "kubernetes_end_time" not in failed["schedulerMetadata"]
+
+        enriched = publish("FAILED", [], kubernetes_end_time="2026-11-17T15:04:00Z")
+        assert enriched["start_time"] == "2026-11-17T15:02:00Z"
+        assert enriched["end_time"] == "2026-11-17T15:04:00Z"
+        assert enriched["schedulerMetadata"]["kubernetes_end_time"] == "2026-11-17T15:04:00Z"
+
+        response = client.get("/jobs", params={"job_id": job_id, "completed_jobs": "true"})
+        assert response.status_code == 200, response.text
+        [stored] = response.json()["statuses"]
+        assert (stored["state"], stored["start_time"], stored["end_time"]) == (
+            "FAILED",
+            "2026-11-17T15:02:00Z",
+            "2026-11-17T15:04:00Z",
+        )
+        assert stored["allocated_node_list"] == ["node-a"]
+
+
 def test_open_inventory_pages_include_all_kubernetes_attempts(storage):
     client = TestClient(app)
     jobs = ["d173ba71-add6-4458-8dfa-7d52c42bb33a", "a4400ec3-cbd8-4df5-b514-7ef0e5dcb50e"]
