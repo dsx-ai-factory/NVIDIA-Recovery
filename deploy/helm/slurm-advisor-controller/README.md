@@ -452,12 +452,13 @@ earlier-attempt links; normal cleanup still removes each one
 Paths reported while an attempt is pending or requeued are not published,
 accounting data ignores attempts cancelled before they ran, and Job Manager
 compares link sources when it drops paths carried over from an earlier attempt.
-Renaming therefore requires each attempt to write its own log files. A file
-written by more than one attempt gets a generated link for each attempt; the
-collector reads that link from the start and ingests the earlier attempt's lines
-again under the later attempt. A shared file whose basename matches the full
-APS convention, `<job name>_<job ID>_date_YY-MM-DD_time_HH-MM-SS` followed by
-any suffix, keeps one link, so both attempts' lines appear under the same name.
+Renaming therefore requires each attempt to write its own log files. A shared file
+that receives generated names gets a new link for each attempt; the collector
+reads that link from the start and ingests the earlier attempt's lines again
+under the later attempt. A shared file whose basename matches the full APS
+convention, `<job name>_<job ID>_date_YY-MM-DD_time_HH-MM-SS` followed by any
+suffix, instead keeps one link, so both attempts' lines appear under the same
+name.
 A newly submitted job also needs its own source paths: it gets a generated link
 to an earlier job's file, which ingests that earlier output again.
 

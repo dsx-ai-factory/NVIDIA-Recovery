@@ -53,12 +53,13 @@ carried over from an earlier attempt.
 
 Per-attempt links therefore require each attempt to write its own log files,
 extending the unique per-attempt path default in
-[ADR 0002](0002-carry-slurm-log-paths-in-scheduler-metadata.md). A file written
-by more than one attempt gets a generated link for each attempt; the collector
+[ADR 0002](0002-carry-slurm-log-paths-in-scheduler-metadata.md). A shared file
+that receives generated names gets a new link for each attempt; the collector
 reads that link from the start and ingests the earlier attempt's lines again
 under the later attempt. A shared file whose basename matches the full APS
 convention, `<job name>_<job ID>_date_YY-MM-DD_time_HH-MM-SS` followed by any
-suffix, keeps one link, so both attempts' lines appear under the same name.
+suffix, instead keeps one link, so both attempts' lines appear under the same
+name.
 `log_file_paths_shared_across_attempts` keeps such a path in Job Manager but
 does not prevent that re-ingestion. A requeued job keeps its job ID,
 so a workload meets the requirement for step output by naming it with the
