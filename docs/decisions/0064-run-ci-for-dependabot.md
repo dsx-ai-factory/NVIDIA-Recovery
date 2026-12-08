@@ -4,9 +4,6 @@ Status: accepted
 
 Date: 2026-12-08
 
-> **Implementation note (2026-12-08):** The repository config lists
-> `dependabot[bot]`, pending confirmation from a live automatic CI run.
-
 ## Context
 
 The per-head approval required by [ADR 0034](0034-publish-source-and-charts-with-external-contributions.md)

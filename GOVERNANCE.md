@@ -47,10 +47,11 @@ decisions are superseded through a new record rather than silently rewritten.
 
 ## Review and Merge
 
-Anyone may submit pull requests. All changes require review. Non-maintainer
-CI requires a maintainer approval of the current SHA through NVIDIA copy-pr-bot;
-see [CONTRIBUTING.md](CONTRIBUTING.md). A maintainer may request subject-matter, security,
-legal, or human review based on risk. Changes involving
+Anyone may submit pull requests. All changes require review. NVIDIA copy-pr-bot
+requires a maintainer to approve the current SHA for PRs that are ineligible
+for automatic CI. See [CONTRIBUTING.md](CONTRIBUTING.md) for eligibility.
+A maintainer may request subject-matter, security, legal, or human review
+based on risk. Changes involving
 authentication, authorization, scheduler actions, secret loading, migrations,
 release automation, or behavior that can kill, release, stop, or modify a
 workload require human review.
