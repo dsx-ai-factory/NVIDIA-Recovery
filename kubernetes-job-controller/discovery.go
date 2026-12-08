@@ -84,6 +84,10 @@ type trackedAttempt struct {
 	// verify reports that the latest terminal write had an ambiguous outcome.
 	// The next attempt reads the exact row before writing again.
 	verify bool
+	// held is timing evidence observed for closure's native outcome while
+	// closure awaits acknowledgment. closure is replayed unchanged; once it is
+	// acknowledged, held is written as an enrichment of the same outcome.
+	held executionTimes
 	// rejected reports a permanent terminal-write rejection or workload UID
 	// conflict. Tracking is retained, but the write is not retried.
 	rejected bool
@@ -142,6 +146,34 @@ func (a attempts) forget(name types.NamespacedName, tracked *trackedAttempt) {
 	delete(a[name], tracked.key())
 	if len(a[name]) == 0 {
 		delete(a, name)
+	}
+}
+
+// track records an attempt and pins its workload's retained Pod starts, so a
+// closure after the workload's last event can still read them.
+func (r *workloadReconciler) track(name types.NamespacedName, tracked *trackedAttempt) {
+	r.tracked.put(name, tracked)
+	r.podPlacement.pin(name.Namespace, tracked.uid)
+}
+
+// untrack forgets an attempt and unpins its workload once no other attempt of
+// the same UID is tracked.
+func (r *workloadReconciler) untrack(name types.NamespacedName, tracked *trackedAttempt) {
+	r.tracked.forget(name, tracked)
+	for _, other := range r.tracked[name] {
+		if other.uid == tracked.uid {
+			return
+		}
+	}
+	r.podPlacement.unpin(name.Namespace, tracked.uid)
+}
+
+// pinTracked pins the workloads of attempts recovered from startup inventory.
+func (r *workloadReconciler) pinTracked() {
+	for name, byKey := range r.tracked {
+		for key := range byKey {
+			r.podPlacement.pin(name.Namespace, key.uid)
+		}
 	}
 }
 
@@ -235,7 +267,7 @@ func (r *workloadReconciler) reconcileLive(ctx context.Context, name types.Names
 			if err := r.confirmTerminal(ctx, name, tracked); err != nil {
 				errs = append(errs, err)
 			} else if live.GetLabels()[enrollmentLabel] != "true" {
-				r.tracked.forget(name, tracked)
+				r.untrack(name, tracked)
 			}
 		case live.GetLabels()[enrollmentLabel] == "true":
 			result = requeueBy(result, cacheLagRetry)
@@ -246,7 +278,7 @@ func (r *workloadReconciler) reconcileLive(ctx context.Context, name types.Names
 				zap.String("workload", name.String()), zap.String("job_id", tracked.last.GetJobId()))
 			result = requeueBy(result, unenrolledRecheck)
 		case tracked.confirmed && isTerminal(tracked.last.GetState()):
-			r.tracked.forget(name, tracked)
+			r.untrack(name, tracked)
 		}
 	}
 	return r.reconcileResult(name, result, errs)
@@ -349,7 +381,7 @@ func (r *workloadReconciler) publish(ctx context.Context, name types.NamespacedN
 		}
 	}
 
-	update, _, err := observation(ctx, workload, r.podPlacement)
+	update, placed, err := observation(ctx, workload, r.podPlacement)
 	if err != nil {
 		r.logger.Warn("skipping workload observation", zap.String("workload", name.String()), zap.Error(err))
 		return reconcile.Result{}, nil
@@ -363,12 +395,20 @@ func (r *workloadReconciler) publish(ctx context.Context, name types.NamespacedN
 		return r.sent(next, r.send(ctx, name, next))
 	}
 	if tracked.closure != nil {
+		// The pending write is replayed unchanged, so evidence of its outcome
+		// waits for the enrichment that follows acknowledgment.
+		if tracked.pending() && update.GetState() == tracked.closure.GetState() {
+			tracked.held = tracked.held.merge(observedTimes(update, placed))
+		}
 		return reconcile.Result{}, nil
 	}
 	if tracked.confirmed && isTerminal(tracked.last.GetState()) {
-		return r.publishLateTimes(ctx, name, tracked, update)
+		return r.publishLateTimes(ctx, name, tracked, update, observedTimes(update, placed))
 	}
 	retainStart(update, tracked.last)
+	// The observation omits a placement start after its own end, but an
+	// established start can already have displaced that end.
+	setEarlierStart(update, placed.start)
 	keep := keepsNodes(workload, update.GetState()) ||
 		r.podPlacement.hasUnclassified(workload, id)
 	if !keep && removesNodes(tracked.last.GetAllocatedNodes(), update.GetAllocatedNodes()) {
@@ -420,29 +460,87 @@ func (r *workloadReconciler) closeSuperseded(ctx context.Context, name types.Nam
 // publishLateTimes enriches the same native outcome when its timestamps
 // arrive after the terminal condition. The outcome and node snapshot stay
 // fixed through retries and later cleanup.
-func (r *workloadReconciler) publishLateTimes(ctx context.Context, name types.NamespacedName, tracked *trackedAttempt, observed *pb.CreateOrUpdateJobRequest) (reconcile.Result, error) {
+func (r *workloadReconciler) publishLateTimes(ctx context.Context, name types.NamespacedName, tracked *trackedAttempt, observed *pb.CreateOrUpdateJobRequest, times executionTimes) (reconcile.Result, error) {
 	if observed.GetState() != tracked.last.GetState() {
 		return reconcile.Result{}, nil
 	}
-	updated := proto.Clone(tracked.last).(*pb.CreateOrUpdateJobRequest)
-	retainStart(updated, observed)
-	fields := updated.GetSchedulerMetadata().GetFields()
-	if fields[kubernetesEndTime] == nil {
-		end := observed.GetSchedulerMetadata().GetFields()[kubernetesEndTime]
-		start := parseExecutionTime(fields[kubernetesStartTime].GetStringValue())
-		if end != nil && !parseExecutionTime(end.GetStringValue()).Before(start) {
-			fields[kubernetesEndTime] = end
-		}
-	}
-	if proto.Equal(updated, tracked.last) {
+	updated := enriched(tracked.last, times)
+	if updated == nil {
 		return reconcile.Result{}, nil
 	}
-	next := &trackedAttempt{uid: tracked.uid, last: updated}
-	return r.sent(next, r.send(ctx, name, next))
+	// last stays the acknowledged outcome while the enrichment is pending, so
+	// a rejected enrichment does not hide that outcome from closure.
+	tracked.closure = updated
+	return reconcile.Result{}, r.confirmTerminal(ctx, name, tracked)
 }
 
+// executionTimes is the timing evidence of one attempt: the earliest start
+// and an end, either zero when unobserved.
+type executionTimes struct {
+	start, end time.Time
+}
+
+// observedTimes is the timing evidence of an observation. Its start is the
+// retained placement start, which the observation omits when it follows the
+// reported end; enriched decides it against the recorded window instead.
+func observedTimes(req *pb.CreateOrUpdateJobRequest, placed executionPlacement) executionTimes {
+	times := timesOf(req)
+	times.start = earlierTime(times.start, placed.start)
+	return times
+}
+
+func timesOf(req *pb.CreateOrUpdateJobRequest) executionTimes {
+	fields := req.GetSchedulerMetadata().GetFields()
+	return executionTimes{
+		start: parseExecutionTime(fields[kubernetesStartTime].GetStringValue()),
+		end:   parseExecutionTime(fields[kubernetesEndTime].GetStringValue()),
+	}
+}
+
+// merge keeps the earlier start and the latest observed end. A PyTorchJob's
+// completion time supersedes the condition transition reported before it, and
+// an earlier end can be invalid against the established start, so a later end
+// replaces it. enriched decides whether the end is valid.
+func (t executionTimes) merge(other executionTimes) executionTimes {
+	t.start = earlierTime(t.start, other.start)
+	if !other.end.IsZero() {
+		t.end = other.end
+	}
+	return t
+}
+
+// enriched returns a copy of last with an earlier start and a missing end
+// from times, or nil when times adds nothing. Neither timestamp may invert
+// the window: a start after the recorded end and an end before the recorded
+// start are ignored.
+func enriched(last *pb.CreateOrUpdateJobRequest, times executionTimes) *pb.CreateOrUpdateJobRequest {
+	updated := proto.Clone(last).(*pb.CreateOrUpdateJobRequest)
+	setEarlierStart(updated, times.start)
+	fields := updated.GetSchedulerMetadata().GetFields()
+	start := parseExecutionTime(fields[kubernetesStartTime].GetStringValue())
+	if fields[kubernetesEndTime] == nil && !times.end.IsZero() && !times.end.Before(start) {
+		fields[kubernetesEndTime] = structpb.NewStringValue(times.end.Format(time.RFC3339Nano))
+	}
+	if proto.Equal(updated, last) {
+		return nil
+	}
+	return updated
+}
+
+// retainStart carries source's established start into target. When that
+// start is later than target's end and target has no start of its own, Job
+// Manager keeps the established start and leaves the end unset, so target
+// drops the end and then carries the start, matching the stored window. A
+// later valid end of the same outcome can then still be published as an
+// enrichment, and the invalid end is not mistaken for one.
 func retainStart(target, source *pb.CreateOrUpdateJobRequest) {
-	setEarlierStart(target, parseExecutionTime(source.GetSchedulerMetadata().GetFields()[kubernetesStartTime].GetStringValue()))
+	start := parseExecutionTime(source.GetSchedulerMetadata().GetFields()[kubernetesStartTime].GetStringValue())
+	fields := target.GetSchedulerMetadata().GetFields()
+	end := parseExecutionTime(fields[kubernetesEndTime].GetStringValue())
+	if fields[kubernetesStartTime] == nil && !end.IsZero() && start.After(end) {
+		delete(fields, kubernetesEndTime)
+	}
+	setEarlierStart(target, start)
 }
 
 func setEarlierStart(target *pb.CreateOrUpdateJobRequest, start time.Time) {
@@ -674,7 +772,7 @@ func unionNodes(kept, observed []string) []string {
 func (r *workloadReconciler) send(ctx context.Context, name types.NamespacedName, next *trackedAttempt) error {
 	if isTerminal(next.last.GetState()) {
 		next.closure = proto.Clone(next.last).(*pb.CreateOrUpdateJobRequest)
-		r.tracked.put(name, next)
+		r.track(name, next)
 		return r.confirmTerminal(ctx, name, next)
 	}
 	prev := r.tracked[name][next.key()]
@@ -688,7 +786,7 @@ func (r *workloadReconciler) send(ctx context.Context, name types.NamespacedName
 		if prev != nil {
 			next.lateUntil = prev.lateUntil
 		}
-		r.tracked.put(name, next)
+		r.track(name, next)
 		return nil
 	case status.Code(err) == codes.InvalidArgument:
 		r.logger.Warn("backend rejected workload observation",
@@ -696,52 +794,83 @@ func (r *workloadReconciler) send(ctx context.Context, name types.NamespacedName
 		return nil
 	default:
 		next.lateUntil = now.Add(lateCommitGrace)
-		r.tracked.put(name, next)
+		r.track(name, next)
 		return errors.Wrap(err, "publish workload observation")
 	}
 }
 
 // acknowledge records a confirmed terminal outcome for a present workload.
 // The attempt stays tracked so later Pod cleanup cannot rewrite it; verified
-// UID loss then forgets it without another write.
+// UID loss then forgets it without another write. settle has already replaced
+// the closure's timestamps with the stored ones.
 func (t *trackedAttempt) acknowledge() {
 	t.last, t.closure, t.confirmed, t.verify = t.closure, nil, true, false
 }
 
-// confirmTerminal retries the pending terminal observation of a workload that
-// still exists. It never substitutes DELETED: only verified UID loss does.
+// confirmTerminal settles the pending terminal write of tracked. It never
+// substitutes DELETED: only verified UID loss does.
+//
+// Timing held while the write was pending is then sent as an enrichment of
+// the acknowledged outcome. The enrichment becomes the new pending write, so
+// a failure returns to the queue and is retried unchanged like any other
+// terminal write. Holding clears on acknowledgment, so at most one enrichment
+// follows each acknowledged write.
 func (r *workloadReconciler) confirmTerminal(ctx context.Context, name types.NamespacedName, tracked *trackedAttempt) error {
-	if err := r.commitTerminal(ctx, name, tracked); err != nil {
-		return err
+	for {
+		if err := r.commitTerminal(ctx, name, tracked); err != nil {
+			return err
+		}
+		tracked.acknowledge()
+		held := tracked.held
+		tracked.held = executionTimes{}
+		next := enriched(tracked.last, held)
+		if next == nil {
+			return nil
+		}
+		tracked.closure = next
 	}
-	tracked.acknowledge()
-	return nil
 }
 
 // close records the terminal outcome of a tracked attempt whose workload UID
 // no longer exists, and stops tracking it only when the backend confirms a
 // terminal row for the same attempt and UID.
 //
-// An observed terminal outcome is replayed as observed; any other attempt
-// becomes DELETED with its last known nodes and no invented end time. The
-// write is sent whether or not an earlier open write committed: the attempt
-// existed, and Job Manager's row lock and terminal-state guard keep the
-// outcome if a delayed open write commits afterward.
+// An observed terminal outcome is replayed as observed, followed by timing
+// held while it was pending; any other attempt becomes DELETED with its last
+// known nodes and no invented end time. The write is sent whether or not an
+// earlier open write committed: the attempt existed, and Job Manager's row
+// lock and terminal-state guard keep the outcome if a delayed open write
+// commits afterward.
 //
 // After an ambiguous closure write, the next call reads the exact canonical
 // attempt before writing. A terminal row for the same UID acknowledges the
 // closure, an open or missing row needs the write again, and read or write
 // failures return to the queue for backoff. A permanent rejection or a row
 // owned by another workload UID returns a TerminalError and is not retried.
+//
+// A Pod start retained for the exact attempt, possibly reported after the
+// last reconcile that saw the workload, is added the same way: to a new
+// closure directly, held behind a pending one, or as an enrichment of an
+// acknowledged outcome. A rejected enrichment leaves that outcome
+// acknowledged, so it does not keep the attempt tracked.
 func (r *workloadReconciler) close(ctx context.Context, name types.NamespacedName, tracked *trackedAttempt) error {
 	if tracked.rejected {
+		if acknowledged(tracked) {
+			r.untrack(name, tracked)
+		}
 		return nil
 	}
-	if tracked.closure == nil {
-		if tracked.confirmed && isTerminal(tracked.last.GetState()) {
-			r.tracked.forget(name, tracked)
+	retained := executionTimes{start: r.podPlacement.retainedStart(name.Namespace, tracked.uid,
+		tracked.last.GetJobId(), tracked.last.GetAttemptIndex())}
+	switch {
+	case tracked.closure != nil:
+		tracked.held = tracked.held.merge(retained)
+	case tracked.confirmed && isTerminal(tracked.last.GetState()):
+		if tracked.closure = enriched(tracked.last, retained); tracked.closure == nil {
+			r.untrack(name, tracked)
 			return nil
 		}
+	default:
 		// The terminal guard fences late open writes.
 		tracked.clearLate()
 		tracked.closure = proto.Clone(tracked.last).(*pb.CreateOrUpdateJobRequest)
@@ -749,12 +878,22 @@ func (r *workloadReconciler) close(ctx context.Context, name types.NamespacedNam
 			tracked.closure.State = pb.JobStatus_JOB_STATUS_DELETED
 			delete(tracked.closure.GetSchedulerMetadata().GetFields(), "termination_reason")
 		}
+		setEarlierStart(tracked.closure, retained.start)
 	}
-	if err := r.commitTerminal(ctx, name, tracked); err != nil {
+	if err := r.confirmTerminal(ctx, name, tracked); err != nil {
+		if tracked.rejected && acknowledged(tracked) {
+			r.untrack(name, tracked)
+		}
 		return err
 	}
-	r.tracked.forget(name, tracked)
+	r.untrack(name, tracked)
 	return nil
+}
+
+// acknowledged reports that tracked's last write is a terminal outcome the
+// backend confirmed, so any pending write only adds timing to it.
+func acknowledged(tracked *trackedAttempt) bool {
+	return tracked.confirmed && isTerminal(tracked.last.GetState())
 }
 
 // commitTerminal writes tracked.closure and returns nil only when the backend
@@ -768,7 +907,7 @@ func (r *workloadReconciler) commitTerminal(ctx context.Context, name types.Name
 		if err != nil {
 			return err
 		}
-		if done, err := r.settle(name, tracked, classifyRow(row, tracked.uid, tracked.closure), "read"); done {
+		if done, err := r.settle(name, tracked, row, "read"); done {
 			return err
 		}
 	}
@@ -785,7 +924,7 @@ func (r *workloadReconciler) commitTerminal(ctx context.Context, name types.Name
 		tracked.verify = true
 		return errors.Wrap(err, "publish terminal workload outcome")
 	}
-	if done, err := r.settle(name, tracked, classifyRow(response.GetJob(), tracked.uid, tracked.closure), "response"); done {
+	if done, err := r.settle(name, tracked, response.GetJob(), "response"); done {
 		return err
 	}
 	// A successful call whose response does not show the terminal row is as
@@ -794,13 +933,20 @@ func (r *workloadReconciler) commitTerminal(ctx context.Context, name types.Name
 	return errors.New("terminal write response did not confirm a terminal row")
 }
 
-// settle applies a backend row classification to a pending terminal write. It
-// reports done when the write is acknowledged or permanently conflicted;
-// otherwise the caller writes it again. The caller decides whether an
-// acknowledged attempt stays tracked.
-func (r *workloadReconciler) settle(name types.NamespacedName, tracked *trackedAttempt, ack rowAcknowledgment, source string) (bool, error) {
-	switch ack {
+// settle applies a backend row to a pending terminal write. It reports done
+// when the write is acknowledged or permanently conflicted; otherwise the
+// caller writes it again. The caller decides whether an acknowledged attempt
+// stays tracked.
+//
+// An acknowledged closure takes the row's terminal state and timestamps. Job
+// Manager can keep an earlier outcome, start, or end instead of the requested
+// one, and later enrichment must be decided against what it stored rather than
+// against a discarded value; otherwise each observation of the discarded
+// value would be written again.
+func (r *workloadReconciler) settle(name types.NamespacedName, tracked *trackedAttempt, row *pb.Job, source string) (bool, error) {
+	switch classifyRow(row, tracked.uid, tracked.closure) {
 	case rowTerminal:
+		adoptStored(tracked.closure, row)
 		return true, nil
 	case rowConflict:
 		tracked.rejected = true
@@ -808,6 +954,20 @@ func (r *workloadReconciler) settle(name types.NamespacedName, tracked *trackedA
 			source, name.String(), tracked.closure.GetHeimdallJobId()))
 	default:
 		return false, nil
+	}
+}
+
+// adoptStored replaces req's state and execution timestamps with those of a
+// terminal row.
+func adoptStored(req *pb.CreateOrUpdateJobRequest, row *pb.Job) {
+	req.State = row.GetState()
+	fields, stored := req.GetSchedulerMetadata().GetFields(), row.GetSchedulerMetadata().GetFields()
+	for _, key := range []string{kubernetesStartTime, kubernetesEndTime} {
+		if stored[key] != nil {
+			fields[key] = stored[key]
+		} else {
+			delete(fields, key)
+		}
 	}
 }
 
@@ -875,15 +1035,18 @@ func classifyRow(row *pb.Job, uid types.UID, want *pb.CreateOrUpdateJobRequest) 
 }
 
 // A read after an ambiguous enrichment must confirm the evidence as well
-// as the outcome: an earlier terminal row may predate this write.
+// as the outcome: an earlier terminal row may predate this write. Job Manager
+// keeps an established window, so a requested start after the stored end or a
+// requested end before the stored start is settled without being stored.
 func hasRequestedTimes(row *pb.Job, want *pb.CreateOrUpdateJobRequest) bool {
 	stored, requested := row.GetSchedulerMetadata().GetFields(), want.GetSchedulerMetadata().GetFields()
 	start := parseExecutionTime(requested[kubernetesStartTime].GetStringValue())
+	end := parseExecutionTime(requested[kubernetesEndTime].GetStringValue())
 	storedStart := parseExecutionTime(stored[kubernetesStartTime].GetStringValue())
 	storedEnd := parseExecutionTime(stored[kubernetesEndTime].GetStringValue())
 	return (start.IsZero() || (!storedEnd.IsZero() && start.After(storedEnd)) ||
 		(!storedStart.IsZero() && !storedStart.After(start))) &&
-		(requested[kubernetesEndTime] == nil || stored[kubernetesEndTime] != nil)
+		(end.IsZero() || !storedEnd.IsZero() || storedStart.After(end))
 }
 
 // isOpen reports whether a published Kubernetes state can still change.

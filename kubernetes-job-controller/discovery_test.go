@@ -58,7 +58,8 @@ type gatewayFailure struct {
 // committed rows so closure verification and startup inventory read the same
 // state that publication wrote. Like Job Manager storage, it rejects a write
 // that would change an attempt's workload UID, keeps a stored terminal outcome
-// against later writes, and adds the stored open nodes to a terminal write.
+// against later writes, adds the stored open nodes to a terminal write, and
+// keeps a valid execution window.
 type observationGateway struct {
 	pb.UnimplementedHeimdallServiceServer
 	writes       chan *pb.CreateOrUpdateJobRequest
@@ -131,28 +132,62 @@ func (g *observationGateway) upsert(req *pb.CreateOrUpdateJobRequest) (*pb.Job, 
 		if isTerminal(existing.GetState()) {
 			if existing.GetState() == req.GetState() {
 				row := proto.Clone(existing).(*pb.Job)
-				for _, key := range []string{kubernetesStartTime, kubernetesEndTime} {
-					if value := req.GetSchedulerMetadata().GetFields()[key]; value != nil {
-						row.SchedulerMetadata.Fields[key] = value
-					}
-				}
+				keepWindow(row, existing, req)
 				g.rows[req.GetHeimdallJobId()] = row
 				return row, nil
 			}
 			return existing, nil
 		}
+		g.store(req)
+		row := g.rows[req.GetHeimdallJobId()]
+		row.SchedulerMetadata = proto.Clone(req.GetSchedulerMetadata()).(*structpb.Struct)
+		keepWindow(row, existing, req)
 		if isTerminal(req.GetState()) {
 			// A final outcome keeps the nodes of the last open snapshot, because
 			// workers are removed while or after a workload ends. Open writes
 			// replace the node set as observed.
-			g.store(req)
-			row := g.rows[req.GetHeimdallJobId()]
 			row.Nodes = unionNodes(existing.GetNodes(), req.GetAllocatedNodes())
-			return row, nil
 		}
+		return row, nil
 	}
 	g.store(req)
 	return g.rows[req.GetHeimdallJobId()], nil
+}
+
+// keepWindow sets row's timestamps as Job Manager merges them: a stored end
+// stays, a start after the end is ignored, the earlier start wins, and an end
+// before that start is left unset.
+func keepWindow(row, existing *pb.Job, req *pb.CreateOrUpdateJobRequest) {
+	stored, incoming := existing.GetSchedulerMetadata().GetFields(), req.GetSchedulerMetadata().GetFields()
+	fields := row.GetSchedulerMetadata().GetFields()
+	at := func(values map[string]*structpb.Value, key string) time.Time {
+		return parseExecutionTime(values[key].GetStringValue())
+	}
+	choose := func(key string, value *structpb.Value) {
+		if value == nil {
+			delete(fields, key)
+		} else {
+			fields[key] = value
+		}
+	}
+	endValue := incoming[kubernetesEndTime]
+	if stored[kubernetesEndTime] != nil {
+		endValue = stored[kubernetesEndTime]
+	}
+	end := parseExecutionTime(endValue.GetStringValue())
+	startValue := incoming[kubernetesStartTime]
+	if start := at(incoming, kubernetesStartTime); !start.IsZero() && !end.IsZero() && start.After(end) {
+		startValue = nil
+	}
+	if established := at(stored, kubernetesStartTime); !established.IsZero() &&
+		(startValue == nil || !established.After(parseExecutionTime(startValue.GetStringValue()))) {
+		startValue = stored[kubernetesStartTime]
+	}
+	if start := parseExecutionTime(startValue.GetStringValue()); stored[kubernetesEndTime] == nil && !end.IsZero() && start.After(end) {
+		endValue = nil
+	}
+	choose(kubernetesStartTime, startValue)
+	choose(kubernetesEndTime, endValue)
 }
 
 func workloadUID(metadata *structpb.Struct) string {
@@ -911,13 +946,14 @@ func TestRejectedClosureIsNotRetried(t *testing.T) {
 // pyTorchFixture is an enrolled PyTorchJob with one worker Pod placed on
 // node-a. Its native condition decides the published state.
 type pyTorchFixture struct {
-	gateway *observationGateway
-	r       *workloadReconciler
-	kube    client.WithWatch
-	pods    handler.Funcs
-	queue   workqueue.TypedRateLimitingInterface[reconcile.Request]
-	pod     *corev1.Pod
-	request reconcile.Request
+	gateway   *observationGateway
+	r         *workloadReconciler
+	kube      client.WithWatch
+	pods      handler.Funcs
+	workloads handler.Funcs
+	queue     workqueue.TypedRateLimitingInterface[reconcile.Request]
+	pod       *corev1.Pod
+	request   reconcile.Request
 }
 
 func newPyTorchFixture(t *testing.T, condition string, finalizers ...string) *pyTorchFixture {
@@ -944,6 +980,9 @@ func newPyTorchFixture(t *testing.T, condition string, finalizers ...string) *py
 			Spec: corev1.PodSpec{NodeName: "node-a"},
 		},
 	}
+	// The enrolled informer reports the workload as production events would.
+	f.workloads = r.workloadEvents(handler.Funcs{})
+	f.workloads.Create(t.Context(), event.CreateEvent{Object: workload}, queue)
 	f.pods.Create(t.Context(), event.CreateEvent{Object: f.pod}, queue)
 	return f
 }

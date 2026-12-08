@@ -336,6 +336,13 @@ def _guard_kubernetes_observation(job_record: SlurmJobExecutionRecord, existing_
     elif start is not None and "kubernetes_start_time" in incoming:
         metadata["kubernetes_start_time"] = incoming["kubernetes_start_time"]
 
+    if start is not None and end is not None and start > end and existing_job.end_time is None:
+        # An observation can report an end before the start this attempt already established,
+        # and a valid incoming start would have replaced that start above. The established
+        # start wins and the proposed end stays unset, so a later valid end can still fill it.
+        end = None
+        metadata.pop("kubernetes_end_time", None)
+
     if final:
         for field in _KUBERNETES_OUTCOME_FIELDS:
             setattr(job_record, field, None)
