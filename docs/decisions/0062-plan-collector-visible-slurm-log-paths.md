@@ -43,20 +43,22 @@ or Advice. Generated names are verified during manifest recovery, including
 after disabling the naming option. Adjacent application logs retain existing
 basename behavior; a primary is not linked again by the adjacent scanner.
 
-Each attempt keeps its own links: superseded attempt links are not removed,
-and retention is unchanged. Path discovery ignores an attempt's paths until it
-runs, because Slurm expands output patterns from stale allocation data while a
-requeued attempt waits. Accounting discovery also ignores attempts cancelled
-before they ran. Job Manager compares link sources through
-`app_log_link_targets` when it drops paths carried over from an earlier attempt.
+Each attempt keeps its own links: a requeue does not remove superseded attempt
+links, and the existing retention cleanup still applies. Path discovery ignores
+paths reported while an attempt is pending or requeued, because Slurm expands
+output patterns from stale allocation data while a requeued attempt waits.
+Accounting discovery also ignores attempts cancelled before they ran. Job
+Manager compares link sources through `app_log_link_targets` when it drops paths
+carried over from an earlier attempt.
 
 Per-attempt links therefore require each attempt to write its own log files,
 extending the unique per-attempt path default in
 [ADR 0002](0002-carry-slurm-log-paths-in-scheduler-metadata.md). A file written
 by more than one attempt gets a generated link for each attempt; the collector
 reads that link from the start and ingests the earlier attempt's lines again
-under the later attempt. A shared file with an APS-prefixed name keeps one
-link, so both attempts' lines appear under the same name.
+under the later attempt. A shared file whose basename matches the full APS
+convention, `<job name>_<job ID>_date_YY-MM-DD_time_HH-MM-SS` followed by any
+suffix, keeps one link, so both attempts' lines appear under the same name.
 `log_file_paths_shared_across_attempts` keeps such a path in Job Manager but
 does not prevent that re-ingestion. A requeued job keeps its job ID,
 so a workload meets the requirement for step output by naming it with the
@@ -69,8 +71,9 @@ as `slurm-%j.out` remains shared after `scontrol requeue` or
 not renamed; names that already include a timestamp or restart cycle stay
 distinct across attempts. Workloads recovered outside the controller by
 submitting a new job receive a new job ID, but still need job-specific source
-paths: a new job that writes to an earlier job's file gets its own link to it,
-and the earlier output is ingested again.
+paths: a new job that writes to an earlier job's file gets its own generated
+link to it, because an APS name carries the earlier job's ID, and the earlier
+output is ingested again.
 
 Renaming is not qualified for requeued workloads: batch stdout is shared by
 every attempt of a requeued job, so enabling renaming re-ingests earlier batch
