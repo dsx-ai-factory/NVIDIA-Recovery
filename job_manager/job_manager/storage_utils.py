@@ -606,12 +606,16 @@ def create_terminal_advice_for_job(
     get_previous_attempt: GetPreviousAttemptStatus | None = None,
     on_advice_persisted: AdvicePersistedCallback | None = None,
     on_advice_ready: AdviceReadyCallback | None = None,
+    raise_storage_errors: bool = False,
 ) -> JobTerminalAdvice | None:
     """Build and persist terminal advice, recording its cause once per job attempt.
 
     The causal Issue is intentionally retained even for a scheduler-originated
     terminal decision: DAG descendants use it as durable provenance when they
     are cancelled because of this parent.
+
+    Callers that retain a retryable input can set `raise_storage_errors` to
+    handle transient storage failures themselves.
     """
     try:
         existing_advice = _read_existing_advice_for_terminal_event(
@@ -680,6 +684,8 @@ def create_terminal_advice_for_job(
             on_advice_persisted(upsert_result[0], terminal_advice.value)
         return terminal_advice
     except Exception as error:
+        if raise_storage_errors and isinstance(error, RecoveryStorageException):
+            raise
         logger.exception(
             f"Failed to persist terminal advice for job {job_id} attempt {job_attempt_index}",
             extra={"job_id": job_id, "job_attempt_index": job_attempt_index, "error": str(error)},
@@ -775,7 +781,8 @@ def maybe_persist_job_released_terminal_advice_from_attribution(
 ) -> None:
     """Write requeue terminal advice when attribution results are persisted.
 
-    Attempts that already hold Terminated Advice are left unchanged.
+    Attempts that already hold Terminated Advice are left unchanged. Storage
+    failures propagate so the consumer can retry the result.
     """
     if attribution.attribution_type == ErrorAttributionType.SLOW:
         logger.info("Anomaly attribution is produced with slow signals, skipping terminal advice persistence.")
@@ -833,6 +840,7 @@ def maybe_persist_job_released_terminal_advice_from_attribution(
         get_previous_attempt=get_previous_attempt,
         on_advice_persisted=on_advice_persisted,
         on_advice_ready=on_advice_ready,
+        raise_storage_errors=True,
     )
     if written is not None and on_persisted is not None:
         on_persisted(job_record, written)
