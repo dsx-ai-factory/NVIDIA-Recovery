@@ -2145,6 +2145,35 @@ def test_upsert_advice_retries_deadlock_then_updates_winning_row(mysql_storage, 
     mock_sleep.assert_called_once()
 
 
+def test_placement_edit_inherits_finalization_after_retry(mysql_storage, session):
+    """A FAST result committed during retry backoff must not discard the placement edit."""
+    now = datetime.now(UTC)
+    fields = {
+        "heimdall_id": uuid.uuid4(),
+        "visible": True,
+        "job_id": "advice-placement-retry",
+        "attempt_index": 0,
+        "advice_state": AdviceState.RESTARTED.value,
+        "created_at": now,
+        "updated_at": now,
+    }
+    provisional = AdviceRecord(**fields, finalized=False, restart_provisional_generation=1)
+    finalized = AdviceRecord(**fields, finalized=True, generation=2, restart_provisional_generation=1)
+    edit = AdviceRecord(**fields, node_exclusions=["node-1"])
+    session.scalars.return_value.first.side_effect = [provisional, finalized, None]
+    session.commit.side_effect = [
+        OperationalError("UPDATE advice", {}, Exception(1213, "Deadlock found when trying to get lock")),
+        None,
+    ]
+
+    with patch("recovery_libs.storage.mysql_storage.time.sleep"):
+        stored = mysql_storage.upsert_advice(edit).inserted_record
+
+    assert stored.finalized is True
+    assert stored.generation == 3
+    assert stored.node_exclusions == ["node-1"]
+
+
 def test_upsert_advice_rejects_visible_empty_recommendation(mysql_storage, session):
     now = datetime.now(UTC)
     advice = AdviceRecord(

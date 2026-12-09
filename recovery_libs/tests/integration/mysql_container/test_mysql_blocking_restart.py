@@ -12,8 +12,11 @@ from recovery_libs.storage.dataclass import AdviceReconciliationStatusRecord, Ad
 
 
 @pytest.mark.parametrize("report_before_finalization", [True, False])
-def test_provisional_abandonment_fences_requeue_in_finalized_revision(storage, report_before_finalization):
-    """Either ordering preserves the fence while allowing the new revision to reconcile."""
+@pytest.mark.parametrize("placement_edit", [False, True])
+def test_provisional_abandonment_fences_requeue_in_finalized_revision(
+    storage, report_before_finalization, placement_edit
+):
+    """Finalized Advice inherits source expiry even when a placement edit intervenes."""
     now = datetime.now(UTC)
     job_id = f"blocked-restart-{uuid.uuid4().hex[:12]}"
     job = SlurmJobExecutionRecord(job_id=job_id, job_attempt_index=0, workflow_id="qualification", last_updated_at=now)
@@ -42,20 +45,29 @@ def test_provisional_abandonment_fences_requeue_in_finalized_revision(storage, r
     if report_before_finalization:
         storage.upsert_advice_reconciliation_status(abandoned)
 
+    expected_exclusions = ["node-1"] if placement_edit else None
+    if placement_edit:
+        edited = storage.upsert_advice(
+            AdviceRecord(**advice_fields, node_exclusions=expected_exclusions)
+        ).inserted_record
+        assert edited.generation == 2
+        assert edited.finalized is False
+
     storage.upsert_advice(AdviceRecord(**advice_fields), finalize_restart=True)
     if not report_before_finalization:
         storage.upsert_advice_reconciliation_status(abandoned)
     finalized = storage.upsert_advice(AdviceRecord(**advice_fields, finalized=False)).inserted_record
 
-    assert finalized.generation == 2
+    expected_generation = 3 if placement_edit else 2
+    assert finalized.generation == expected_generation
     assert finalized.finalized is True
-    assert finalized.node_exclusions is None
+    assert finalized.node_exclusions == expected_exclusions
     observed = {
         status.observed_generation: (status.disposition, status.reason) for status in finalized.reconciliation_statuses
     }
     assert observed == {
         1: ("ABANDONED", "ADVICE_EXPIRED"),
-        2: ("PENDING", "ADVICE_EXPIRED"),
+        expected_generation: ("PENDING", "ADVICE_EXPIRED"),
     }
 
 
