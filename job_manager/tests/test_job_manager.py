@@ -1099,6 +1099,50 @@ class TestJobManager(unittest.TestCase):
         self.assertEqual(result, ApplicationIntentionReconciliation.TERMINATED)
         emit_attribution.assert_not_called()
 
+    def test_non_blocking_restart_resolves_job_override_before_attribution_dispatch(self):
+        """A running hang can start non-blocking recovery even with FAST dispatch disabled."""
+        self._config["service"]["advice_management_enabled"] = True
+        self._config["service"]["adi_attribution_request_emit_enabled"] = False
+        storage = self._job_manager.storage
+        storage.read_application_intention.return_value = None
+        storage.upsert_advice.side_effect = lambda advice, **_: (advice, True, None)
+        storage.read_job_records.return_value = ([], 0)
+
+        for default_mode, job_mode, should_restart in (
+            ("blocking", "non_blocking", True),
+            ("non_blocking", "", True),
+            ("non_blocking", "blocking", False),
+        ):
+            with self.subTest(default_mode=default_mode, job_mode=job_mode):
+                self._config["service"]["default_attribution_mode"] = default_mode
+                record = create_example_slurm_job_record(state="RUNNING", auto_resume_mode=AutoResumeModeEnum.REQUEUE)
+                record.aps_spec = ApsSlurmJobSpec.model_validate(
+                    {"auto_resume_mode": "requeue", "attribution_mode": job_mode}
+                )
+                watcher_event = create_example_anomaly(EventType.HANGNOOUTPUT)
+                anomaly = JobAnomaly(
+                    anomaly_type=EventType.HANGNOOUTPUT,
+                    timestamp=datetime.now(UTC),
+                    uuid=watcher_event.attributes.uuid,
+                    original_watcher_anomaly_event=watcher_event.model_dump_json(),
+                )
+                record.anomalies = [anomaly]
+                storage.read_job_record.return_value = record
+                storage.update_job_record.return_value = UpdateJobResult(updated_record=record, old_record=record)
+                storage.upsert_advice.reset_mock()
+
+                self._job_manager.persist_job_anomaly(record, anomaly)
+
+                if should_restart:
+                    storage.upsert_advice.assert_called_once()
+                    advice = storage.upsert_advice.call_args.args[0]
+                    self.assertEqual(advice.advice_state, AdviceState.RESTARTED.value)
+                    self.assertEqual(advice.attribution_mode, "non_blocking")
+                    self.assertIs(advice.finalized, False)
+                else:
+                    storage.upsert_advice.assert_not_called()
+                self._job_manager.adi_attribution_request_publisher.publish_message.assert_not_called()
+
     def test_persist_anomaly_retries_when_application_intention_lookup_fails(self):
         """Watcher redelivery remains available until the cancellation guard can be evaluated."""
         record = create_example_slurm_job_record(state="FAILED")

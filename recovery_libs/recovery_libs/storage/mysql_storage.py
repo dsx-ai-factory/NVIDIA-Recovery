@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import aliased, contains_eager, joinedload, make_transient, selectinload
 from sqlalchemy.sql import Select
 
+from recovery_libs.schema.aps_spec.spec import AttributionMode
 from recovery_libs.schema.job_manager.job_identity import generate_heimdall_job_id
 from recovery_libs.schema.job_manager.models import (
     AdviceReconciliationDisposition,
@@ -1859,6 +1860,7 @@ class MySQLStorage(BaseStorage):
                     )
 
                 finalized = advice.finalized
+                attribution_mode = advice.attribution_mode
                 if existing is not None and existing.advice_state == advice.advice_state == AdviceState.RESTARTED.value:
                     if (advice.finalized is False and existing.finalized is not False) or (
                         finalize_restart
@@ -1876,6 +1878,9 @@ class MySQLStorage(BaseStorage):
                         # Resolve omission from this attempt's locked row. A conflict retry
                         # must still see the caller's original value.
                         finalized = True if finalize_restart and existing.finalized is False else existing.finalized
+                    # The restart already chose a hold policy. FAST results and
+                    # placement edits keep that choice, including legacy blocking.
+                    attribution_mode = existing.attribution_mode
 
                 self._attach_recovery_context_to_advice(session, advice)
 
@@ -1898,7 +1903,9 @@ class MySQLStorage(BaseStorage):
                         )
                         advice.node_exclusions = existing.node_exclusions
                         advice.node_inclusions = existing.node_inclusions
-                    desired_state_changed = self._advice_desired_state_changed(existing, advice, finalized=finalized)
+                    desired_state_changed = self._advice_desired_state_changed(
+                        existing, advice, finalized=finalized, attribution_mode=attribution_mode
+                    )
                     # Canonicalize heimdall_id to the job record's UUID
                     if existing.heimdall_id != advice.heimdall_id:
                         existing.heimdall_id = advice.heimdall_id
@@ -1909,6 +1916,7 @@ class MySQLStorage(BaseStorage):
                     existing.attempt_index = advice.attempt_index
                     existing.advice_state = advice.advice_state
                     existing.finalized = finalized
+                    existing.attribution_mode = attribution_mode
                     existing.node_exclusions = advice.node_exclusions
                     existing.node_inclusions = advice.node_inclusions
                     if issue_merge == AdviceIssueMerge.REPLACE:
@@ -1928,7 +1936,7 @@ class MySQLStorage(BaseStorage):
                             existing.restart_provisional_generation = None
                         if existing.finalized is False and existing.restart_provisional_generation is None:
                             existing.restart_provisional_generation = existing.generation
-                        self._carry_requeue_fence(session, existing)
+                        self._carry_restart_history(session, existing)
                     existing.updated_at = now
                     return self._commit_and_detach_advice(session, existing, was_created=False, old_record=old_record)
 
@@ -1975,7 +1983,7 @@ class MySQLStorage(BaseStorage):
 
     @staticmethod
     def _advice_desired_state_changed(
-        existing: AdviceRecord, incoming: AdviceRecord, *, finalized: bool | None
+        existing: AdviceRecord, incoming: AdviceRecord, *, finalized: bool | None, attribution_mode: str | None
     ) -> bool:
         def normalized_nodes(values: list[str] | None) -> tuple[str, ...]:
             return tuple(sorted({value for value in values or [] if value}))
@@ -1987,34 +1995,49 @@ class MySQLStorage(BaseStorage):
         return (
             existing.advice_state != incoming.advice_state
             or existing.finalized != finalized
+            or existing.attribution_mode != attribution_mode
             or normalized_nodes(existing.node_exclusions) != normalized_nodes(incoming.node_exclusions)
             or normalized_nodes(existing.node_inclusions) != normalized_nodes(incoming.node_inclusions)
             or routing_scope(existing.scheduler_metadata) != routing_scope(incoming.scheduler_metadata)
         )
 
     @staticmethod
-    def _carry_requeue_fence(session, advice: AdviceRecord) -> None:
-        """Carry a provisional abandonment onto finalized Advice under the Advice row lock.
+    def _carry_restart_history(session, advice: AdviceRecord) -> None:
+        """Carry prior restart evidence forward while holding the Advice row lock.
 
-        The current revision can still complete an observed successor, so the copied
-        status stays pending. Terminal status already reported for that revision wins.
+        A non-blocking convergence proves the restart even if the successor record
+        later disappears. An abandonment can prohibit requeue while still allowing
+        work on an observed successor. Both observations leave the new revision
+        pending until SAC resolves its own work.
         """
-        if advice.finalized is not True or advice.restart_provisional_generation is None:
+        non_blocking = advice.attribution_mode == AttributionMode.NON_BLOCKING
+        if advice.restart_provisional_generation is None or (not non_blocking and advice.finalized is not True):
             return
+
+        disposition = AdviceReconciliationStatusRecord.disposition
+        observed_restart = disposition == AdviceReconciliationDisposition.CONVERGED.value
+        relevant_abandonment = and_(
+            disposition == AdviceReconciliationDisposition.ABANDONED.value,
+            AdviceReconciliationStatusRecord.reason.in_(_REQUEUE_FENCE_REASONS),
+        )
         history = session.scalars(
             select(AdviceReconciliationStatusRecord)
             .where(
                 AdviceReconciliationStatusRecord.advice_id == advice.heimdall_id,
                 AdviceReconciliationStatusRecord.observed_generation >= advice.restart_provisional_generation,
                 AdviceReconciliationStatusRecord.observed_generation < advice.generation,
-                AdviceReconciliationStatusRecord.disposition == AdviceReconciliationDisposition.ABANDONED.value,
-                AdviceReconciliationStatusRecord.reason.in_(_REQUEUE_FENCE_REASONS),
+                or_(relevant_abandonment, observed_restart) if non_blocking else relevant_abandonment,
             )
-            .order_by(AdviceReconciliationStatusRecord.observed_generation.desc())
+            .order_by(observed_restart.desc(), AdviceReconciliationStatusRecord.observed_generation.desc())
             .limit(1)
         ).first()
         if history is None:
             return
+        reason = (
+            AdviceReconciliationReason.DESIRED_STATE_OBSERVED.value
+            if history.disposition == AdviceReconciliationDisposition.CONVERGED
+            else history.reason
+        )
         current = session.scalars(
             select(AdviceReconciliationStatusRecord).where(
                 AdviceReconciliationStatusRecord.advice_id == advice.heimdall_id,
@@ -2027,13 +2050,13 @@ class MySQLStorage(BaseStorage):
                     advice_id=advice.heimdall_id,
                     observed_generation=advice.generation,
                     disposition=AdviceReconciliationDisposition.PENDING.value,
-                    reason=history.reason,
+                    reason=reason,
                     observed_at=history.observed_at,
                     transitioned_at=history.transitioned_at,
                 )
             )
         elif current.disposition == AdviceReconciliationDisposition.PENDING.value:
-            current.reason = history.reason
+            current.reason = reason
 
     def upsert_advice_reconciliation_status(
         self,
@@ -2072,6 +2095,7 @@ class MySQLStorage(BaseStorage):
                 if (
                     status_record.observed_generation == advice.generation
                     and advice.finalized is False
+                    and advice.attribution_mode != AttributionMode.NON_BLOCKING
                     and status_record.disposition == AdviceReconciliationDisposition.CONVERGED.value
                 ):
                     raise RecoveryStorageInputValidationError("Provisional restart Advice cannot converge.")
@@ -2100,11 +2124,15 @@ class MySQLStorage(BaseStorage):
                             "A terminal reconciliation status cannot return to pending."
                         )
 
+                    non_blocking = advice.attribution_mode == AttributionMode.NON_BLOCKING
                     if (
-                        advice.finalized is True
-                        and advice.restart_provisional_generation is not None
+                        advice.restart_provisional_generation is not None
                         and existing.disposition == status_record.disposition == AdviceReconciliationDisposition.PENDING
-                        and existing.reason in _REQUEUE_FENCE_REASONS
+                        and (advice.finalized is True or non_blocking)
+                        and (
+                            existing.reason in _REQUEUE_FENCE_REASONS
+                            or (non_blocking and existing.reason == AdviceReconciliationReason.DESIRED_STATE_OBSERVED)
+                        )
                     ):
                         status_record.reason = existing.reason
 
@@ -2120,7 +2148,7 @@ class MySQLStorage(BaseStorage):
                     persisted = status_record
 
                 if status_record.observed_generation < advice.generation:
-                    self._carry_requeue_fence(session, advice)
+                    self._carry_restart_history(session, advice)
                 confirm_exclusions(session, advice, persisted)
                 session.commit()
                 session.refresh(persisted)

@@ -21,7 +21,7 @@ export const adviceInputSchema = z.object({
   jobId: z.string(),
   restartCount: z.int(),
   schedulerMetadata: z.record(z.string(), z.unknown()).optional().default({}),
-  advice: adviceRecommendationSchema.describe('Represents the recommendation portion of advice.\n\nThis model is compatible with the NVIDIA Recovery Advice CRD and matches the Go client schema.').meta({ examples: [{"finalized":true,"nodeConstraints":{"exclusions":["exclusions","exclusions"],"inclusions":["inclusions","inclusions"]},"state":"Restarted"}] }),
+  advice: adviceRecommendationSchema.describe('Represents the recommendation portion of advice.\n\nThis model is compatible with the NVIDIA Recovery Advice CRD and matches the Go client schema.').meta({ examples: [{"finalized":true,"attributionMode":"blocking","nodeConstraints":{"exclusions":["exclusions","exclusions"],"inclusions":["inclusions","inclusions"]},"state":"Restarted"}] }),
   generation: z.int().min(1).optional().default(1),
   desiredStateChangedAt: z.iso.datetime().nullish(),
   reconciliationStatus: adviceReconciliationStatusSchema.optional().describe('The reconciliation observation for an Advice generation.').meta({ examples: [{"reason":"DESIRED_STATE_OBSERVED","disposition":"PENDING","observedAt":"2000-01-23T04:56:07.000+00:00","transitionedAt":"2000-01-23T04:56:07.000+00:00","observedGeneration":1,"diagnosticMessage":"diagnosticMessage"}] }),

@@ -98,6 +98,7 @@ type debugAdvice struct {
 	Generation        int64          `json:"generation,omitempty"`
 	State             string         `json:"state,omitempty"`
 	Finalized         *bool          `json:"finalized,omitempty"`
+	AttributionMode   *string        `json:"attribution_mode,omitempty"`
 	Exclusions        []string       `json:"exclusions,omitempty"`
 	SchedulerMetadata map[string]any `json:"scheduler_metadata"`
 }
@@ -266,6 +267,32 @@ func TestSafetyMatrix(t *testing.T) {
 		details := h.compose("exec", "-T", "slurmctld", "scontrol", "show", "job", jobID)
 		if !strings.Contains(details, "ExcNodeList=c1") {
 			h.t.Fatalf("released successor does not have the requested exclusion: %s", details)
+		}
+	})
+
+	h.runScenario("non-blocking restart runs while attribution is pending", func(h harness) {
+		jobID := h.submitManagedRunningSleepJob("advisor-non-blocking-restart", controllerModeAct)
+		initialRestartCount := h.requireSqueueJob(jobID).RestartCount
+		advice := restartAdvice(jobID)
+		finalized, mode := false, "non_blocking"
+		advice.Generation = 1
+		advice.Finalized = &finalized
+		advice.AttributionMode = &mode
+		h.putAdvice(advice)
+		h.startController(controllerModeAct)
+
+		h.waitForRequeuedReleasedJob(jobID, initialRestartCount)
+		finalized = true
+		advice.Generation = 2
+		advice.Exclusions = []string{"c1"}
+		h.putAdvice(advice)
+		time.Sleep(3 * pollInterval)
+		if successor := h.requireSqueueJob(jobID); successor.Held || successor.RestartCount != initialRestartCount+1 {
+			h.t.Fatalf("late attribution held or requeued the successor: %+v", successor)
+		}
+		details := h.compose("exec", "-T", "slurmctld", "scontrol", "show", "job", jobID)
+		if strings.Contains(details, "ExcNodeList=c1") {
+			h.t.Fatalf("successor unexpectedly received an exclusion during the requeue delay: %s", details)
 		}
 	})
 

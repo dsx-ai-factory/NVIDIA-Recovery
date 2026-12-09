@@ -298,7 +298,7 @@ flowchart LR
 
 A failure observation is published to Job Manager. Job Manager can also
 authorize recovery from an actionable Watcher anomaly on a running attempt.
-SAC waits for applicable `RESTARTED` Advice before issuing `requeuehold`.
+SAC waits for applicable `RESTARTED` Advice before issuing a requeue command.
 Job Manager evaluates retry limits and checkpoint
 progress stopping through the existing Advice model. `TERMINATED` Advice for
 an already-failed source converges without creating or canceling a successor.
@@ -316,7 +316,8 @@ the scheduler record.
 #### Restart advice
 
 Job Manager can publish `RESTARTED` while FAST attribution is pending.
-The nested recommendation's optional `finalized` field distinguishes an
+For blocking attribution, the nested recommendation's optional
+`finalized` field distinguishes an
 authorized held restart from a recommendation ready for constraint application
 and release. An empty FAST fallback can finalize a restart with no new
 exclusions. Older Advice that omits the field is ready to complete. See
@@ -341,6 +342,23 @@ command results, observed progress, and the terminal Advice disposition.
 Staged-restart events correlate source and successor attempts with the Advice
 generation and recovery sequence. Observed progress events identify waits for
 the FAST result or held successor and explain skipped constraint updates.
+
+#### Non-blocking attribution
+
+Job Manager resolves the attribution mode from the registered job's
+`attribution_mode` or the service default. SAC follows the mode carried on
+the Advice recommendation. A missing mode has blocking semantics. In
+`non_blocking` mode, SAC uses `scontrol requeue` and offers the successor to
+Slurm immediately. Recovery does not impose a hold or issue a release.
+
+On finalized Advice, SAC can apply exclusions when the same job's current
+attempt is unheld and pending for resources. SAC warns if the observed
+attempt differs from the expected successor. Slurm checks pending state
+when it applies the update. Once restart is observed, missed or
+unconfirmed exclusions are separate convergence reasons and do not make the
+restart fail. The Audit Trail and the attributed nodes record the exclusion
+outcome when evidence is available. See
+[ADR 0066](../decisions/0066-support-non-blocking-attribution.md).
 
 ### Terminate advice
 
@@ -369,10 +387,12 @@ it would require new producer intent in a new generation.
 ### Record terminal Advice outcomes
 
 SAC checks environment admission and Advice ownership before reporting a
-generation-scoped status. Expiration is handled before scheduler-record lookup,
-partition, mode, and attempt checks; other outcomes follow those checks.
-`CONVERGED` means fresh Slurm
-state satisfies the recommendation. `ABANDONED` is restricted to monotonic
+generation-scoped status. Legacy and blocking Advice check expiry before
+scheduler-record lookup, partition, mode, and attempt checks. Non-blocking
+restart Advice also checks scheduler state to distinguish an expired requeue
+authorization from an expired exclusion opportunity after restart.
+`CONVERGED` means fresh Slurm state satisfies the required recommendation.
+`ABANDONED` is restricted to monotonic
 evidence that the generation cannot converge, such as expiry, a stale attempt,
 a final target, or an already-running successor that cannot safely receive
 restart constraints. For unexpired Advice, missing scheduler records, future
@@ -401,8 +421,9 @@ generations created while SAC was unavailable. Durable Advice that became stale
 during the outage can appear once; SAC classifies it and later `only_active`
 polls exclude it. Expiration is a generation-scoped SAC policy based on
 `desired_state_changed_at`, with `created_at` as a mixed-version fallback. SAC
-records expired generations as `ABANDONED: ADVICE_EXPIRED`; Job Manager does
-not maintain a parallel age setting or silently hide them.
+records expired required work as `ABANDONED: ADVICE_EXPIRED`. After an observed
+non-blocking restart, expiry only closes the exclusion opportunity. Job Manager
+does not maintain a parallel age setting or silently hide expired Advice.
 
 Deploy this contract in dependency order: apply the additive Job Manager
 migration and deploy Job Manager first, then deploy API Gateway with the new

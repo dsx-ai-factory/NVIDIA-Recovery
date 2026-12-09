@@ -41,6 +41,7 @@ from recovery_libs.notifications_client import (
 )
 from recovery_libs.schema.anomaly_isolator.attribution import AnomalyAttributionResult
 from recovery_libs.schema.aps_spec.spec import (
+    AttributionMode,
     AutoResumeModeEnum,
     DagActionEnum,
     DagTriggerConditionEnum,
@@ -684,12 +685,12 @@ class JobManager:
 
         event_bus = self.config["service"].get("event_bus", {})
         attribution_enabled = self.config["service"].get("adi_attribution_request_emit_enabled", False)
-        if (
-            self._is_advice_management_enabled()
-            and self.adi_attribution_request_publisher is not None
-            and attribution_enabled
+        attribution_mode = self._effective_attribution_mode(record)
+        if self._is_advice_management_enabled() and (
+            attribution_mode == AttributionMode.NON_BLOCKING
+            or (self.adi_attribution_request_publisher is not None and attribution_enabled)
         ):
-            self._authorize_restart_before_attribution(record)
+            self._authorize_restart_before_attribution(record, attribution_mode)
         emit_attribution_request_if_needed(
             record,
             storage=self.storage,
@@ -701,8 +702,16 @@ class JobManager:
         )
         return application_intention_result
 
-    def _authorize_restart_before_attribution(self, record: SlurmJobExecutionRecord) -> None:
-        """Authorize a held restart from committed scheduler failure or Watcher evidence."""
+    def _effective_attribution_mode(self, record: SlurmJobExecutionRecord | None) -> AttributionMode:
+        """Resolve the attempt's configured override and Job Manager default."""
+        if record is not None and record.aps_spec is not None and record.aps_spec.attribution_mode is not None:
+            return record.aps_spec.attribution_mode
+        return AttributionMode(self.config["service"].get("default_attribution_mode", AttributionMode.BLOCKING))
+
+    def _authorize_restart_before_attribution(
+        self, record: SlurmJobExecutionRecord, attribution_mode: AttributionMode
+    ) -> None:
+        """Authorize a restart from committed scheduler failure or Watcher evidence."""
         effective_final = resolve_effective_final_state(record)
         observed_failure = effective_final == SlurmJobFinalStates.FAILED.value
         actionable_watcher = any(
@@ -726,6 +735,7 @@ class JobManager:
             on_advice_ready=self._begin_sequence_for_advice,
             allow_explicit_dag_abort=self._is_dag_support_enabled(),
             provisional_restart=True,
+            attribution_mode=attribution_mode,
             effective_final_state=effective_final,
         )
 
@@ -1238,6 +1248,7 @@ class JobManager:
                             get_previous_attempt=self._get_previous_attempt_status,
                             system_requeue_config=self._build_system_requeue_config(),
                             get_jobs=self._get_jobs_for_requeue_check,
+                            attribution_mode=self._effective_attribution_mode(attributed_record),
                             recovery_sequence_id=result_headers.get("recovery-sequence-id"),
                             on_persisted=self._maybe_send_recovery_notification,
                             on_advice_persisted=self.propagate_terminated_advice_for_dag_dependents,

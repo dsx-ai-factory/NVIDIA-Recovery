@@ -9,7 +9,7 @@ from typing import Any
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PositiveInt, model_validator
 
 from recovery_libs.schema.anomaly_isolator.exclusion_application import ExclusionApplicationStatus
-from recovery_libs.schema.aps_spec.spec import ApsSlurmJobSpec
+from recovery_libs.schema.aps_spec.spec import ApsSlurmJobSpec, AttributionMode
 from recovery_libs.schema.event_type import EventType
 from recovery_libs.schema.workflow_identity import CanonicalWorkflowID
 
@@ -491,6 +491,7 @@ class RecoverySequenceStatus(str, Enum):
 
 
 class RecoverySchedulerAction(str, Enum):
+    SLURM_REQUEUE = "slurm.requeue"
     SLURM_REQUEUE_HOLD = "slurm.requeue_hold"
     SLURM_UPDATE_CONSTRAINTS = "slurm.update_constraints"
     SLURM_RELEASE = "slurm.release"
@@ -632,6 +633,8 @@ class AdviceReconciliationReason(str, Enum):
     INVALID_RECOMMENDATION = "INVALID_RECOMMENDATION"
     UNSUPPORTED_RECOMMENDATION = "UNSUPPORTED_RECOMMENDATION"
     ADVICE_REJECTED = "ADVICE_REJECTED"
+    RESTARTED_WITHOUT_EXCLUSIONS = "RESTARTED_WITHOUT_EXCLUSIONS"
+    RESTARTED_EXCLUSIONS_UNCONFIRMED = "RESTARTED_EXCLUSIONS_UNCONFIRMED"
 
 
 class ResourceDetail(BaseModel):
@@ -725,6 +728,12 @@ class AdviceRecommendation(BaseModel):
     finalized: bool | None = Field(
         default=None,
         description="Whether the recommendation is complete. Omission preserves legacy finalized behavior.",
+    )
+    attribution_mode: AttributionMode | None = Field(
+        default=None,
+        serialization_alias="attributionMode",
+        validation_alias=AliasChoices("attributionMode", "attribution_mode"),
+        description="Effective attribution policy for this restart. Omission preserves blocking behavior.",
     )
     node_constraints: NodeConstraints | None = Field(
         default=None,

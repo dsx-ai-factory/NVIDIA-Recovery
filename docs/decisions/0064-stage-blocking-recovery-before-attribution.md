@@ -9,6 +9,9 @@ Date: 2026-12-07
 > status, so SAC can still finish an observed held successor. Attempts with
 > an existing attribution request claim retain the attribution-first path.
 
+[ADR 0066](0066-support-non-blocking-attribution.md) extends the staged flow to
+opted-in jobs that can requeue without a hold.
+
 ## Context
 
 In the current automatic Slurm failure-recovery path, Job Manager publishes

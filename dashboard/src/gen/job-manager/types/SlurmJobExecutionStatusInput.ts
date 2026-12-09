@@ -85,6 +85,8 @@ export interface SlurmJobExecutionStatusInput {
    *     environment (Optional[str]): The APS/NVIDIA Recovery environment that the job should be managed by, if not specified,
    *         the job will be managed by the "prod" environment.
    *     auto_resume_mode (Optional[AutoResumeModeEnum]): The auto resume mode for the job.
+   *     attribution_mode (Optional[AttributionMode]): Recovery attribution policy for the job.
+   *         An omitted, null, or empty value inherits the Job Manager default.
    *     max_requeue_times (Optional[PositiveInt]): The max number of requeue that will happen to the job. Only
    *         applicable when auto_resume_mode is set to REQUEUE. If not specified, the system wide max job attempt limit
    *         will be used. Note that the max requeue times will be capped at the system wide limit too.
@@ -107,7 +109,7 @@ export interface SlurmJobExecutionStatusInput {
    *         eligible for execution when all dependencies are met.
    *     dag_action (Optional[DagActionEnum]): The action to take on this job after all its dag_dependencies are
    *         satisfied. For example, RELEASE will release the job so it becomes eligible for scheduling.
-   * @example {"workflow_id":"workflow_id","environment":"environment","workflow_name":"workflow_name","log_file_paths_shared_across_attempts":false,"max_requeue_times":2,"anomaly_detection_config":{"log_based_timeout_threshold_trainingloop":9,"log_based_timeout_enabled":true,"log_based_timeout_threshold_pretraining":7,"log_based_crash_enabled":true},"auto_resume_mode":"singleton_dependency","requeue_on_completion":true,"nvrx":"nvrx","dag_action":"release","dag_dependencies":[{"trigger":"completed","target":{"name":"name","type":"name"}},{"trigger":"completed","target":{"name":"name","type":"name"}}]}
+   * @example {"workflow_id":"workflow_id","environment":"environment","attribution_mode":"blocking","workflow_name":"workflow_name","log_file_paths_shared_across_attempts":false,"max_requeue_times":2,"anomaly_detection_config":{"log_based_timeout_threshold_trainingloop":9,"log_based_timeout_enabled":true,"log_based_timeout_threshold_pretraining":7,"log_based_crash_enabled":true},"auto_resume_mode":"singleton_dependency","requeue_on_completion":true,"nvrx":"nvrx","dag_action":"release","dag_dependencies":[{"trigger":"completed","target":{"name":"name","type":"name"}},{"trigger":"completed","target":{"name":"name","type":"name"}}]}
    * @type object | undefined
    */
   aps_spec?: ApsSlurmJobSpecInput;

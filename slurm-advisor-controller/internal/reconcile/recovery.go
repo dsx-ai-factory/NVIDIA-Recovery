@@ -134,6 +134,8 @@ func recoveryOperationToProto(operation RecoveryOperation) pb.RecoveryOperation 
 
 func schedulerActionToProto(action SchedulerActionName) pb.RecoverySchedulerAction {
 	switch action {
+	case SchedulerActionRequeue:
+		return pb.RecoverySchedulerAction_RECOVERY_SCHEDULER_ACTION_SLURM_REQUEUE
 	case SchedulerActionRequeueHold:
 		return pb.RecoverySchedulerAction_RECOVERY_SCHEDULER_ACTION_SLURM_REQUEUE_HOLD
 	case SchedulerActionUpdateConstraints:

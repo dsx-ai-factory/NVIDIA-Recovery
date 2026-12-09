@@ -27,6 +27,10 @@ type JobMutator interface {
 	JobRelease(ctx context.Context, jobID string) error
 	JobSignal(ctx context.Context, jobID, signal string) error
 	JobNodeUpdate(ctx context.Context, jobID string, exclusions, inclusions []string, nodeCount int) error
+	// JobUpdatePendingExclusions updates the pending job's exclusions.
+	JobUpdatePendingExclusions(ctx context.Context, jobID string, exclusions []string) error
+	// JobRequeue restarts the job without placing a hold.
+	JobRequeue(ctx context.Context, jobID string) error
 	JobRequeueHold(ctx context.Context, jobID string) error
 	JobUpdateEligibleNow(ctx context.Context, jobID string) error
 }

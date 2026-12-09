@@ -14,4 +14,4 @@ export const recordRecoveryMilestoneResponseSchema2 = recordRecoveryMilestoneSta
 
 export const recordRecoveryMilestoneErrorSchema = recordRecoveryMilestoneStatus422Schema
 
-export const recordRecoveryMilestoneBodySchema = recordRecoveryMilestoneRequestSchema.meta({ examples: [{"completedAt":"2000-01-23T04:56:07.000+00:00","idempotencyKey":"idempotencyKey","action":"slurm.requeue_hold","sequenceId":"sequenceId","operation":"restart","outcome":"planned","completesSequence":true}] })
+export const recordRecoveryMilestoneBodySchema = recordRecoveryMilestoneRequestSchema.meta({ examples: [{"completedAt":"2000-01-23T04:56:07.000+00:00","idempotencyKey":"idempotencyKey","action":"slurm.requeue","sequenceId":"sequenceId","operation":"restart","outcome":"planned","completesSequence":true}] })

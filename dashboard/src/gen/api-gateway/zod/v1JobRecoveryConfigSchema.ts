@@ -20,4 +20,5 @@ export const v1JobRecoveryConfigSchema = z.object({
   dagAction: jobRecoveryConfigDagActionSchema.optional().default('DAG_ACTION_UNSPECIFIED').describe('Action to apply after all DAG dependencies are satisfied.'),
   environment: z.string().optional().describe('Optional APS routing environment preserved exactly from the scheduler job.'),
   logFilePathsSharedAcrossAttempts: z.boolean().optional().describe('Whether requeued attempts intentionally write to the same log files.'),
+  attributionMode: z.string().optional().describe('Explicit job-level attribution policy, either blocking or non_blocking.\nAn omitted or empty value uses the service default.'),
 }).describe('JobRecoveryConfig contains typed recovery policy for scheduler jobs.')

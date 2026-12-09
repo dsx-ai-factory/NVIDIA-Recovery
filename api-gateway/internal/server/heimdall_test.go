@@ -314,9 +314,9 @@ func TestRecordRecoveryMilestoneValidation(t *testing.T) {
 		completesSequence := true
 		return &pb.RecordRecoveryMilestoneRequest{
 			SequenceId:        "0198b9cf-4ce7-72ad-bd18-9ba8938ee2eb",
-			IdempotencyKey:    "release-1234-3-1",
+			IdempotencyKey:    "requeue-1234-3-1",
 			Operation:         pb.RecoveryOperation_RECOVERY_OPERATION_RESTART,
-			Action:            pb.RecoverySchedulerAction_RECOVERY_SCHEDULER_ACTION_SLURM_RELEASE,
+			Action:            pb.RecoverySchedulerAction_RECOVERY_SCHEDULER_ACTION_SLURM_REQUEUE,
 			Outcome:           pb.RecoverySchedulerActionOutcome_RECOVERY_SCHEDULER_ACTION_OUTCOME_SUCCESS,
 			CompletesSequence: &completesSequence,
 			CompletedAt:       timestamppb.New(time.Date(2026, 8, 18, 1, 2, 4, 0, time.UTC)),

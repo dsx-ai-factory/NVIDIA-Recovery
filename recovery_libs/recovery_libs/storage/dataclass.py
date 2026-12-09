@@ -1203,6 +1203,8 @@ class AdviceRecord(DataClassBase):
     advice_state: Mapped[str | None] = mapped_column(String(32), default=None, kw_only=True)
     # NULL preserves the ready-to-complete behavior of older recommendations.
     finalized: Mapped[bool | None] = mapped_column(Boolean, default=None, kw_only=True)
+    # NULL preserves the blocking behavior of older recommendations.
+    attribution_mode: Mapped[str | None] = mapped_column(String(16), default=None, kw_only=True)
     # The first provisional revision bounds which historical requeue outcomes can fence this restart.
     restart_provisional_generation: Mapped[int | None] = mapped_column(Integer, default=None, kw_only=True)
 

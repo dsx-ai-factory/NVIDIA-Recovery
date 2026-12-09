@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from recovery_libs.advice import build_terminal_advice, check_max_requeue_reached, ensure_slurm_scheduler_metadata
 from recovery_libs.audit import AuditBuffer, ProducerEvent
 from recovery_libs.schema.anomaly_isolator.attribution import AnomalyAttributionResult
-from recovery_libs.schema.aps_spec.spec import AutoResumeModeEnum
+from recovery_libs.schema.aps_spec.spec import AttributionMode, AutoResumeModeEnum
 from recovery_libs.schema.event_type import EventType
 from recovery_libs.schema.job_manager.job_identity import generate_heimdall_job_id
 from recovery_libs.schema.job_manager.models import (
@@ -607,6 +607,7 @@ def create_terminal_advice_for_job(
     status: SlurmJobExecutionStatus | None = None,
     anomaly_attribution: AnomalyAttributionResult | None = None,
     finalized: bool | None = None,
+    attribution_mode: AttributionMode | None = None,
     finalize_restart: bool = False,
     exclusion_stickiness_enabled: bool = False,
     get_previous_attempt: GetPreviousAttemptStatus | None = None,
@@ -616,8 +617,11 @@ def create_terminal_advice_for_job(
     """Build and persist terminal advice, recording its cause once per job attempt.
 
     ``finalized`` sets the incoming recommendation's field. Use ``False`` to
-    authorize a held restart while FAST attribution is pending, ``True`` for a
+    authorize a restart while FAST attribution is pending, ``True`` for a
     complete recommendation, or ``None`` to leave the field unspecified.
+
+    ``attribution_mode`` sets whether the restart creates a held or immediately
+    schedulable successor. Storage keeps the mode of an existing recommendation.
 
     ``finalize_restart`` tells storage that the write carries a matching FAST
     result. With ``finalized=None``, storage checks the current row under lock
@@ -651,6 +655,8 @@ def create_terminal_advice_for_job(
             get_previous_attempt=get_previous_attempt,
         )
         advice_payload.advice.finalized = finalized
+        if advice_payload.advice.state == AdviceState.RESTARTED:
+            advice_payload.advice.attribution_mode = attribution_mode
         # Stamp scheduler=slurm so the controller treats JM-authored advice as owned
         # even before it registers the job. TODO(multi-scheduler): derive per-job / drop
         # once ordering is fixed -- see TD-20260706-advice-scheduler-metadata-hardcoded-slurm.
@@ -726,6 +732,7 @@ def maybe_persist_requeue_terminal_advice(
     on_advice_persisted: AdvicePersistedCallback | None = None,
     allow_explicit_dag_abort: bool = False,
     provisional_restart: bool = False,
+    attribution_mode: AttributionMode | None = None,
     effective_final_state: str | None = None,
     on_advice_ready: AdviceReadyCallback | None = None,
 ) -> None:
@@ -787,11 +794,9 @@ def maybe_persist_requeue_terminal_advice(
         if status.state == SlurmJobFinalStates.REQUEUED.value:
             return
         latest = storage.read_job_record(job_id=job_record.job_id)
-        if (
-            latest is None
-            or latest.job_attempt_index != job_record.job_attempt_index
-            or latest.attribution_request_emitted
-        ):
+        if latest is None or latest.job_attempt_index != job_record.job_attempt_index:
+            return
+        if latest.attribution_request_emitted and attribution_mode != AttributionMode.NON_BLOCKING:
             # A previously claimed request cannot be dispatched again. Leave
             # its result to the existing attribution-first path.
             return
@@ -826,7 +831,7 @@ def maybe_persist_requeue_terminal_advice(
         if written is not None and on_persisted is not None:
             on_persisted(job_record, written)
     elif provisional_restart:
-        create_terminal_advice_for_job(
+        written = create_terminal_advice_for_job(
             storage,
             audit_buffer=audit_buffer,
             job_id=job_record.job_id,
@@ -835,9 +840,12 @@ def maybe_persist_requeue_terminal_advice(
             audit_reason="RESTART_AUTHORIZED_WAITING_FOR_FAST_ATTRIBUTION",
             status=status,
             finalized=False,
+            attribution_mode=attribution_mode,
             on_advice_persisted=on_advice_persisted,
             on_advice_ready=on_advice_ready,
         )
+        if written is not None and on_persisted is not None and attribution_mode == AttributionMode.NON_BLOCKING:
+            on_persisted(job_record, written)
 
 
 def maybe_persist_job_released_terminal_advice_from_attribution(
@@ -849,6 +857,7 @@ def maybe_persist_job_released_terminal_advice_from_attribution(
     get_previous_attempt: GetPreviousAttemptStatus,
     system_requeue_config: SystemRequeueConfig,
     get_jobs: GetJobsBatch,
+    attribution_mode: AttributionMode | None = None,
     recovery_sequence_id: str | None = None,
     on_persisted: TerminalAdviceCallback | None = None,
     on_advice_persisted: AdvicePersistedCallback | None = None,
@@ -908,6 +917,7 @@ def maybe_persist_job_released_terminal_advice_from_attribution(
         )
     )
     provisional = existing_record is not None and existing_record.finalized is False
+    existing_mode = existing_record.attribution_mode if existing_record is not None else None
     if provisional:
         if not matches_request:
             return
@@ -939,13 +949,18 @@ def maybe_persist_job_released_terminal_advice_from_attribution(
         audit_reason=requeue_reason,
         status=status,
         anomaly_attribution=attribution,
+        attribution_mode=attribution_mode,
         finalize_restart=matches_request and terminal_advice is JobTerminalAdvice.JOB_RELEASED,
         exclusion_stickiness_enabled=exclusion_stickiness_enabled,
         get_previous_attempt=get_previous_attempt,
         on_advice_persisted=on_advice_persisted,
         on_advice_ready=on_advice_ready,
     )
-    if written is not None and on_persisted is not None:
+    if (
+        written is not None
+        and on_persisted is not None
+        and not (provisional and existing_mode == AttributionMode.NON_BLOCKING)
+    ):
         on_persisted(job_record, written)
 
 

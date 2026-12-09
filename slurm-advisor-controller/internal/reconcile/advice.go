@@ -36,6 +36,8 @@ type AdviceTerminalOutcome struct {
 	RecoverySequenceID string
 	// SuccessorAttempt identifies the intended successor of a staged restart.
 	SuccessorAttempt *int32
+	// RequestedExclusions identifies the nodes covered by an opportunistic outcome.
+	RequestedExclusions []string
 	// Disposition identifies the terminal lifecycle outcome.
 	Disposition pb.AdviceReconciliationDisposition
 	// Reason explains why the generation reached its terminal outcome.
@@ -117,13 +119,26 @@ func (c *Controller) reconcileAdviceItem(ctx context.Context, snapshot Controlle
 		if reason, ok := c.ownershipSkip(advice); ok {
 			return skippedAdviceResult(advice, reason)
 		}
-		if adviceIsStale(advice, snapshot.ObservedAt, c.Options.AdviceMaxAge) {
+		job, ok := jobsByID[advice.GetJobId()]
+		nonBlocking := isNonBlockingRestart(advice)
+		live := false
+		if nonBlocking && ok {
+			// Prefer squeue for the current attempt's policy and placement state.
+			if active, found := snapshot.ActiveJobs[jobAttemptRef(job)]; found {
+				job, live = active, true
+			}
+		}
+		expired := adviceIsStale(advice, snapshot.ObservedAt, c.Options.AdviceMaxAge)
+		confirmed := nonBlocking && priorNonBlockingRestartConfirmed(advice)
+		if expired && (!nonBlocking || (!confirmed && (!ok || !restartObserved(advice, job)))) {
 			return terminalAdviceResult(advice, AdviceSkipStaleAdvice,
 				pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_ABANDONED,
 				pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_EXPIRED)
 		}
-		job, ok := jobsByID[advice.GetJobId()]
 		if !ok {
+			if confirmed {
+				return completeNonBlockingRestartWithoutSuccessor(advice, expired, &application)
+			}
 			return skippedAdviceResult(advice, AdviceSkipMissingSnapshotJob)
 		}
 		if len(c.Options.PartitionAllowlist) > 0 && !slices.Contains(c.Options.PartitionAllowlist, job.Partition) {
@@ -135,6 +150,10 @@ func (c *Controller) reconcileAdviceItem(ctx context.Context, snapshot Controlle
 			return skippedAdviceResult(advice, AdviceSkipIgnoredJob)
 		}
 		workCtx, cancelItem = timeoutContext(ctx, c.Options.AdviceItemTimeout)
+		if nonBlocking {
+			application.recoverySpan.SetMode(mode)
+			return c.applyNonBlockingRestart(workCtx, advice, job, mode, live, expired, observation, &application)
+		}
 		return c.applyAdviceForJob(workCtx, advice, job, mode, observation, &application)
 	}()
 	for _, skip := range result.Skips {
@@ -548,14 +567,15 @@ func terminalAdviceResult(
 	return AdviceSyncResult{
 		Skips: []AdviceSkip{adviceSkip(advice, skipReason)},
 		TerminalOutcomes: []AdviceTerminalOutcome{{
-			AdviceID:           advice.GetHeimdallJobId(),
-			JobID:              advice.GetJobId(),
-			AttemptIndex:       advice.GetAttemptIndex(),
-			Generation:         generation,
-			RecoverySequenceID: advice.GetRecoveryContext().GetSequenceId(),
-			SuccessorAttempt:   stagedRestartSuccessor(advice),
-			Disposition:        disposition,
-			Reason:             reason,
+			AdviceID:            advice.GetHeimdallJobId(),
+			JobID:               advice.GetJobId(),
+			AttemptIndex:        advice.GetAttemptIndex(),
+			Generation:          generation,
+			RecoverySequenceID:  advice.GetRecoveryContext().GetSequenceId(),
+			SuccessorAttempt:    stagedRestartSuccessor(advice),
+			RequestedExclusions: requestedOpportunisticExclusions(advice),
+			Disposition:         disposition,
+			Reason:              reason,
 		}},
 	}, nil
 }
@@ -581,15 +601,16 @@ func (c *Controller) publishAdviceTerminalOutcomes(
 		} else {
 			observeAdviceStatusPublication(observation, outcome.Disposition, outcome.Reason, ObservationOutcomeSuccess)
 			c.auditObserver().ObserveAdviceTerminalStatus(AdviceTerminalStatusObservation{
-				AdviceID:           outcome.AdviceID,
-				JobID:              outcome.JobID,
-				AttemptIndex:       outcome.AttemptIndex,
-				Generation:         outcome.Generation,
-				RecoverySequenceID: outcome.RecoverySequenceID,
-				SuccessorAttempt:   outcome.SuccessorAttempt,
-				Disposition:        outcome.Disposition,
-				Reason:             outcome.Reason,
-				ObservedAt:         observedAt.UTC(),
+				AdviceID:            outcome.AdviceID,
+				JobID:               outcome.JobID,
+				AttemptIndex:        outcome.AttemptIndex,
+				Generation:          outcome.Generation,
+				RecoverySequenceID:  outcome.RecoverySequenceID,
+				SuccessorAttempt:    outcome.SuccessorAttempt,
+				RequestedExclusions: outcome.RequestedExclusions,
+				Disposition:         outcome.Disposition,
+				Reason:              outcome.Reason,
+				ObservedAt:          observedAt.UTC(),
 			})
 		}
 	}
@@ -628,7 +649,8 @@ func blockedRestartRetry(advice *pb.Advice) pb.AdviceReconciliationReason {
 
 func stagedRestartSuccessor(advice *pb.Advice) *int32 {
 	recommendation := advice.GetAdvice()
-	if recommendation.GetState() != pb.AdviceState_ADVICE_STATE_RESTARTED || recommendation.Finalized == nil {
+	if recommendation.GetState() != pb.AdviceState_ADVICE_STATE_RESTARTED ||
+		(recommendation.Finalized == nil && !isNonBlockingRestart(advice)) {
 		return nil
 	}
 	successor := advice.GetAttemptIndex() + 1

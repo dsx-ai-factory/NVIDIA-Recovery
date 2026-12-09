@@ -7,7 +7,7 @@ import type { RecoverySchedulerActionKey } from './RecoverySchedulerAction'
 import type { RecoverySchedulerActionOutcomeKey } from './RecoverySchedulerActionOutcome'
 
 /**
- * @example {"completedAt":"2000-01-23T04:56:07.000+00:00","idempotencyKey":"idempotencyKey","action":"slurm.requeue_hold","sequenceId":"sequenceId","operation":"restart","outcome":"planned","completesSequence":true}
+ * @example {"completedAt":"2000-01-23T04:56:07.000+00:00","idempotencyKey":"idempotencyKey","action":"slurm.requeue","sequenceId":"sequenceId","operation":"restart","outcome":"planned","completesSequence":true}
  * @type object
  */
 export interface RecordRecoveryMilestoneRequest {

@@ -462,6 +462,13 @@ export function JobDetails({
               {job?.aps_spec?.max_requeue_times ?? "None"}
             </Section.Item>
           )}
+          <Section.Item label="Attribution Mode">
+            {job?.aps_spec?.attribution_mode === "non_blocking"
+              ? "Non-blocking"
+              : job?.aps_spec?.attribution_mode === "blocking"
+                ? "Blocking"
+                : "Service default"}
+          </Section.Item>
         </Section.Row>
       </Section>
       <Section

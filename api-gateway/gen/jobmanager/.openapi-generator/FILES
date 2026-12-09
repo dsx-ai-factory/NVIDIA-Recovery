@@ -16,6 +16,7 @@ model_application_intention_desired_state.go
 model_application_intention_input.go
 model_aps_slurm_job_spec_input.go
 model_aps_slurm_job_spec_output.go
+model_attribution_mode.go
 model_auto_resume_mode_enum.go
 model_dag_action_enum.go
 model_dag_dependency_reason_code_enum.go
