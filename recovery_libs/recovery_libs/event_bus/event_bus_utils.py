@@ -41,7 +41,7 @@ class RabbitMQConsumerConfig:
     routing_keys: list[str]
     callback_func: Callable[
         [
-            pika.channel.Channel,
+            pika.adapters.blocking_connection.BlockingChannel,
             pika.spec.Basic.Deliver,
             pika.spec.BasicProperties,
             bytes,
