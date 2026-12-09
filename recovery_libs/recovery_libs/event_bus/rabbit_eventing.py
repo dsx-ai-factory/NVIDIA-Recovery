@@ -198,8 +198,8 @@ def publish_message(
     channel: pika.adapters.blocking_connection.BlockingChannel,
     exchange_name: str,
     routing_key: str,
-    message_body: str,
-    properties: pika.spec.BasicProperties = None,
+    message_body: str | bytes,
+    properties: pika.spec.BasicProperties | None = None,
 ):
     """Publishes a message to an exchange.
 
@@ -207,7 +207,7 @@ def publish_message(
         channel (pika.adapters.blocking_connection.BlockingChannel): The channel to use for publishing.
         exchange_name (str): The name of the exchange.
         routing_key (str): The routing key to use for publishing.
-        message_body (str): The message body in JSON format.
+        message_body (str | bytes): The message body in JSON format.
         properties (pika.BasicProperties, optional): Properties for the message. Defaults to None.
 
     Raises:
@@ -233,7 +233,7 @@ def publish_message_with_response(
     routing_key: str,
     message_body: str,
     response_key: str,
-    properties: pika.spec.BasicProperties = None,
+    properties: pika.spec.BasicProperties | None = None,
 ):
     """Publishes a message specifiying a response queue and returns the request identifying correlation id.
 
@@ -301,7 +301,16 @@ def consume_messages(
 def consume_multiple_messages(
     channel: pika.adapters.blocking_connection.BlockingChannel,
     queue_callbacks: dict[
-        str, Callable[[pika.channel.Channel, pika.spec.Basic.Deliver, pika.spec.BasicProperties, bytes], None]
+        str,
+        Callable[
+            [
+                pika.adapters.blocking_connection.BlockingChannel,
+                pika.spec.Basic.Deliver,
+                pika.spec.BasicProperties,
+                bytes,
+            ],
+            None,
+        ],
     ],
     auto_ack: bool = True,
 ) -> None:

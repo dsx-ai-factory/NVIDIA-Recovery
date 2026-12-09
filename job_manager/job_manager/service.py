@@ -12,7 +12,7 @@ from collections.abc import Callable
 from copy import copy
 from datetime import UTC, datetime, timedelta
 from enum import Enum
-from typing import Any
+from typing import Any, cast
 
 import pika
 import uuid6
@@ -1129,7 +1129,7 @@ class JobManager:
         None,
     ]:
         def process_anomaly_isolator_message(
-            channel: pika.channel,
+            channel: pika.adapters.blocking_connection.BlockingChannel,
             method: pika.spec.Basic.Deliver,
             properties: pika.spec.BasicProperties,
             body: bytes,
@@ -1214,7 +1214,7 @@ class JobManager:
 
     def _redeliver_anomaly_attribution_result(
         self,
-        channel: pika.channel,
+        channel: pika.adapters.blocking_connection.BlockingChannel,
         method: pika.spec.Basic.Deliver,
         properties: pika.spec.BasicProperties,
         body: bytes,
@@ -1234,7 +1234,7 @@ class JobManager:
 
     def _redeliver_message(
         self,
-        channel: pika.channel,
+        channel: pika.adapters.blocking_connection.BlockingChannel,
         method: pika.spec.Basic.Deliver,
         properties: pika.spec.BasicProperties,
         body: bytes,
@@ -1256,11 +1256,12 @@ class JobManager:
 
         retry_properties = copy(properties)
         retry_properties.headers = {**headers, "message_delivery_times": delivery_times + 1}
+        # A broker delivery includes its exchange name, including the empty default exchange.
         rabbitmq.publish_message(
             channel=channel,
-            exchange_name=method.exchange,
+            exchange_name=cast(str, method.exchange),
             routing_key=routing_key,
-            message_body=body,  # type: ignore[arg-type]
+            message_body=body,
             properties=retry_properties,
         )
         return True
@@ -1497,7 +1498,7 @@ class JobManager:
         None,
     ]:
         def process_watcher_job_events(
-            channel: pika.channel,
+            channel: pika.adapters.blocking_connection.BlockingChannel,
             method: pika.spec.Basic.Deliver,
             properties: pika.spec.BasicProperties,
             body: bytes,
