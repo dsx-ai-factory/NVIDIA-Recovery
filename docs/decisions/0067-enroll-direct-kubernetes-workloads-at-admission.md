@@ -32,8 +32,9 @@ preserve explicit overrides, and support a configurable exclusion cap. A
 responding mutator rejects malformed values, unsupported configurations, and
 opted-in workloads it cannot instrument.
 
-Use the qualified Workload-Map definitions to locate Pod templates. Allocate a
-Recovery-owned exclusion key per creation, including for generated names.
+Use the qualified Workload-Map definitions to locate Pod templates. Admission
+allocates a fresh Recovery job UUID and a Recovery-owned exclusion key per
+creation, including for generated names.
 Reject conflicting Recovery instrumentation. For every enrolled workload, add
 a required `DoesNotExist` expression for that key to each nonempty node selector
 term, even when the workload opts out of failed-node exclusion.
@@ -49,13 +50,17 @@ Enrollment is create-time only. Reject updates that enable exclusion after
 creation. Validate against late opt-in and protect the exclusion key and
 required instrumentation on updates. UPDATE validation must allow native
 suspend and resume operations that leave Recovery policy and instrumentation
-intact. Before authorizing recovery, the
-enrollment reconciler verifies admission instrumentation, persisted policy,
-and every applicable template. It requires the live Kubernetes UID to match
-`workload_uid` in the corresponding job's scheduler metadata. An opted-in
-workload that missed admission remains unmanaged for that UID and requires a
-new submission to enroll. When the reconciler observes an unmanaged opt-in, it
-emits a workload-associated Kubernetes Event explaining why Recovery is inactive.
+intact. Discovery records the persisted workload's Kubernetes UID as
+`scheduler_metadata.workload_uid` on the corresponding job record. Before
+authorizing recovery, the reconciler verifies enrollment instrumentation,
+persisted policy, and every applicable template. It requires the live job UUID
+and Kubernetes UID to match the job record. This prevents applying an existing
+job record to a different workload that carries the same job UUID.
+
+An opted-in workload with missing or incomplete enrollment instrumentation
+stays unmanaged for that UID and requires a new submission to enroll. The
+reconciler emits a workload-associated `RecoveryUnmanaged` Event when it
+observes the workload.
 
 Admission accepts an explicit zero or an omitted restart budget. The recovery
 policy layer resolves the effective budget. An enrolled workload with an
@@ -74,12 +79,14 @@ reason to deduplicate while the Event exists.
   generated names, and preserved placement on initial and replacement Pods.
   Verify that exclusion-disabled workloads receive the affinity at CREATE
   and that an UPDATE cannot enable exclusion.
-  Create an opted-in workload during a webhook outage. After Recovery returns,
-  verify the same UID stays unmanaged and receives the unmanaged Event.
+  Submit an opted-in workload without enrollment instrumentation during a
+  webhook outage. After Recovery returns, verify the same UID stays unmanaged
+  and receives the unmanaged Event.
   If a final CREATE validator is installed, repeat with only the mutator
   unavailable. Verify that suspend and resume pass UPDATE validation.
-  Verify that late opt-in, a mismatch with `workload_uid` in scheduler
-  metadata, and missing instrumentation cannot authorize recovery.
+  Verify that late opt-in and missing instrumentation cannot authorize recovery.
+  Verify that a workload carrying an existing job UUID fails authorization
+  when its Kubernetes UID differs from the recorded `workload_uid`.
 - **Policy.** Choose metadata keys, allowed controller settings, the cap
   default and exhaustion behavior, and which other policy edits or opt-out
   are allowed.
