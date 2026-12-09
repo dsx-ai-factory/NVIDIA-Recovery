@@ -14,6 +14,7 @@ NVIDIA Recovery has three production Go modules and a test-only qualification mo
 | `api-gateway/` | Scheduler-neutral public HTTP and gRPC service facade and generated API bindings. |
 | `advice-operator/` | Kubernetes Advice CRD API and reconciliation controller. |
 | `slurm-advisor-controller/` | Slurm adapter and level-based recovery controller. |
+| `kubernetes-job-controller/` | Read-only Kubernetes workload discovery and metadata publication. |
 | `tests/workload_map/` | Offline Workload-Map SDK qualification probe; checked with `make verify-workload-map`. |
 
 Advice Operator is included in shared Go verification and release source archives.

@@ -11,7 +11,7 @@ E2E_PROFILE ?= advisor-act
 SLINKY_SLURM_IMAGE ?= ghcr.io/slinkyproject/sackd:25.05-ubuntu24.04@sha256:dd1f0b6030229b3d602e3d80e6d50cc4f9fd17b325312521dfa07376fffc7569
 SLURM_ADVISOR_CONTROLLER_SLURM_IMAGE ?= $(SLINKY_SLURM_IMAGE)
 # Verify all supported Go modules by default. GO_PACKAGES can select a subset.
-GO_PACKAGES ?= api-gateway advice-operator slurm-advisor-controller
+GO_PACKAGES ?= api-gateway advice-operator slurm-advisor-controller kubernetes-job-controller
 GO_PACKAGE_ARGS = $(foreach package,$(GO_PACKAGES),--package $(package))
 GO_TEST_ARGS ?=
 GO_TOOLS_BIN ?= $(CURDIR)/.cache/go-tools/bin
@@ -26,7 +26,7 @@ export IMAGE_PREFIX
 export IMAGE_TAG
 export PLATFORMS
 
-.PHONY: build-go build-advice-operator test-advice-operator-integration test-advice-operator-image check-generated check-generated-api-gateway-bindings check-generated-go check-slurm-watchdog-deps check-tidy-go format-python generate-api-gateway-bindings generate-go install-go-tools lint lint-buf lint-go lint-python lint-typescript test test-go test-go-race test-nightly-selection-contract test-python test-typescript test-unit test-slurm-advisor-controller-chart-e2e test-slurm-advisor-controller-image test-slurm-advisor-controller-systemd test-slurm-advisor-harness tidy-go verify-go vet-go
+.PHONY: build-go build-advice-operator test-advice-operator-integration test-advice-operator-image check-generated check-generated-api-gateway-bindings check-generated-go check-slurm-watchdog-deps check-tidy-go format-python generate-api-gateway-bindings generate-go install-go-tools lint lint-buf lint-go lint-python lint-typescript test test-go test-go-envtest test-go-race test-nightly-selection-contract test-python test-typescript test-unit test-slurm-advisor-controller-chart-e2e test-slurm-advisor-controller-image test-slurm-advisor-controller-systemd test-slurm-advisor-harness tidy-go verify-go vet-go
 
 lint: format-python lint-python lint-go lint-buf check-generated lint-typescript
 
@@ -89,6 +89,9 @@ test-go:
 
 test-go-race:
 	scripts/ci/test-go.sh $(GO_PACKAGE_ARGS) -- -race
+
+test-go-envtest:
+	scripts/ci/test-go-envtest.sh
 
 vet-go:
 	scripts/ci/vet-go.sh $(GO_PACKAGE_ARGS)
