@@ -144,6 +144,7 @@ from job_manager.storage_utils import (
 )
 
 MESSAGE_MAX_DELIVERY_TIMES = 5
+_ATTRIBUTION_PERSISTED_HEADER = "attribution-persisted"
 DEFAULT_MESSAGE_DELIVERY_RETRY_DELAY = 30
 SLURM_JOB_FINAL_STATE_SET = {s.value for s in SlurmJobFinalStates}
 
@@ -1177,30 +1178,42 @@ class JobManager:
                         )
                         return
 
-                    # Reconcile the cancellation guard before these writes so
-                    # delayed redelivery cannot duplicate attribution data.
-                    for job_execution_error, node_events in res.node_attributions.items():
-                        self.attribution_storage.store_attribution(job_execution_error, node_events)  # type: ignore[arg-type]
-                    for job_execution_error, global_events in res.global_attributions.items():
-                        self.attribution_storage.store_attribution(job_execution_error, global_events)  # type: ignore[arg-type]
+                    headers = properties.headers or {}
+                    if headers.get(_ATTRIBUTION_PERSISTED_HEADER) is not True:
+                        for job_execution_error, node_events in res.node_attributions.items():
+                            self.attribution_storage.store_attribution(job_execution_error, node_events)  # type: ignore[arg-type]
+                        for job_execution_error, global_events in res.global_attributions.items():
+                            self.attribution_storage.store_attribution(job_execution_error, global_events)  # type: ignore[arg-type]
 
-                    logger.info(
-                        f"Successfully persisted the anomaly attribution for job {res.job_id} result in the database."
-                    )
+                        logger.info(
+                            f"Successfully persisted the anomaly attribution for job {res.job_id} result in the database."
+                        )
 
                     if self._is_advice_management_enabled() and not application_intention_result.blocks_recovery:
-                        maybe_persist_job_released_terminal_advice_from_attribution(
-                            self.storage,
-                            res,
-                            audit_buffer=self.audit_buffer,
-                            exclusion_stickiness_enabled=self._is_exclusion_node_stickiness_enabled(),
-                            get_previous_attempt=self._get_previous_attempt_status,
-                            system_requeue_config=self._build_system_requeue_config(),
-                            get_jobs=self._get_jobs_for_requeue_check,
-                            on_persisted=self._maybe_send_recovery_notification,
-                            on_advice_persisted=self.propagate_terminated_advice_for_dag_dependents,
-                            on_advice_ready=self._begin_sequence_for_advice,
-                        )
+                        try:
+                            maybe_persist_job_released_terminal_advice_from_attribution(
+                                self.storage,
+                                res,
+                                audit_buffer=self.audit_buffer,
+                                exclusion_stickiness_enabled=self._is_exclusion_node_stickiness_enabled(),
+                                get_previous_attempt=self._get_previous_attempt_status,
+                                system_requeue_config=self._build_system_requeue_config(),
+                                get_jobs=self._get_jobs_for_requeue_check,
+                                on_persisted=self._maybe_send_recovery_notification,
+                                on_advice_persisted=self.propagate_terminated_advice_for_dag_dependents,
+                                on_advice_ready=self._begin_sequence_for_advice,
+                            )
+                        except RecoveryStorageException:
+                            # Attribution rows already committed. Retain the original
+                            # result to retry the Advice without inserting those rows again.
+                            retry_properties = copy(properties)
+                            retry_properties.headers = {**headers, _ATTRIBUTION_PERSISTED_HEADER: True}
+                            logger.exception(
+                                "Retrying Advice persistence for attribution result for job %s", res.job_id
+                            )
+                            self._redeliver_anomaly_attribution_result(channel, method, retry_properties, body, res)
+                            span.set_status(Status(StatusCode.ERROR, "Advice persistence requires retry."))
+                            return
 
                     span.set_status(StatusCode.OK)
                 except Exception as e:

@@ -1748,6 +1748,49 @@ class TestJobManager(unittest.TestCase):
         self._job_manager.attribution_storage.store_attribution.assert_called_once()
         restart.assert_called_once()
 
+    def test_transient_attribution_advice_write_failure_retries_without_storing_attribution_twice(self):
+        """A FAST result survives an Advice write failure after attribution commits."""
+        attribution = create_example_anoamly_attribution_result(node_count=1)
+        attempt = create_example_slurm_job_record(
+            job_id=attribution.job_id,
+            attempt_index=attribution.job_attempt_index,
+            state="FAILED",
+            auto_resume_mode=AutoResumeModeEnum.REQUEUE,
+        )
+        self._config["service"]["advice_management_enabled"] = True
+        storage = self._job_manager.storage
+        storage.read_job_record.return_value = attempt
+        storage.read_job_records.return_value = ([attempt], 1)
+        storage.read_application_intention.return_value = None
+        written_advice = []
+
+        def upsert(record, **_kwargs):
+            if storage.upsert_advice.call_count == 1:
+                raise RecoveryStorageException("temporary Advice write failure")
+            written_advice.append(record)
+            return record, True, None
+
+        storage.upsert_advice.side_effect = upsert
+        channel = MagicMock()
+        method = MagicMock(exchange="aie_eventbus_exchange")
+        body = attribution.to_json().encode()
+        callback = self._job_manager.get_anomaly_isolator_message_callback()
+        callback(channel, method, pika.spec.BasicProperties(), body)
+
+        self._job_manager.attribution_storage.store_attribution.assert_called_once()
+        storage.upsert_advice.assert_called_once()
+        channel.basic_publish.assert_called_once()
+        published = channel.basic_publish.call_args.kwargs
+        self.assertEqual(published["body"], body)
+        self.assertEqual(published["routing_key"], "test_dead_letter")
+        callback(channel, method, published["properties"], published["body"])
+
+        self._job_manager.attribution_storage.store_attribution.assert_called_once()
+        channel.basic_publish.assert_called_once()
+        self.assertEqual(len(written_advice), 1)
+        self.assertEqual(written_advice[0].advice_state, AdviceState.RESTARTED.value)
+        self.assertEqual(written_advice[0].node_exclusions, ["test_node_0"])
+
     def test_application_intention_retry_remains_pending_beyond_watcher_limit(self):
         """An exact attribution result is retained until reconciliation can complete."""
         attribution_result = create_example_anoamly_attribution_result()
