@@ -223,8 +223,24 @@ def _normalize_job_upsert_timestamps(job_record: SlurmJobExecutionRecord) -> Non
             raise RecoveryStorageInputValidationError(str(error)) from error
 
 
-_KUBERNETES_OUTCOME_FIELDS = ("state", "state_reason", "end_time", "allocated_node_list", "scheduler_metadata")
+_KUBERNETES_OUTCOME_FIELDS = ("state", "state_reason", "allocated_node_list")
 """Fields a direct Kubernetes observation may not rewrite after a final outcome."""
+
+
+_UPSERT_ATTEMPT_RESTORED_FIELDS = (
+    "log_file_paths",
+    "scheduler_metadata",
+    *_KUBERNETES_OUTCOME_FIELDS,
+    "start_time",
+    "end_time",
+)
+"""Caller-supplied job fields that one upsert attempt may rewrite from the locked row.
+
+A conflict retry reuses the same record, so each attempt restores these values
+before reading the row again. Otherwise a value merged from a row that the
+failed attempt saw, such as a node union or a cleared terminal state, would be
+applied to a different row the retry locks.
+"""
 
 
 _KUBERNETES_FINAL_STATES = frozenset({"STOPPED", "COMPLETED", "FAILED", "CANCELLED", "DELETED"})
@@ -281,7 +297,7 @@ def _guard_kubernetes_observation(job_record: SlurmJobExecutionRecord, existing_
     """Keep confirmed Kubernetes outcomes and node evidence under the upsert row lock.
 
     Discovery retries ambiguous writes, so an older observation can commit after
-    a newer one. A stored final outcome therefore wins over any later
+    a newer one. For state and nodes, a stored final outcome wins over any later
     observation, which also prevents reopening. Workers are often removed after
     or while a workload ends, so a final observation retains nodes from the
     last open snapshot alongside newly observed nodes. Open attempts accept node
@@ -291,13 +307,52 @@ def _guard_kubernetes_observation(job_record: SlurmJobExecutionRecord, existing_
     neither open evidence nor an outcome, so a later final observation replaces
     it, and only discovery's verified UID loss writes DELETED.
     """
-    if existing_job.state in _KUBERNETES_FINAL_STATES:
+    final = existing_job.state in _KUBERNETES_FINAL_STATES
+    incoming = job_record.scheduler_metadata or {}
+    stored = existing_job.scheduler_metadata or {}
+    metadata = dict(stored if final else incoming)
+
+    # Keep timestamp evidence across partial or out-of-order observations.
+    # A same-outcome terminal update may fill an end that was initially unknown.
+    start = job_record.start_time
+    end = job_record.end_time if not final or job_record.state == existing_job.state else None
+    if existing_job.end_time is not None:
+        end = existing_job.end_time
+        if "kubernetes_end_time" in stored:
+            metadata["kubernetes_end_time"] = stored["kubernetes_end_time"]
+    elif end is not None and "kubernetes_end_time" in incoming:
+        metadata["kubernetes_end_time"] = incoming["kubernetes_end_time"]
+
+    if start is not None and end is not None and start > end:
+        # A delayed open observation can see a Pod become ready to start containers after the
+        # scheduler had already ended this attempt.
+        start = None
+        metadata.pop("kubernetes_start_time", None)
+
+    if existing_job.start_time is not None and (start is None or existing_job.start_time <= start):
+        start = existing_job.start_time
+        if "kubernetes_start_time" in stored:
+            metadata["kubernetes_start_time"] = stored["kubernetes_start_time"]
+    elif start is not None and "kubernetes_start_time" in incoming:
+        metadata["kubernetes_start_time"] = incoming["kubernetes_start_time"]
+
+    if start is not None and end is not None and start > end and existing_job.end_time is None:
+        # An observation can report an end before the start this attempt already established,
+        # and a valid incoming start would have replaced that start above. The established
+        # start wins and the proposed end stays unset, so a later valid end can still fill it.
+        end = None
+        metadata.pop("kubernetes_end_time", None)
+
+    if final:
         for field in _KUBERNETES_OUTCOME_FIELDS:
             setattr(job_record, field, None)
     elif job_record.state in _KUBERNETES_FINAL_STATES:
         job_record.allocated_node_list = sorted(
             set(existing_job.allocated_node_list or ()) | set(job_record.allocated_node_list or ())
         )
+    job_record.start_time = start
+    job_record.end_time = end
+    job_record.scheduler_metadata = metadata
 
 
 def _commit_validated_record(session, record: DataClassBase) -> None:
@@ -510,8 +565,7 @@ class MySQLStorage(BaseStorage):
             return self._upsert_job_record_once(
                 job_record,
                 populate_heimdall_id_log_path,
-                job_record.log_file_paths,
-                deepcopy(job_record.scheduler_metadata),
+                {field: deepcopy(getattr(job_record, field)) for field in _UPSERT_ATTEMPT_RESTORED_FIELDS},
             )
         except RecoveryStorageInputValidationError:
             raise
@@ -520,7 +574,7 @@ class MySQLStorage(BaseStorage):
             raise RecoveryStorageException(f"Failed to upsert job record: {e}") from e
 
     @retry_on_conflict(
-        describe=lambda job_record, populate_heimdall_id_log_path, original_log_file_paths, original_scheduler_metadata: (
+        describe=lambda job_record, populate_heimdall_id_log_path, original_fields: (
             f"job {job_record.job_id}, attempt index {job_record.job_attempt_index}"
         )
     )
@@ -528,8 +582,7 @@ class MySQLStorage(BaseStorage):
         self,
         job_record: SlurmJobExecutionRecord,
         populate_heimdall_id_log_path: bool,
-        original_log_file_paths: list | None,
-        original_scheduler_metadata: dict[str, Any] | None,
+        original_fields: dict[str, Any],
     ) -> UpsertJobResult:
         """Single-attempt body of upsert_job_record(), run fresh for each conflict retry.
 
@@ -540,15 +593,15 @@ class MySQLStorage(BaseStorage):
         MySQLConnection -- so this method doesn't pay a per-call SET/RESET round trip. When
         disabled, it falls back to the per-transaction override below on the shared pool.
 
-        Restores job_record.log_file_paths to the caller's original value on every attempt: a
-        failed create attempt (below) may have mutated it to a placeholder, and job_record is
-        reused across retries, so that stale value would otherwise leak into a retry's UPDATE and
-        overwrite real log paths the winning transaction already committed.
-        Scheduler metadata is likewise reset before identity preservation so a retry
-        merges against the newly locked row, not metadata copied by a failed attempt.
+        Restores the caller's original values of _UPSERT_ATTEMPT_RESTORED_FIELDS on every
+        attempt, because job_record is reused across retries. A failed create attempt (below)
+        may have set log_file_paths to a placeholder that would otherwise overwrite real log
+        paths the winning transaction already committed. Identity preservation and the
+        Kubernetes observation guard merge metadata, outcome, nodes, and timestamps from the
+        locked row; a retry must merge against the newly locked row instead.
         """
-        job_record.log_file_paths = original_log_file_paths
-        job_record.scheduler_metadata = deepcopy(original_scheduler_metadata)
+        for field, value in original_fields.items():
+            setattr(job_record, field, deepcopy(value))
         with self.connection.write_session() as session:
             if not self.connection.write_pool_enabled:
                 session.connection(execution_options={"isolation_level": "READ COMMITTED"})
@@ -563,6 +616,7 @@ class MySQLStorage(BaseStorage):
 
             now = datetime.now(UTC)
             incoming = job_record.scheduler_metadata or {}
+            direct_kubernetes = is_direct_kubernetes_observation(incoming)
 
             if existing_job:
                 stored = existing_job.scheduler_metadata or {}
@@ -573,16 +627,14 @@ class MySQLStorage(BaseStorage):
                 )
                 if has_kubernetes_uid and stored_identity != incoming_identity:
                     raise RecoveryStorageInputValidationError("conflicting stored Kubernetes workload identity")
-                if is_direct_kubernetes_observation(incoming):
+                if direct_kubernetes:
                     # Conflicts are checked before the final-outcome guard,
                     # which would otherwise discard the incoming metadata.
                     repaired = _preserve_kubernetes_lookup(incoming, existing_job)
                     _guard_kubernetes_observation(job_record, existing_job)
-                    if repaired and job_record.scheduler_metadata is None:
-                        # A final row keeps its outcome metadata and gains only
-                        # the lookup keys it never had.
-                        job_record.scheduler_metadata = {**(existing_job.scheduler_metadata or {}), **repaired}
-            elif is_direct_kubernetes_observation(incoming):
+                    if repaired:
+                        job_record.scheduler_metadata = {**(job_record.scheduler_metadata or {}), **repaired}
+            elif direct_kubernetes:
                 _preserve_kubernetes_lookup(incoming, None)
             _preserve_slurm_identity(job_record, existing_job)
 
@@ -617,7 +669,8 @@ class MySQLStorage(BaseStorage):
                         if (
                             field == "start_time"
                             and existing_job.start_time is not None
-                            and (job_record.scheduler_metadata or {}).get("scheduler") != "slurm"
+                            and not direct_kubernetes
+                            and metadata.get("scheduler") != "slurm"
                         ):
                             continue
                         setattr(existing_job, field, new_value)
