@@ -20,6 +20,17 @@ _RESTART_OBSERVATION_SUMMARIES = {
     "constraints_skipped_successor_unheld": "Constraint update skipped because the successor was unheld",
     "waiting_for_fast_attribution": "Waiting for FAST attribution",
     "waiting_for_held_successor": "Waiting to observe the held successor",
+    "waiting_for_unheld_source": "Waiting for the source hold to clear",
+    "waiting_for_resource_pending_successor": "Waiting for the successor to be pending for resources",
+    "waiting_for_constraints_confirmation": "Waiting to confirm the exclusion update",
+    "constraints_skipped_successor_not_observable": "The successor is no longer observable",
+    "constraints_skipped_opportunity_expired": "The opportunity to apply exclusions expired",
+    "constraints_skipped_successor_started": "The successor started before exclusions could be applied",
+    "constraints_skipped_scheduler_rejected": "Slurm rejected the exclusion update",
+}
+_RESTART_CONVERGENCE_SUMMARIES = {
+    "RESTARTED_WITHOUT_EXCLUSIONS": "Restart observed. The requested exclusions were not applied.",
+    "RESTARTED_EXCLUSIONS_UNCONFIRMED": "Restart observed. Application of the requested exclusions could not be confirmed.",
 }
 
 
@@ -299,7 +310,7 @@ def _summarize_audit_event(event: AuditEventBase) -> AuditEventHumanSummary:
         case "advice_reconciliation_converged":
             return AuditEventHumanSummary(
                 title="Advice converged",
-                description="State matches Advice",
+                description=_RESTART_CONVERGENCE_SUMMARIES.get(event.payload.get("reason"), "State matches Advice"),
                 granularity=AuditEventHumanSummaryGranularityClass.FINE,
             )
 

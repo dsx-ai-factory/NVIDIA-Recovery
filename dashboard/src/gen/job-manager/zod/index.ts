@@ -16,6 +16,7 @@ export { applicationIntentionInputSchema } from './applicationIntentionInputSche
 export { applicationIntentionSchema } from './applicationIntentionSchema'
 export { apsSlurmJobSpecInputSchema } from './apsSlurmJobSpecInputSchema'
 export { apsSlurmJobSpecOutputSchema } from './apsSlurmJobSpecOutputSchema'
+export { attributionModeSchema } from './attributionModeSchema'
 export { autoResumeModeEnumSchema } from './autoResumeModeEnumSchema'
 export { dagActionEnumSchema } from './dagActionEnumSchema'
 export { dagDependencyReasonCodeEnumSchema } from './dagDependencyReasonCodeEnumSchema'

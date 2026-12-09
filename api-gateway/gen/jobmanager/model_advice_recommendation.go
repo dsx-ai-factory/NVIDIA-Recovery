@@ -21,6 +21,7 @@ var _ MappedNullable = &AdviceRecommendation{}
 type AdviceRecommendation struct {
 	State                NullableAdviceState     `json:"state,omitempty"`
 	Finalized            NullableBool            `json:"finalized,omitempty"`
+	AttributionMode      NullableAttributionMode `json:"attributionMode,omitempty"`
 	NodeConstraints      NullableNodeConstraints `json:"nodeConstraints,omitempty"`
 	AdditionalProperties map[string]interface{}
 }
@@ -130,6 +131,49 @@ func (o *AdviceRecommendation) UnsetFinalized() {
 	o.Finalized.Unset()
 }
 
+// GetAttributionMode returns the AttributionMode field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *AdviceRecommendation) GetAttributionMode() AttributionMode {
+	if o == nil || IsNil(o.AttributionMode.Get()) {
+		var ret AttributionMode
+		return ret
+	}
+	return *o.AttributionMode.Get()
+}
+
+// GetAttributionModeOk returns a tuple with the AttributionMode field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *AdviceRecommendation) GetAttributionModeOk() (*AttributionMode, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.AttributionMode.Get(), o.AttributionMode.IsSet()
+}
+
+// HasAttributionMode returns a boolean if a field has been set.
+func (o *AdviceRecommendation) HasAttributionMode() bool {
+	if o != nil && o.AttributionMode.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetAttributionMode gets a reference to the given NullableAttributionMode and assigns it to the AttributionMode field.
+func (o *AdviceRecommendation) SetAttributionMode(v AttributionMode) {
+	o.AttributionMode.Set(&v)
+}
+
+// SetAttributionModeNil sets the value for AttributionMode to be an explicit nil
+func (o *AdviceRecommendation) SetAttributionModeNil() {
+	o.AttributionMode.Set(nil)
+}
+
+// UnsetAttributionMode ensures that no value is present for AttributionMode, not even an explicit nil
+func (o *AdviceRecommendation) UnsetAttributionMode() {
+	o.AttributionMode.Unset()
+}
+
 // GetNodeConstraints returns the NodeConstraints field value if set, zero value otherwise (both if not set or set to explicit null).
 func (o *AdviceRecommendation) GetNodeConstraints() NodeConstraints {
 	if o == nil || IsNil(o.NodeConstraints.Get()) {
@@ -189,6 +233,9 @@ func (o AdviceRecommendation) ToMap() (map[string]interface{}, error) {
 	if o.Finalized.IsSet() {
 		toSerialize["finalized"] = o.Finalized.Get()
 	}
+	if o.AttributionMode.IsSet() {
+		toSerialize["attributionMode"] = o.AttributionMode.Get()
+	}
 	if o.NodeConstraints.IsSet() {
 		toSerialize["nodeConstraints"] = o.NodeConstraints.Get()
 	}
@@ -216,6 +263,7 @@ func (o *AdviceRecommendation) UnmarshalJSON(data []byte) (err error) {
 	if err = json.Unmarshal(data, &additionalProperties); err == nil {
 		delete(additionalProperties, "state")
 		delete(additionalProperties, "finalized")
+		delete(additionalProperties, "attributionMode")
 		delete(additionalProperties, "nodeConstraints")
 		o.AdditionalProperties = additionalProperties
 	}

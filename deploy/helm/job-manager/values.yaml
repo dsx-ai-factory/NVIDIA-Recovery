@@ -40,6 +40,8 @@ service_config:
   advice_enabled: true
   advice_management_enabled: true
   adi_attribution_request_emit_enabled: true
+  # Job specs can override the attribution policy for individual restarts.
+  default_attribution_mode: blocking
   adi_straggler_emit_enabled: false
   recovery_notifications_enabled: true
   exclusion_node_stickiness_enabled: true

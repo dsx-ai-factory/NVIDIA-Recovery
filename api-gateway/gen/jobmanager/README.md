@@ -120,6 +120,7 @@ Class | Method | HTTP request | Description
  - [ApplicationIntentionInput](docs/ApplicationIntentionInput.md)
  - [ApsSlurmJobSpecInput](docs/ApsSlurmJobSpecInput.md)
  - [ApsSlurmJobSpecOutput](docs/ApsSlurmJobSpecOutput.md)
+ - [AttributionMode](docs/AttributionMode.md)
  - [AutoResumeModeEnum](docs/AutoResumeModeEnum.md)
  - [DagActionEnum](docs/DagActionEnum.md)
  - [DagDependencyReasonCodeEnum](docs/DagDependencyReasonCodeEnum.md)

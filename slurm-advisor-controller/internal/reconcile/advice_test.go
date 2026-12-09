@@ -1230,6 +1230,7 @@ func reconcileAdviceFixture(controller *Controller, ctx context.Context, advice 
 	advice.SchedulerMetadata.Fields["scheduler"] = structpb.NewStringValue(cluster.SchedulerSlurm)
 	snapshot := newControllerSnapshot(controller.observedAt())
 	snapshot.EffectiveModes[jobAttemptRef(job)] = EffectiveModeDecision{Mode: mode}
+	snapshot.ActiveJobs[jobAttemptRef(job)] = job
 	if controller.HeimdallClient == nil {
 		controller.HeimdallClient = &fakeControllerClient{}
 	}

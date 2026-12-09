@@ -310,6 +310,16 @@ func (s *slurmCluster) JobRequeueHold(ctx context.Context, jobID string) error {
 	return classifyRequeueError(err)
 }
 
+func (s *slurmCluster) JobRequeue(ctx context.Context, jobID string) error {
+	_, err := s.execute(ctx, s.rwCommands, "scontrol", "requeue", jobID)
+	return classifyRequeueError(err)
+}
+
+func (s *slurmCluster) JobUpdatePendingExclusions(ctx context.Context, jobID string, exclusions []string) error {
+	// Slurm checks that the job is still pending when it changes ExcNodeList.
+	return classifyPendingConstraintUpdateError(s.JobNodeUpdate(ctx, jobID, exclusions, nil, 0))
+}
+
 func (s *slurmCluster) JobUpdateEligibleNow(ctx context.Context, jobID string) error {
 	_, err := s.execute(ctx, s.rwCommands, "scontrol", "update", "JobID="+jobID, "EligibleTime=Now")
 	return err

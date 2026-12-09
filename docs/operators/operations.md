@@ -73,8 +73,22 @@ is case-sensitive. The fields mean:
 - `mode: observe` forbids controller actions for this job, regardless of the
   controller default. Watchdog fail-open has a separate process-wide gate.
 - `auto_resume_mode: requeue` describes the intended recovery policy.
+- `attribution_mode` controls whether recovery holds the successor while FAST
+  attribution runs. Set it to `non_blocking` to requeue without a hold or to
+  `blocking` to require the hold. An omitted, null, or empty value inherits
+  `job-manager.service_config.default_attribution_mode`, which ships as
+  `blocking`.
 - `max_requeue_times: 1` caps the job-level requeue request. The system-wide
   limit may impose a lower effective value.
+
+In non-blocking mode, the controller can add exclusions while the job is
+unheld and pending for resources. If another requeue has already advanced
+the job beyond the expected successor, SAC logs a warning and still updates
+the eligible job by scheduler ID. For arrays, the update targets one task.
+
+Ordinary requeue still follows Slurm's scheduling rules. On Slurm 25.05,
+requeueing a running attempt can leave its successor pending with
+`BeginTime` while the previous attempt's launch credentials expire.
 
 The controller value `unspecified` accepts every valid APS environment and is
 intended for an unpartitioned single-controller deployment. The value `prod`

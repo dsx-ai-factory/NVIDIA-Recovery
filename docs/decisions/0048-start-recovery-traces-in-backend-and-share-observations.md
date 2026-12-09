@@ -41,6 +41,9 @@ and defines event identity; [ADR 0031](0031-expose-notifications-http-api-throug
 and [ADR 0036](0036-always-produce-and-expose-audit-events.md) govern transport
 and always-on audit production.
 
+[ADR 0066](0066-support-non-blocking-attribution.md) sets successful unheld
+requeue as the restart timing milestone for non-blocking attribution.
+
 The [design study and stack changes](../architecture/recovery-observability-revision.md)
 record current implementation evidence and the alternatives considered.
 

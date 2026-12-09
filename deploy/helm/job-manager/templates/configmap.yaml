@@ -23,6 +23,7 @@ data:
       advice_enabled: {{ .Values.service_config.advice_enabled | default false }}
       advice_management_enabled: {{ .Values.service_config.advice_management_enabled | default false }}
       adi_attribution_request_emit_enabled: {{ .Values.service_config.adi_attribution_request_emit_enabled | default false }}
+      default_attribution_mode: {{ .Values.service_config.default_attribution_mode | default "blocking" | quote }}
       adi_straggler_emit_enabled: {{ .Values.service_config.adi_straggler_emit_enabled | default false }}
       recovery_notifications_enabled: {{ .Values.service_config.recovery_notifications_enabled | default false }}
       exclusion_node_stickiness_enabled: {{ .Values.service_config.exclusion_node_stickiness_enabled | default true }}

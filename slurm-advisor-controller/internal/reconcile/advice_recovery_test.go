@@ -13,7 +13,184 @@ import (
 	"github.com/dsx-ai-factory/nvidia-recovery/slurm-advisor-controller/internal/cluster"
 	"github.com/dsx-ai-factory/nvidia-recovery/slurm-advisor-controller/internal/state"
 	"go.uber.org/mock/gomock"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+func TestNonBlockingRestartRequeuesBeforeAttributionAndUpdatesPendingSuccessor(t *testing.T) {
+	mutator := newMockJobMutator(t)
+	client := &fakeControllerClient{}
+	controller := Controller{ActionExecutor: mutator, HeimdallClient: client}
+	advice := nonBlockingAdviceFixture(t, false)
+	source := cluster.JobExecutionRecord{JobID: "123", AttemptIndex: 2, State: cluster.JobStateRunning, Held: true}
+	reconcile := func(job cluster.JobExecutionRecord, wantReason pb.AdviceReconciliationReason) {
+		t.Helper()
+		result, err := reconcileAdviceFixture(&controller, context.Background(), advice, job, cluster.JobModeAct, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if wantReason == pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_UNSPECIFIED {
+			if len(result.TerminalOutcomes) != 0 {
+				t.Fatalf("generation %d unexpectedly concluded: %v", advice.Generation, result)
+			}
+		} else if len(result.TerminalOutcomes) != 1 ||
+			result.TerminalOutcomes[0].Disposition != pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_CONVERGED ||
+			result.TerminalOutcomes[0].Reason != wantReason {
+			t.Fatalf("generation %d outcome = %v, want CONVERGED with %s", advice.Generation, result, wantReason)
+		}
+	}
+	pending := pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_UNSPECIFIED
+	converged := pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_DESIRED_STATE_OBSERVED
+	reconcile(source, pending) // Preserve an external source hold.
+	source.Held = false
+	mutator.EXPECT().JobRequeue(gomock.Any(), source.JobID).Return(nil)
+	reconcile(source, pending) // A successful command is not scheduler-state evidence.
+	successor := cluster.JobExecutionRecord{
+		JobID: source.JobID, AttemptIndex: 3, State: cluster.JobStatePending, Reason: "Priority",
+		NodeConstraints: cluster.NodeConstraints{Exclusions: []string{"outside-policy"}},
+	}
+	reconcile(successor, converged)
+	finalized := true
+	advice.Advice.Finalized = &finalized
+	advice.Generation = 2
+	advice.Advice.NodeConstraints = &pb.NodeConstraints{Exclusions: []string{"node-1"}}
+	reconcile(successor, pending) // A priority wait is not a resource opportunity.
+	successor.Reason = "Resources"
+	successor.Held = true
+	reconcile(successor, pending) // No update command or release for an external hold.
+	successor.Held = false
+	mutator.EXPECT().JobUpdatePendingExclusions(gomock.Any(), successor.JobID, []string{"node-1", "outside-policy"}).Return(nil)
+	reconcile(successor, pending)
+	successor.State = cluster.JobStateRunning
+	successor.NodeConstraints.Exclusions = []string{"node-1", "outside-policy"}
+	reconcile(successor, converged)
+}
+
+func TestNonBlockingExclusionsUpdateNewerPendingAttemptAndWarn(t *testing.T) {
+	mutator := newMockJobMutator(t)
+	core, logs := observer.New(zap.WarnLevel)
+	controller := Controller{ActionExecutor: mutator, Logger: zap.New(core)}
+	advice := nonBlockingAdviceFixture(t, true)
+	job := cluster.JobExecutionRecord{
+		JobID: "123", AttemptIndex: 4, State: cluster.JobStatePending, Reason: "Resources",
+	}
+	mutator.EXPECT().JobUpdatePendingExclusions(gomock.Any(), job.JobID, []string{"node-1"}).Return(nil)
+
+	result, err := reconcileAdviceFixture(&controller, context.Background(), advice, job, cluster.JobModeAct, nil)
+	if err != nil || len(result.TerminalOutcomes) != 0 {
+		t.Fatalf("reconcile = (%v, %v), want a pending outcome until exclusions are observed", result, err)
+	}
+	entries := logs.All()
+	if len(entries) != 1 {
+		t.Fatalf("warnings = %v, want one warning with expected and observed attempts", entries)
+	}
+	fields := entries[0].ContextMap()
+	if fields["expected_attempt"] != int64(3) || fields["observed_attempt"] != int32(4) {
+		t.Fatalf("warning fields = %v, want expected attempt 3 and observed attempt 4", fields)
+	}
+}
+
+func TestNonBlockingFinalizedRestartConvergesAfterExclusionOpportunityCloses(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		state         cluster.JobState
+		attempt       int32
+		commandError  error
+		expired       bool
+		wantReason    pb.AdviceReconciliationReason
+		wantTransient bool
+	}{
+		{
+			name: "successor scheduled before update", state: cluster.JobStateRunning, attempt: 3,
+			wantReason: pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_RESTARTED_WITHOUT_EXCLUSIONS,
+		},
+		{
+			name: "pending update rejected", state: cluster.JobStatePending, attempt: 3,
+			commandError: cluster.ErrPendingConstraintUpdateRejected,
+			wantReason:   pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_RESTARTED_WITHOUT_EXCLUSIONS,
+		},
+		{
+			name: "timeout awaits another scheduler observation", state: cluster.JobStatePending, attempt: 3,
+			commandError: context.DeadlineExceeded, wantTransient: true,
+		},
+		{
+			name: "expired opportunity preserves successful restart", state: cluster.JobStatePending, attempt: 3,
+			expired:    true,
+			wantReason: pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_RESTARTED_WITHOUT_EXCLUSIONS,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mutator := newMockJobMutator(t)
+			controller := Controller{ActionExecutor: mutator}
+			advice := nonBlockingAdviceFixture(t, true)
+			if tc.expired {
+				controller.Options.AdviceMaxAge = time.Minute
+				advice.DesiredStateChangedAt = timestamppb.New(time.Now().Add(-time.Hour))
+			}
+			successor := cluster.JobExecutionRecord{
+				JobID: "123", AttemptIndex: tc.attempt, State: tc.state, Reason: "Resources",
+			}
+			if tc.commandError != nil {
+				mutator.EXPECT().JobUpdatePendingExclusions(gomock.Any(), successor.JobID, []string{"node-1"}).Return(tc.commandError)
+			}
+			result, err := reconcileAdviceFixture(&controller, context.Background(), advice, successor, cluster.JobModeAct, nil)
+			if tc.wantTransient {
+				if !errors.Is(err, tc.commandError) || len(result.TerminalOutcomes) != 0 {
+					t.Fatalf("reconcile = (%v, %v), want a fresh observation before retry", result, err)
+				}
+				return
+			}
+			if err != nil || len(result.TerminalOutcomes) != 1 ||
+				result.TerminalOutcomes[0].Disposition != pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_CONVERGED ||
+				result.TerminalOutcomes[0].Reason != tc.wantReason {
+				t.Fatalf("reconcile = (%v, %v), want CONVERGED with %s", result, err, tc.wantReason)
+			}
+		})
+	}
+}
+
+func TestNonBlockingRestartUsesDurableRequeueEvidenceAfterPurge(t *testing.T) {
+	controller := Controller{ActionExecutor: newMockJobMutator(t), HeimdallClient: &fakeControllerClient{}}
+	controller.Options.AdviceMaxAge = time.Minute
+	advice := nonBlockingAdviceFixture(t, true)
+	advice.ReconciliationStatus = &pb.AdviceReconciliationStatus{
+		ObservedGeneration: advice.GetGeneration(),
+		Disposition:        pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_PENDING,
+		Reason:             pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_DESIRED_STATE_OBSERVED,
+	}
+	snapshot := newControllerSnapshot(time.Now())
+	result, err := controller.reconcileAdviceItem(context.Background(), snapshot, nil, advice, nil)
+	if err != nil || len(result.TerminalOutcomes) != 0 {
+		t.Fatalf("before expiry = (%v, %v), want to wait for successor", result, err)
+	}
+	advice.DesiredStateChangedAt = timestamppb.New(snapshot.ObservedAt.Add(-time.Hour))
+	result, err = controller.reconcileAdviceItem(context.Background(), snapshot, nil, advice, nil)
+	if err != nil || len(result.TerminalOutcomes) != 1 ||
+		result.TerminalOutcomes[0].Disposition != pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_CONVERGED ||
+		result.TerminalOutcomes[0].Reason != pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_RESTARTED_EXCLUSIONS_UNCONFIRMED {
+		t.Fatalf("after expiry = (%v, %v), want confirmed restart and unknown exclusions", result, err)
+	}
+}
+
+func nonBlockingAdviceFixture(t *testing.T, finalized bool) *pb.Advice {
+	t.Helper()
+	advice := newAdvice(t, adviceFixture{
+		adviceID: "restart", jobID: "123", attemptIndex: 2,
+		state:    adviceState(pb.AdviceState_ADVICE_STATE_RESTARTED),
+		metadata: map[string]any{"scheduler": cluster.SchedulerSlurm},
+	})
+	mode := "non_blocking"
+	advice.Advice.AttributionMode = &mode
+	advice.Advice.Finalized = &finalized
+	advice.Generation = 1
+	if finalized {
+		advice.Generation = 2
+		advice.Advice.NodeConstraints = &pb.NodeConstraints{Exclusions: []string{"node-1"}}
+	}
+	advice.DesiredStateChangedAt = timestamppb.Now()
+	return advice
+}
 
 func TestStagedRestartWaitsForFinalizedAdvice(t *testing.T) {
 	ctx := context.Background()

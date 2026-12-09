@@ -4,7 +4,7 @@
 from enum import Enum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, PositiveInt, model_validator
+from pydantic import BaseModel, Field, PositiveInt, field_validator, model_validator
 
 DEFAULT_LOG_BASED_TIMEOUT_THRESHOLD_PRETRAINING_SECS = 960
 DEFAULT_LOG_BASED_TIMEOUT_THRESHOLD_TRAININGLOOP_SECS = 840
@@ -21,6 +21,13 @@ class AutoResumeModeEnum(str, Enum):
 
     SINGLETON_DEPENDENCY = "singleton_dependency"
     REQUEUE = "requeue"
+
+
+class AttributionMode(str, Enum):
+    """Whether an automatic restart waits for attribution before scheduling."""
+
+    BLOCKING = "blocking"
+    NON_BLOCKING = "non_blocking"
 
 
 class AnomalyDetectionConfig(BaseModel):
@@ -115,6 +122,8 @@ class ApsSlurmJobSpec(BaseModel):
         environment (Optional[str]): The APS/NVIDIA Recovery environment that the job should be managed by, if not specified,
             the job will be managed by the "prod" environment.
         auto_resume_mode (Optional[AutoResumeModeEnum]): The auto resume mode for the job.
+        attribution_mode (Optional[AttributionMode]): Recovery attribution policy for the job.
+            An omitted, null, or empty value inherits the Job Manager default.
         max_requeue_times (Optional[PositiveInt]): The max number of requeue that will happen to the job. Only
             applicable when auto_resume_mode is set to REQUEUE. If not specified, the system wide max job attempt limit
             will be used. Note that the max requeue times will be capped at the system wide limit too.
@@ -145,6 +154,7 @@ class ApsSlurmJobSpec(BaseModel):
     workflow_name: str | None = Field(default=None, json_schema_extra={"deprecated": True})
     environment: str | None = None
     auto_resume_mode: AutoResumeModeEnum | None = None
+    attribution_mode: AttributionMode | None = None
     max_requeue_times: PositiveInt | None = None
     requeue_on_completion: bool | None = None
     log_file_paths_shared_across_attempts: bool = False
@@ -152,6 +162,12 @@ class ApsSlurmJobSpec(BaseModel):
     anomaly_detection_config: AnomalyDetectionConfig = Field(default_factory=AnomalyDetectionConfig)
     dag_dependencies: list[DagDependencyStep] | None = None
     dag_action: DagActionEnum | None = None
+
+    @field_validator("attribution_mode", mode="before")
+    @classmethod
+    def inherit_empty_attribution_mode(cls, value: object) -> object:
+        """Interpret an empty job override as inheritance."""
+        return None if value == "" else value
 
     @model_validator(mode="after")
     def validate_nvrx(self):

@@ -369,6 +369,7 @@ func validRecoveryOperation(operation pb.RecoveryOperation) bool {
 func validRecoverySchedulerAction(action pb.RecoverySchedulerAction) bool {
 	switch action {
 	case pb.RecoverySchedulerAction_RECOVERY_SCHEDULER_ACTION_SLURM_REQUEUE_HOLD,
+		pb.RecoverySchedulerAction_RECOVERY_SCHEDULER_ACTION_SLURM_REQUEUE,
 		pb.RecoverySchedulerAction_RECOVERY_SCHEDULER_ACTION_SLURM_UPDATE_CONSTRAINTS,
 		pb.RecoverySchedulerAction_RECOVERY_SCHEDULER_ACTION_SLURM_RELEASE,
 		pb.RecoverySchedulerAction_RECOVERY_SCHEDULER_ACTION_SLURM_CANCEL:

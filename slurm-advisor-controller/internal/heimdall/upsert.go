@@ -88,6 +88,7 @@ func mapRecoveryConfig(config *cluster.RecoveryConfig) *pb.JobRecoveryConfig {
 	}
 
 	out := &pb.JobRecoveryConfig{
+		AttributionMode:                  config.AttributionMode,
 		MaxRequeueTimes:                  config.MaxRequeueTimes,
 		RequeueOnCompletion:              config.RequeueOnCompletion,
 		LogFilePathsSharedAcrossAttempts: config.LogFilePathsSharedAcrossAttempts,

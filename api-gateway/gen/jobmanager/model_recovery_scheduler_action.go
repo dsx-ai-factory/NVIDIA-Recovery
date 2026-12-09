@@ -20,6 +20,7 @@ type RecoverySchedulerAction string
 
 // List of RecoverySchedulerAction
 const (
+	RECOVERYSCHEDULERACTION_SLURM_REQUEUE            RecoverySchedulerAction = "slurm.requeue"
 	RECOVERYSCHEDULERACTION_SLURM_REQUEUE_HOLD       RecoverySchedulerAction = "slurm.requeue_hold"
 	RECOVERYSCHEDULERACTION_SLURM_UPDATE_CONSTRAINTS RecoverySchedulerAction = "slurm.update_constraints"
 	RECOVERYSCHEDULERACTION_SLURM_RELEASE            RecoverySchedulerAction = "slurm.release"
@@ -28,6 +29,7 @@ const (
 
 // All allowed values of RecoverySchedulerAction enum
 var AllowedRecoverySchedulerActionEnumValues = []RecoverySchedulerAction{
+	"slurm.requeue",
 	"slurm.requeue_hold",
 	"slurm.update_constraints",
 	"slurm.release",
