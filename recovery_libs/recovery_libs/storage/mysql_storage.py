@@ -1858,6 +1858,7 @@ class MySQLStorage(BaseStorage):
                         f"attempt {advice.attempt_index} with {advice.advice_state}."
                     )
 
+                finalized = advice.finalized
                 if existing is not None and existing.advice_state == advice.advice_state == AdviceState.RESTARTED.value:
                     if (advice.finalized is False and existing.finalized is not False) or (
                         finalize_restart
@@ -1871,10 +1872,10 @@ class MySQLStorage(BaseStorage):
                         return self._commit_and_detach_advice(
                             session, existing, was_created=False, old_record=old_record
                         )
-                    if advice.finalized is None:
-                        advice.finalized = (
-                            True if finalize_restart and existing.finalized is False else existing.finalized
-                        )
+                    if finalized is None:
+                        # Resolve omission from this attempt's locked row. A conflict retry
+                        # must still see the caller's original value.
+                        finalized = True if finalize_restart and existing.finalized is False else existing.finalized
 
                 self._attach_recovery_context_to_advice(session, advice)
 
@@ -1897,7 +1898,7 @@ class MySQLStorage(BaseStorage):
                         )
                         advice.node_exclusions = existing.node_exclusions
                         advice.node_inclusions = existing.node_inclusions
-                    desired_state_changed = self._advice_desired_state_changed(existing, advice)
+                    desired_state_changed = self._advice_desired_state_changed(existing, advice, finalized=finalized)
                     # Canonicalize heimdall_id to the job record's UUID
                     if existing.heimdall_id != advice.heimdall_id:
                         existing.heimdall_id = advice.heimdall_id
@@ -1907,7 +1908,7 @@ class MySQLStorage(BaseStorage):
                     existing.scheduler_metadata = advice.scheduler_metadata
                     existing.attempt_index = advice.attempt_index
                     existing.advice_state = advice.advice_state
-                    existing.finalized = advice.finalized
+                    existing.finalized = finalized
                     existing.node_exclusions = advice.node_exclusions
                     existing.node_inclusions = advice.node_inclusions
                     if issue_merge == AdviceIssueMerge.REPLACE:
@@ -1925,7 +1926,7 @@ class MySQLStorage(BaseStorage):
                         existing.desired_state_changed_at = now
                         if old_record.advice_state != existing.advice_state:
                             existing.restart_provisional_generation = None
-                        if existing.finalized is False:
+                        if existing.finalized is False and existing.restart_provisional_generation is None:
                             existing.restart_provisional_generation = existing.generation
                         self._carry_requeue_fence(session, existing)
                     existing.updated_at = now
@@ -1973,7 +1974,9 @@ class MySQLStorage(BaseStorage):
         )
 
     @staticmethod
-    def _advice_desired_state_changed(existing: AdviceRecord, incoming: AdviceRecord) -> bool:
+    def _advice_desired_state_changed(
+        existing: AdviceRecord, incoming: AdviceRecord, *, finalized: bool | None
+    ) -> bool:
         def normalized_nodes(values: list[str] | None) -> tuple[str, ...]:
             return tuple(sorted({value for value in values or [] if value}))
 
@@ -1983,7 +1986,7 @@ class MySQLStorage(BaseStorage):
 
         return (
             existing.advice_state != incoming.advice_state
-            or existing.finalized != incoming.finalized
+            or existing.finalized != finalized
             or normalized_nodes(existing.node_exclusions) != normalized_nodes(incoming.node_exclusions)
             or normalized_nodes(existing.node_inclusions) != normalized_nodes(incoming.node_inclusions)
             or routing_scope(existing.scheduler_metadata) != routing_scope(incoming.scheduler_metadata)
