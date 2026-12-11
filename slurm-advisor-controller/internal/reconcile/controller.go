@@ -162,7 +162,6 @@ func (c *Controller) SyncOnce(ctx context.Context) (result ControllerSyncResult,
 	resolveSnapshotModes(&snapshot, c.modePolicy(), &observation)
 	observeSnapshot(&observation, snapshot)
 
-	result.Snapshot = snapshot
 	if c.LogLinkMaterializer != nil {
 		result.LogLinks = c.LogLinkMaterializer.Drain()
 		observation.LogLinks = result.LogLinks
@@ -174,28 +173,27 @@ func (c *Controller) SyncOnce(ctx context.Context) (result ControllerSyncResult,
 
 	observeStageStarted(observer, StageJobReconciliation)
 	stageStartedAt = time.Now()
-	phaseErr := c.reconcileJobs(ctx, snapshot, &observation)
-	observeStage(&observation, StageJobReconciliation, phaseErr, time.Since(stageStartedAt))
-	if phaseErr != nil || accountingErr != nil {
+	jobResult := c.reconcileJobs(ctx, snapshot, &observation)
+	snapshot.failedJobUpserts = jobResult.failedUpserts
+	result.Snapshot = snapshot
+	observeStage(&observation, StageJobReconciliation, jobResult.err, time.Since(stageStartedAt))
+	if jobResult.trackingFailed || accountingErr != nil {
 		// Publish fresh observations even after a partial accounting failure,
 		// but preserve the complete-snapshot requirement for scheduler actions
 		// and Advice dispositions. Unresolved attempts remain seen for retry.
-		return result, errors.Join(accountingErr, phaseErr)
+		return result, errors.Join(accountingErr, jobResult.err)
 	}
 
-	var actionErrs []error
-
 	if ctx.Err() != nil {
-		return result, joinActionErrors(ctx, actionErrs)
+		return result, joinActionErrors(ctx, []error{jobResult.err})
 	}
 
 	observeStageStarted(observer, StageAdviceReconciliation)
 	stageStartedAt = time.Now()
-	adviceResult, phaseErr := c.reconcileAdvice(ctx, snapshot, &observation)
-	observeStage(&observation, StageAdviceReconciliation, phaseErr, time.Since(stageStartedAt))
+	adviceResult, adviceErr := c.reconcileAdvice(ctx, snapshot, &observation)
+	observeStage(&observation, StageAdviceReconciliation, adviceErr, time.Since(stageStartedAt))
 	result.Advice = adviceResult
-	actionErrs = append(actionErrs, phaseErr)
-	return result, joinActionErrors(ctx, actionErrs)
+	return result, joinActionErrors(ctx, []error{jobResult.err, adviceErr})
 }
 
 func observeStageStarted(observer Observer, stage ReconcileStage) {

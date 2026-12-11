@@ -25,7 +25,16 @@ type jobUpsertResult struct {
 	err    error
 }
 
-func (c *Controller) reconcileJobs(ctx context.Context, snapshot ControllerSnapshot, observation *SyncObservation) error {
+type jobReconciliationResult struct {
+	failedUpserts  map[string]struct{}
+	trackingFailed bool
+	err            error
+}
+
+// reconcileJobs waits for concurrent job publications before updating local
+// tracking in snapshot order. Advice can proceed for other jobs after a failed
+// publication, while failures preparing or tracking the batch stop that phase.
+func (c *Controller) reconcileJobs(ctx context.Context, snapshot ControllerSnapshot, observation *SyncObservation) jobReconciliationResult {
 	keys := sortedSnapshotKeys(snapshot)
 	workerCount := min(c.jobUpsertWorkerPoolSize(), len(keys))
 	upserts := make(chan jobUpsertContext, workerCount)
@@ -63,6 +72,10 @@ func (c *Controller) reconcileJobs(ctx context.Context, snapshot ControllerSnaps
 		orderedResults[result.upsert.index] = result
 	}
 
+	reconciliation := jobReconciliationResult{
+		failedUpserts:  make(map[string]struct{}),
+		trackingFailed: submissionErr != nil,
+	}
 	var errs []error
 	for _, result := range orderedResults {
 		outcome := ObservationOutcomeSuccess
@@ -72,10 +85,12 @@ func (c *Controller) reconcileJobs(ctx context.Context, snapshot ControllerSnaps
 		observeJobUpsert(observation, result.upsert.source, outcome)
 		if result.err != nil {
 			errs = append(errs, result.err)
+			reconciliation.failedUpserts[result.upsert.key.JobID] = struct{}{}
 			continue
 		}
 		if result.upsert.finalized {
 			if err := c.SeenJobs.Forget(ctx, result.upsert.key); err != nil {
+				reconciliation.trackingFailed = true
 				errs = append(errs, errors.Wrapf(
 					err,
 					"forget finalized job %s attempt %d",
@@ -88,7 +103,8 @@ func (c *Controller) reconcileJobs(ctx context.Context, snapshot ControllerSnaps
 	if submissionErr != nil {
 		errs = append(errs, submissionErr)
 	}
-	return errors.Join(errs...)
+	reconciliation.err = errors.Join(errs...)
+	return reconciliation
 }
 
 func (c *Controller) submitJobUpserts(
