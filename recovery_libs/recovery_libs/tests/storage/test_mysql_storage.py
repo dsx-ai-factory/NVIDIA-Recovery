@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import uuid
+from copy import deepcopy
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -1175,6 +1176,59 @@ def test_update_job_record(mysql_storage, session, job_id, job_group_id):
         assert "job_group_id" not in params
     else:
         assert params["job_group_id"] == job_group_id
+
+
+def test_slurm_terminal_observation_preserves_policy_and_metadata(mysql_storage, session):
+    end_time = datetime(2026, 1, 15, 10, 20, 30, tzinfo=UTC)
+    submit_time = end_time - timedelta(minutes=15)
+    ownership = {"scheduler": "slurm", "managed_by": "slurm-advisor-controller", "environment": "prod"}
+    stored = create_example_slurm_job_record(
+        submit_time, submit_time, job_id="12345", attempt_index=0, state="PENDING"
+    )
+    stored.heimdall_job_id = generate_heimdall_job_id(stored.job_id, stored.job_attempt_index)
+    stored.scheduler_metadata = {**ownership, "slurm_state": "PENDING", "slurm_user": "original"}
+    policy = deepcopy(stored.aps_spec)
+    workflow_id = stored.workflow_id
+    observation = create_example_slurm_job_record(
+        submit_time, end_time, job_id="12345", attempt_index=0, state="FAILED", end_time=end_time
+    )
+    observation.heimdall_job_id = stored.heimdall_job_id
+    observation.scheduler_metadata = {**ownership, "slurm_state": "TIMEOUT", "slurm_user": "different"}
+    observation.workflow_id = "accounting-observation"
+    observation.aps_spec = None
+    session.scalars.return_value.first.return_value = stored
+
+    result = mysql_storage.observe_slurm_terminal_job(observation)
+
+    assert result.old_record.state == "PENDING"
+    assert result.updated_record.state == "FAILED"
+    assert result.updated_record.end_time == end_time
+    assert result.updated_record.aps_spec == policy
+    assert result.updated_record.workflow_id == workflow_id
+    assert result.updated_record.scheduler_metadata["slurm_user"] == "original"
+    assert result.updated_record.scheduler_metadata["slurm_state"] == "TIMEOUT"
+    session.add.assert_not_called()
+    session.commit.assert_called_once()
+
+
+@pytest.mark.parametrize("existing", [False, True], ids=["missing", "different-environment"])
+def test_slurm_terminal_observation_cannot_claim_an_attempt(mysql_storage, session, existing):
+    now = datetime.now(UTC)
+    ownership = {"scheduler": "slurm", "managed_by": "slurm-advisor-controller", "environment": "prod"}
+    observation = create_example_slurm_job_record(now, now, job_id="12345", attempt_index=0, state="COMPLETED")
+    observation.heimdall_job_id = generate_heimdall_job_id(observation.job_id, observation.job_attempt_index)
+    observation.scheduler_metadata = ownership
+    stored = create_example_slurm_job_record(now, now, job_id="12345", attempt_index=0, state="PENDING")
+    stored.heimdall_job_id = observation.heimdall_job_id
+    stored.scheduler_metadata = {**ownership, "environment": "other"}
+    session.scalars.return_value.first.return_value = stored if existing else None
+
+    result = mysql_storage.observe_slurm_terminal_job(observation)
+
+    assert result.updated_record is None
+    assert stored.state == "PENDING"
+    session.add.assert_not_called()
+    session.commit.assert_not_called()
 
 
 def test_update_job_record_with_shorter_node_list(mysql_storage, session):

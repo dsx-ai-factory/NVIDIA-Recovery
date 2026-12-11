@@ -9,6 +9,10 @@ Date: 2026-09-22
 > remains unchanged under [ADR 0042](0042-align-sac-and-watchdog-job-action-policy.md)
 > ([PR 193](https://github.com/NVIDIA/NVIDIA-Recovery/pull/193)).
 
+[ADR 0067](0067-publish-terminal-slurm-status-after-comment-loss.md) permits
+terminal status publication for a verified existing attempt after accounting
+comment loss.
+
 This decision supersedes only the requirement in
 [ADR 0022](0022-bootstrap-sac-job-discovery-once.md) to retain every valid key
 returned by startup discovery. Its bootstrap lifecycle and fresh-state rules

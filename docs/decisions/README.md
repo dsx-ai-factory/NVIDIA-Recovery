@@ -25,7 +25,7 @@ onward. Earlier decisions are not included.
 | [0011](0011-cancel-dag-dependents-after-parent-abort.md) | accepted | Treat a parent's final `TERMINATED` Advice as an absorbing DAG workflow abort and terminate every descendant. |
 | [0012](0012-standardize-global-otlp-collector-configuration.md) | accepted | Configure OTLP exporter environment injection once per umbrella release and apply it to every NVIDIA Recovery application container. |
 | [0013](0013-correlate-recovery-with-durable-trace-context.md) | accepted | Correlate exact-attempt recovery across services with durable W3C context and measure restart completion at successful scheduler release; SAC-initiated sequence creation and direct-path tracing are superseded by ADR 0048. |
-| [0014](0014-route-slurm-jobs-by-aps-environment.md) | accepted | Route Slurm jobs by the inherited APS environment convention before mode resolution or publication. |
+| [0014](0014-route-slurm-jobs-by-aps-environment.md) | accepted | Route Slurm jobs by the inherited APS environment convention before mode resolution or publication, with the terminal status exception in ADR 0067. |
 | [0015](0015-scope-slurm-watchdog-by-aps-environment-pattern.md) | accepted | Scope watchdog tracking and release by a controller-compatible APS environment selector with an explicit wildcard; job-mode independence is superseded by ADR 0042. |
 | [0016](0016-expose-dag-dependency-evaluation-reasons.md) | accepted | Store and expose durable structured reasons for held and aborted DAG dependency gates. |
 | [0017](0017-persist-best-effort-workload-audit-events-in-notifications.md) | proposed | Persist structured audit events in a dedicated Notification Service table through non-blocking, best-effort delivery. |
@@ -74,6 +74,7 @@ onward. Earlier decisions are not included.
 | [0064](0064-run-ci-for-dependabot.md) | accepted | Allow verified Dependabot PRs to run CI automatically through NVIDIA copy-pr-bot. Partially supersedes ADR 0034. |
 | [0065](0065-publish-kubernetes-workloads-through-workload-map.md) | proposed | Discover enrolled Kubernetes workloads through Workload-Map and publish metadata and evidenced attempts through the existing job API without HeimdallJob resources. |
 | [0066](0066-stage-blocking-recovery-before-attribution.md) | accepted | Authorize a held restart from scheduler failure or an actionable Watcher anomaly before FAST attribution and release the successor once the recommendation is finalized. |
+| [0067](0067-publish-terminal-slurm-status-after-comment-loss.md) | accepted | Publish terminal Slurm status for previously admitted attempts after comment loss and bound nonterminal accounting polls. Partially supersedes ADRs 0014 and 0037. |
 
 ADR numbers 0018, 0019, 0023, and 0024 are retired; their external-service
 decisions were removed with maintainer approval. Do not reuse these numbers.

@@ -51,6 +51,7 @@ from recovery_libs.storage.dataclass import (
     RecoveryMilestoneRecord,
     RecoverySequenceRecord,
     SlurmJobExecutionRecord,
+    SlurmJobFinalStates,
     WorkflowRecord,
 )
 from recovery_libs.storage.exclusion_application import confirm_exclusions
@@ -184,6 +185,8 @@ def _preserve_slurm_identity(incoming: SlurmJobExecutionRecord, existing: SlurmJ
 
 
 _JOB_UPSERT_TIMESTAMP_FIELDS = ("submit_time", "start_time", "end_time")
+
+_SLURM_TERMINAL_OBSERVATION_STATES = frozenset({"COMPLETED", "FAILED", "CANCELLED", "STOPPED"})
 
 _UPSERT_UPDATABLE_FIELDS = [
     "workflow_id",
@@ -1140,6 +1143,82 @@ class MySQLStorage(BaseStorage):
                 f"user={user}, states={states}, time_filter={time_filter}, "
                 f"job_group_id={job_group_id}, include_job_group_attempts={include_job_group_attempts} due to error: {e}."
             ) from e
+
+    def observe_slurm_terminal_job(self, observation: SlurmJobExecutionRecord) -> UpdateJobResult:
+        """Record terminal lifecycle evidence for an existing Advisor-owned Slurm attempt."""
+        metadata = observation.scheduler_metadata or {}
+        expected_id = generate_heimdall_job_id(observation.job_id, observation.job_attempt_index)
+        if (
+            observation.job_attempt_index < 0
+            or observation.heimdall_job_id != expected_id
+            or metadata.get("scheduler") != "slurm"
+            or metadata.get("managed_by") != "slurm-advisor-controller"
+        ):
+            raise RecoveryStorageInputValidationError("invalid Slurm terminal observation identity")
+        raw_state = metadata.get("slurm_state", observation.state)
+        if (
+            observation.state not in _SLURM_TERMINAL_OBSERVATION_STATES
+            or not isinstance(raw_state, str)
+            or raw_state not in SlurmJobFinalStates
+            or raw_state == SlurmJobFinalStates.SUSPENDED
+        ):
+            raise RecoveryStorageInputValidationError("Slurm terminal observation requires a terminal state")
+        expected_state = raw_state if raw_state in _SLURM_TERMINAL_OBSERVATION_STATES else "FAILED"
+        if observation.state != expected_state:
+            raise RecoveryStorageInputValidationError("conflicting Slurm terminal observation states")
+
+        _normalize_job_upsert_timestamps(observation)
+        try:
+            return self._observe_slurm_terminal_job_once(observation, raw_state)
+        except Exception as error:
+            raise RecoveryStorageException("Failed to persist Slurm terminal observation") from error
+
+    @retry_on_conflict(
+        describe=lambda observation, raw_state: (
+            f"job {observation.job_id}, attempt index {observation.job_attempt_index}"
+        )
+    )
+    def _observe_slurm_terminal_job_once(self, observation: SlurmJobExecutionRecord, raw_state: str) -> UpdateJobResult:
+        """Check ownership and update lifecycle fields under the same row lock."""
+        with self.connection.write_session() as session:
+            record = session.scalars(
+                select(SlurmJobExecutionRecord)
+                .where(SlurmJobExecutionRecord.job_id == observation.job_id)
+                .where(SlurmJobExecutionRecord.job_attempt_index == observation.job_attempt_index)
+                .with_for_update()
+            ).first()
+            stored = (record.scheduler_metadata or {}) if record is not None else {}
+            incoming = observation.scheduler_metadata or {}
+            if (
+                record is None
+                or record.heimdall_job_id != observation.heimdall_job_id
+                or record.aps_spec is None
+                or any(stored.get(key) != incoming.get(key) for key in ("scheduler", "managed_by", "environment"))
+            ):
+                return UpdateJobResult(updated_record=None, old_record=None)
+
+            old_record = deepcopy(record)
+            make_transient(old_record)
+            # A concurrent full scheduler update can already have published an
+            # authoritative final outcome. This fallback only closes open attempts
+            # or fills missing timestamps on the same final state.
+            previously_final = (
+                record.state in SlurmJobFinalStates and record.state != SlurmJobFinalStates.SUSPENDED
+            ) or record.state == "DELETED"
+            if not previously_final or record.state == observation.state:
+                merged_metadata = {**stored}
+                if not previously_final:
+                    record.state = observation.state
+                    merged_metadata["slurm_state"] = raw_state
+                for field in _JOB_UPSERT_TIMESTAMP_FIELDS:
+                    timestamp = getattr(observation, field)
+                    if timestamp is not None and (not previously_final or getattr(record, field) is None):
+                        setattr(record, field, timestamp)
+                        merged_metadata[f"slurm_{field}"] = timestamp.isoformat()
+                record.scheduler_metadata = merged_metadata
+                record.last_updated_at = datetime.now(UTC)
+            _commit_validated_record(session, record)
+            return UpdateJobResult(updated_record=record, old_record=old_record)
 
     def update_job_record(
         self,

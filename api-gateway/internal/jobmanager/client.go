@@ -44,7 +44,8 @@ func init() {
 }
 
 type JobManagerClient struct {
-	jobManager *jobmanagerBindings.APIClient
+	jobManager          *jobmanagerBindings.APIClient
+	terminalObservation *jobmanagerBindings.APIClient
 }
 
 type Pagination struct {
@@ -70,8 +71,18 @@ func NewJobManagerClient(jobManagerEndpoint string) *JobManagerClient {
 		},
 	}
 
+	jobManager := jobmanagerBindings.NewAPIClient(cfg)
+
+	// A redirect must never send a status-only update to the ordinary upsert
+	// endpoint, which has different recovery and configuration side effects.
+	terminalConfig := *cfg
+	terminalClient := *cfg.HTTPClient
+	terminalClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	terminalConfig.HTTPClient = &terminalClient
+
 	return &JobManagerClient{
-		jobManager: jobmanagerBindings.NewAPIClient(cfg),
+		jobManager:          jobManager,
+		terminalObservation: jobmanagerBindings.NewAPIClient(&terminalConfig),
 	}
 }
 

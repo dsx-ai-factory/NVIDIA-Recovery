@@ -6,6 +6,9 @@ Date: 2026-10-06
 
 > **Implementation note (2026-11-11):** The eager recovery path has been removed; the remaining rules stay in force.
 
+[ADR 0067](0067-publish-terminal-slurm-status-after-comment-loss.md) bounds
+retries after successful empty or nonterminal accounting observations.
+
 Partially supersedes
 [ADR 0020](0020-bound-slurm-controller-publication-and-accounting-concurrency.md):
 its all-or-nothing accounting publication rule. Bounded concurrency, request

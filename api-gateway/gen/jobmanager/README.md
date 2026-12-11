@@ -98,6 +98,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**GetWorkflows**](docs/DefaultAPI.md#getworkflows) | **Get** /workflows | Get Workflows
 *DefaultAPI* | [**ManifestWellKnownManifestJsonGet**](docs/DefaultAPI.md#manifestwellknownmanifestjsonget) | **Get** /.well-known/manifest.json | Manifest
 *DefaultAPI* | [**MetricsMetricsGet**](docs/DefaultAPI.md#metricsmetricsget) | **Get** /metrics | Metrics
+*DefaultAPI* | [**ObserveSlurmTerminalJob**](docs/DefaultAPI.md#observeslurmterminaljob) | **Post** /jobs/slurm-terminal-observation | Observe Slurm Terminal Job
 *DefaultAPI* | [**PostAdvice**](docs/DefaultAPI.md#postadvice) | **Post** /advice | Post Advice
 *DefaultAPI* | [**PostApplicationIntention**](docs/DefaultAPI.md#postapplicationintention) | **Post** /application-intentions | Post Application Intention
 *DefaultAPI* | [**PostJobs**](docs/DefaultAPI.md#postjobs) | **Post** /jobs | Post Jobs

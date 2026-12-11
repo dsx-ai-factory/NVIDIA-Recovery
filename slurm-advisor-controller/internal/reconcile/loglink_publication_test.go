@@ -108,7 +108,7 @@ func TestControllerPublishesCollectorPathsForActiveAndFinalAttempts(t *testing.T
 		t.Fatal("publication mutated scheduler metadata")
 	}
 	job.State = cluster.JobStateCompleted
-	if err := controller.upsertJob(context.Background(), job); err != nil {
+	if err := controller.upsertJob(context.Background(), job, false); err != nil {
 		t.Fatal(err)
 	}
 	finalMetadata := upserts[1].SchedulerMetadata.AsMap()

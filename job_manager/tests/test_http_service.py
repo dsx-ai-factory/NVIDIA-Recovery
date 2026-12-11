@@ -38,7 +38,7 @@ from recovery_libs.schema.job_manager.models import (
     SystemRequeueConfig,
 )
 from recovery_libs.schema.watcher.model import Event
-from recovery_libs.storage.base import RecoveryStorageException
+from recovery_libs.storage.base import RecoveryStorageException, UpdateJobResult
 from recovery_libs.storage.dataclass import (
     AdviceReconciliationStatusRecord,
     AdviceRecord,
@@ -71,6 +71,58 @@ class TestHttpService(unittest.TestCase):
     def setUp(self):
         self._config = create_basic_service_config()
         self._client = TestClient(app)
+
+    def test_slurm_terminal_observation_projects_times_and_audits_without_recovery(self):
+        stored = create_example_slurm_job_record(job_id="12345", attempt_index=0, state="PENDING")
+        updated = deepcopy(stored)
+        updated.state = "COMPLETED"
+        updated.end_time = datetime(2026, 1, 15, 10, 20, 30, tzinfo=UTC)
+        with patch("job_manager.main.job_manager") as manager:
+            manager.observe_slurm_terminal_job.side_effect = JobManager.observe_slurm_terminal_job.__get__(
+                manager, JobManager
+            )
+            manager.storage.observe_slurm_terminal_job.return_value = UpdateJobResult(updated, stored)
+            response = self._client.post(
+                "/jobs/slurm-terminal-observation",
+                json={
+                    "job_id": "12345",
+                    "job_attempt_index": 0,
+                    "heimdall_job_id": str(generate_heimdall_job_id("12345", 0)),
+                    "workflow_id": "accounting-observation",
+                    "state": "COMPLETED",
+                    "scheduler_metadata": {
+                        "scheduler": "slurm",
+                        "managed_by": "slurm-advisor-controller",
+                        "slurm_end_time": "2026-01-15T10:20:30Z",
+                    },
+                },
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["state"], "COMPLETED")
+        observation = manager.storage.observe_slurm_terminal_job.call_args.args[0]
+        self.assertEqual(observation.end_time, updated.end_time)
+        manager.audit_buffer.add.assert_called_once()
+        self.assertIsInstance(manager.audit_buffer.add.call_args.args[0], JobAttemptUpdatedEvent)
+        manager.upsert_job_record.assert_not_called()
+        manager.reconcile_anomaly_advice.assert_not_called()
+        manager.reconcile_application_intention.assert_not_called()
+
+    def test_slurm_terminal_observation_reports_ownership_conflict(self):
+        with patch("job_manager.main.job_manager") as manager:
+            manager.observe_slurm_terminal_job.return_value = None
+            response = self._client.post(
+                "/jobs/slurm-terminal-observation",
+                json={
+                    "job_id": "12345",
+                    "job_attempt_index": 0,
+                    "heimdall_job_id": str(generate_heimdall_job_id("12345", 0)),
+                    "workflow_id": "accounting-observation",
+                    "state": "COMPLETED",
+                    "scheduler_metadata": {"scheduler": "slurm", "managed_by": "slurm-advisor-controller"},
+                },
+            )
+        self.assertEqual(response.status_code, 409, response.text)
+        manager.upsert_job_record.assert_not_called()
 
     def test_kubernetes_terminal_observation_persists_without_recovery(self):
         job_id = "7e913d4d-98fa-4468-937d-15a7a925155e"
