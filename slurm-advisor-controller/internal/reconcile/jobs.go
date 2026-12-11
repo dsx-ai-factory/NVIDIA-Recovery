@@ -10,14 +10,18 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/dsx-ai-factory/nvidia-recovery/slurm-advisor-controller/internal/cluster"
 	"github.com/dsx-ai-factory/nvidia-recovery/slurm-advisor-controller/internal/heimdall"
+	"go.uber.org/zap"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type jobUpsertContext struct {
-	index     int
-	key       cluster.JobAttemptRef
-	job       cluster.JobExecutionRecord
-	source    JobUpsertSource
-	finalized bool
+	index      int
+	key        cluster.JobAttemptRef
+	job        cluster.JobExecutionRecord
+	source     JobUpsertSource
+	finalized  bool
+	statusOnly bool
 }
 
 type jobUpsertResult struct {
@@ -25,7 +29,10 @@ type jobUpsertResult struct {
 	err    error
 }
 
-func (c *Controller) reconcileJobs(ctx context.Context, snapshot ControllerSnapshot, observation *SyncObservation) error {
+// reconcileJobs joins the upsert workers before updating tracking. A failed
+// status-only publication is reported separately because its attempt has
+// already been excluded from Advice and cannot invalidate unrelated actions.
+func (c *Controller) reconcileJobs(ctx context.Context, snapshot ControllerSnapshot, observation *SyncObservation) (error, error) {
 	keys := sortedSnapshotKeys(snapshot)
 	workerCount := min(c.jobUpsertWorkerPoolSize(), len(keys))
 	upserts := make(chan jobUpsertContext, workerCount)
@@ -46,7 +53,7 @@ func (c *Controller) reconcileJobs(ctx context.Context, snapshot ControllerSnaps
 						upsert.key.AttemptIndex,
 					)
 				} else {
-					result.err = c.upsertJob(ctx, upsert.job)
+					result.err = c.upsertJob(ctx, upsert.job, upsert.statusOnly)
 				}
 				results <- result
 			}
@@ -63,32 +70,41 @@ func (c *Controller) reconcileJobs(ctx context.Context, snapshot ControllerSnaps
 		orderedResults[result.upsert.index] = result
 	}
 
-	var errs []error
+	var errs, statusOnlyErrs []error
 	for _, result := range orderedResults {
 		outcome := ObservationOutcomeSuccess
 		if result.err != nil {
 			outcome = ObservationOutcomeError
 		}
 		observeJobUpsert(observation, result.upsert.source, outcome)
-		if result.err != nil {
-			errs = append(errs, result.err)
-			continue
+		upsert := result.upsert
+		resultErrs := &errs
+		if upsert.statusOnly {
+			resultErrs = &statusOnlyErrs
 		}
-		if result.upsert.finalized {
-			if err := c.SeenJobs.Forget(ctx, result.upsert.key); err != nil {
-				errs = append(errs, errors.Wrapf(
-					err,
-					"forget finalized job %s attempt %d",
-					result.upsert.key.JobID,
-					result.upsert.key.AttemptIndex,
-				))
+		if result.err != nil {
+			// A missing route during version skew remains retryable. Only a
+			// backend that checked ownership can definitively decline tracking.
+			if !upsert.statusOnly || status.Code(result.err) != codes.FailedPrecondition {
+				*resultErrs = append(*resultErrs, result.err)
+				continue
+			}
+			if c.Logger != nil {
+				c.Logger.Warn("existing Slurm attempt failed terminal publication ownership check",
+					zap.String("job_id", upsert.key.JobID), zap.Int32("attempt_index", upsert.key.AttemptIndex))
+			}
+		}
+		if upsert.finalized {
+			if err := c.SeenJobs.Forget(ctx, upsert.key); err != nil {
+				*resultErrs = append(*resultErrs, errors.Wrapf(err,
+					"forget finalized job %s attempt %d", upsert.key.JobID, upsert.key.AttemptIndex))
 			}
 		}
 	}
 	if submissionErr != nil {
 		errs = append(errs, submissionErr)
 	}
-	return errors.Join(errs...)
+	return errors.Join(errs...), errors.Join(statusOnlyErrs...)
 }
 
 func (c *Controller) submitJobUpserts(
@@ -122,6 +138,9 @@ func (c *Controller) prepareJobUpsert(
 ) (jobUpsertContext, bool, error) {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return jobUpsertContext{}, false, errors.Wrap(ctxErr, "submit Heimdall job upserts")
+	}
+	if job, ok := snapshot.statusOnlyAccountingJobs[key]; ok {
+		return jobUpsertContext{index: index, key: key, job: job, source: JobUpsertSourceSlurmAccounting, finalized: true, statusOnly: true}, true, nil
 	}
 	if environmentAdmissionBlocks(snapshot, key) {
 		return jobUpsertContext{}, false, nil
@@ -160,7 +179,7 @@ func (c *Controller) prepareJobUpsert(
 			key:       key,
 			job:       job,
 			source:    JobUpsertSourceSlurmAccounting,
-			finalized: true,
+			finalized: isTerminalAccountingState(job.State),
 		}, true, nil
 	}
 	return jobUpsertContext{}, false, nil
@@ -185,12 +204,12 @@ func (c *Controller) jobUpsertWorkerPoolSize() int {
 func (c *Controller) forgetRejectedJobs(ctx context.Context, snapshot ControllerSnapshot) error {
 	keys := make(map[cluster.JobAttemptRef]struct{}, len(snapshot.EnvironmentAdmissions)+len(snapshot.JobKeys))
 	for key, decision := range snapshot.EnvironmentAdmissions {
-		if !decision.Admitted {
+		if !decision.Admitted && !c.retainMissingEnrollment(snapshot, key) {
 			keys[key] = struct{}{}
 		}
 	}
 	for key := range snapshot.JobKeys {
-		if environmentAdmissionBlocks(snapshot, key) {
+		if environmentAdmissionBlocks(snapshot, key) && !c.retainMissingEnrollment(snapshot, key) {
 			keys[key] = struct{}{}
 		}
 	}
@@ -202,9 +221,18 @@ func (c *Controller) forgetRejectedJobs(ctx context.Context, snapshot Controller
 	return nil
 }
 
-func (c *Controller) upsertJob(ctx context.Context, job cluster.JobExecutionRecord) error {
-	job = c.withLogLinkPaths(job)
-	req, err := heimdall.BuildCreateOrUpdateJobRequest(job, heimdall.UpsertRequestOptions{Environment: c.Environment})
+func (c *Controller) upsertJob(ctx context.Context, job cluster.JobExecutionRecord, statusOnly bool) error {
+	if statusOnly && c.Logger != nil {
+		c.Logger.Warn("publishing terminal Slurm state without enrollment metadata",
+			zap.String("job_id", job.JobID), zap.Int32("attempt_index", job.AttemptIndex),
+			zap.String("admission_reason", string(EnvironmentAdmissionNotOnboarded)))
+	}
+	if !statusOnly {
+		job = c.withLogLinkPaths(job)
+	}
+	req, err := heimdall.BuildCreateOrUpdateJobRequest(job, heimdall.UpsertRequestOptions{
+		Environment: c.Environment, TerminalObservationOnly: statusOnly,
+	})
 	if err != nil {
 		return errors.Wrapf(err, "build upsert request for job %s attempt %d", job.JobID, job.AttemptIndex)
 	}

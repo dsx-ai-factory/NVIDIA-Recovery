@@ -65,12 +65,21 @@ func (c *Controller) admitJob(snapshot *ControllerSnapshot, job cluster.JobExecu
 	decision := environmentAdmission(c.controllerEnvironment(), job)
 	snapshot.EnvironmentAdmissions[key] = decision
 	if !decision.Admitted {
-		latest, exists := snapshot.LatestRejectedEnvironmentAttempt[key.JobID]
-		if !exists || key.AttemptIndex > latest {
-			snapshot.LatestRejectedEnvironmentAttempt[key.JobID] = key.AttemptIndex
+		recordLatestAttempt(snapshot.LatestRejectedEnvironmentAttempt, key)
+		if decision.Reason != EnvironmentAdmissionNotOnboarded {
+			if snapshot.latestExplicitEnvironmentRejection == nil {
+				snapshot.latestExplicitEnvironmentRejection = make(map[string]int32)
+			}
+			recordLatestAttempt(snapshot.latestExplicitEnvironmentRejection, key)
 		}
 	}
 	return decision.Admitted
+}
+
+func recordLatestAttempt(attempts map[string]int32, key cluster.JobAttemptRef) {
+	if latest, exists := attempts[key.JobID]; !exists || key.AttemptIndex > latest {
+		attempts[key.JobID] = key.AttemptIndex
+	}
 }
 
 // environmentAdmissionBlocks reports whether this attempt is at or behind an

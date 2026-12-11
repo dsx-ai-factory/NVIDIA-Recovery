@@ -4,6 +4,11 @@ Status: accepted
 
 Date: 2026-08-13
 
+> **Implementation note (2026-12-11):** [ADR 0067](0067-publish-terminal-slurm-status-after-comment-loss.md)
+> partially supersedes the bar on publishing terminal status for an existing,
+> previously admitted attempt whose accounting record has lost its onboarding
+> specification.
+
 Related:
 HEIMDALL-3059 requires environment routing in the Slurm Advisor path, and
 [the Slurm Advisor Controller architecture](../architecture/slurm-advisor-controller.md)

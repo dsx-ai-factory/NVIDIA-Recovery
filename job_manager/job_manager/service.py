@@ -96,6 +96,7 @@ from recovery_libs.utils.time import parse_event_timestamp, source_timestamp_in_
 from job_manager import periodic_tasks, storage_utils
 from job_manager.attribution_request import emit_attribution_request_if_needed
 from job_manager.audit.application_intentions import audit_application_termination_requested
+from job_manager.audit.job_changes import audit_job_update
 from job_manager.config import (
     KubernetesLeaderElectionSettings,
     MySQLConnectionSettings,
@@ -364,6 +365,12 @@ class JobManager:
             job_attempt_index,
             **updates,
         )
+
+    def observe_slurm_terminal_job(self, observation: SlurmJobExecutionRecord) -> SlurmJobExecutionRecord | None:
+        """Persist and audit terminal lifecycle evidence for an owned Slurm attempt."""
+        result = self.storage.observe_slurm_terminal_job(observation)
+        audit_job_update(result, self.audit_buffer)
+        return result.updated_record
 
     def create_application_intention(self, request: ApplicationIntentionInput) -> ApplicationIntention:
         """Persist an application cancellation request without waiting for action.

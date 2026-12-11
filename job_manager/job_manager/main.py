@@ -449,6 +449,8 @@ def post_jobs(
     logger.info(f"Upserting job: job_id={job.job_id}, attempt_index={job.job_attempt_index}")
 
     try:
+        if "slurm_terminal_observation_only" in job.scheduler_metadata:
+            raise RecoveryStorageInputValidationError("Slurm terminal observations require the observation endpoint")
         (
             job.cluster,
             job.partition,
@@ -699,6 +701,36 @@ def post_jobs(
     except RecoveryStorageException as e:
         logger.exception("Storage error upserting job", extra={"error": str(e)})
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)) from e
+
+
+@app.post("/jobs/slurm-terminal-observation", operation_id="observe_slurm_terminal_job")
+def observe_slurm_terminal_job(job: SlurmJobExecutionStatus) -> SlurmJobExecutionStatus:
+    """Persist accounting lifecycle evidence for an existing advisor-owned Slurm attempt."""
+    try:
+        job.submit_time, job.start_time, job.end_time = project_job_lifecycle_times(
+            scheduler_metadata=job.scheduler_metadata,
+            state=job.state or "",
+            submit_time=job.submit_time,
+            start_time=job.start_time,
+            end_time=job.end_time,
+        )
+        record = job_manager.observe_slurm_terminal_job(http_to_storage_job_status(job))  # type: ignore[union-attr]
+    except SlurmLifecycleTimesValidationError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=INVALID_SLURM_LIFECYCLE_TIMES_DETAIL,
+        ) from error
+    except RecoveryStorageInputValidationError as error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
+    except RecoveryStorageException as error:
+        logger.exception("Storage error persisting Slurm terminal observation")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to persist Slurm terminal observation",
+        ) from error
+    if record is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Owned Slurm attempt not found")
+    return storage_to_http_job_status(record)
 
 
 @app.get("/advice", operation_id="get_advice")

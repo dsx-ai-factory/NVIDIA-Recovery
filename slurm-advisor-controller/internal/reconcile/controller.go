@@ -60,6 +60,13 @@ type Controller struct {
 	// discovery set plus fresh Slurm and Advice reads instead of reloading every
 	// persisted job.
 	heimdallJobsBootstrapped bool
+
+	// accountingMisses tracks consecutive unresolved accounting polls while a
+	// known attempt is absent from squeue. The sync loop owns this map.
+	accountingMisses map[cluster.JobAttemptRef]int
+	// Keep the newest exhausted attempt per job until fresh squeue evidence
+	// supersedes it. Advice can arrive after a gap in discovery.
+	latestExhaustedAccountingAttempt map[string]int32
 }
 
 type ControllerSyncResult struct {
@@ -115,44 +122,11 @@ func (c *Controller) SyncOnce(ctx context.Context) (result ControllerSyncResult,
 		return ControllerSyncResult{Snapshot: snapshot}, phaseErr
 	}
 
-	accountingRequests := accountingRequestKeys(snapshot)
-	var accountingErr error
-	if len(accountingRequests) > 0 {
-		sourceStartedAt := time.Now()
-		finalizedJobs, err := c.JobReader.FinalizedJobs(ctx, accountingRequests)
-		observeSource(
-			&observation,
-			SourceSlurmAccounting,
-			err,
-			len(finalizedJobs),
-			time.Since(sourceStartedAt),
-		)
-		if err != nil {
-			accountingErr = errors.Wrap(err, "read targeted finalized Slurm jobs")
-		}
-		if ctx.Err() != nil {
-			phaseErr := errors.Join(accountingErr, ctx.Err())
-			observeStage(&observation, StageJobStatusPolling, phaseErr, time.Since(stageStartedAt))
-			return ControllerSyncResult{Snapshot: snapshot}, phaseErr
-		}
-		admittedAccountingJobs := make([]cluster.JobExecutionRecord, 0, len(finalizedJobs))
-		for _, job := range finalizedJobs {
-			key := jobAttemptRef(job)
-			if _, active := snapshot.ActiveJobs[key]; active {
-				if environmentAdmission(c.controllerEnvironment(), job).Admitted {
-					admittedAccountingJobs = append(admittedAccountingJobs, job)
-				}
-				continue
-			}
-			if c.admitJob(&snapshot, job) {
-				admittedAccountingJobs = append(admittedAccountingJobs, job)
-			}
-		}
-		for _, job := range admittedAccountingJobs {
-			if !environmentAdmissionBlocks(snapshot, jobAttemptRef(job)) {
-				addAccountingJob(&snapshot, job)
-			}
-		}
+	accountingErr := c.readAccounting(ctx, &snapshot, &observation)
+	if ctx.Err() != nil {
+		phaseErr := errors.Join(accountingErr, ctx.Err())
+		observeStage(&observation, StageJobStatusPolling, phaseErr, time.Since(stageStartedAt))
+		return ControllerSyncResult{Snapshot: snapshot}, phaseErr
 	}
 	observeEnvironmentAdmissions(&observation, snapshot)
 	if err := c.forgetRejectedJobs(ctx, snapshot); err != nil {
@@ -174,16 +148,16 @@ func (c *Controller) SyncOnce(ctx context.Context) (result ControllerSyncResult,
 
 	observeStageStarted(observer, StageJobReconciliation)
 	stageStartedAt = time.Now()
-	phaseErr := c.reconcileJobs(ctx, snapshot, &observation)
-	observeStage(&observation, StageJobReconciliation, phaseErr, time.Since(stageStartedAt))
+	phaseErr, statusOnlyErr := c.reconcileJobs(ctx, snapshot, &observation)
+	observeStage(&observation, StageJobReconciliation, errors.Join(phaseErr, statusOnlyErr), time.Since(stageStartedAt))
 	if phaseErr != nil || accountingErr != nil {
 		// Publish fresh observations even after a partial accounting failure,
 		// but preserve the complete-snapshot requirement for scheduler actions
 		// and Advice dispositions. Unresolved attempts remain seen for retry.
-		return result, errors.Join(accountingErr, phaseErr)
+		return result, errors.Join(accountingErr, phaseErr, statusOnlyErr)
 	}
 
-	var actionErrs []error
+	actionErrs := []error{statusOnlyErr}
 
 	if ctx.Err() != nil {
 		return result, joinActionErrors(ctx, actionErrs)
@@ -412,6 +386,7 @@ func (c *Controller) buildBaseSnapshot(ctx context.Context, observation *SyncObs
 		}
 	}
 	for _, record := range seenJobs {
+		snapshot.trackedJobs[record] = struct{}{}
 		addJobKey(&snapshot, record)
 	}
 	snapshot.SeenJobCount = len(seenJobs)
@@ -433,6 +408,7 @@ func (c *Controller) completeHeimdallJobBootstrap(ctx context.Context, snapshot 
 		if err := c.SeenJobs.MarkSeen(ctx, key); err != nil {
 			return errors.Wrapf(err, "mark bootstrapped job %s attempt %d as seen", key.JobID, key.AttemptIndex)
 		}
+		snapshot.trackedJobs[key] = struct{}{}
 	}
 	c.heimdallJobsBootstrapped = true
 

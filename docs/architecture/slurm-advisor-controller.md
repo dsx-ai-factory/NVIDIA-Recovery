@@ -38,9 +38,10 @@ whose environment was not preserved; SAC does not substitute the publishing
 backend's `scheduler_metadata.environment`.
 
 This filter only controls backend discovery. Fresh `squeue` jobs and owned
-Advice remain independent discovery sources, and fresh Slurm admission still
-guards publication and actions. Advice rejected by existing ownership checks
-remains visible in skip reporting but does not contribute an accounting key.
+Advice remain independent discovery sources. Fresh Slurm admission guards
+scheduler actions and ordinary publication. Advice rejected by existing
+ownership checks remains visible in skip reporting but does not contribute an
+accounting key.
 See [ADR 0037](../decisions/0037-filter-sac-bootstrap-by-aps-environment.md).
 
 SAC also supports `SLURM_ADVISOR_USER_ALLOWLIST=alice,bob` (Helm:
@@ -229,10 +230,19 @@ overlapping complete reconciliation ticks.
 Accounting failures are isolated to each single-job request. Successfully
 decoded responses remain available for job publication even if another command
 or response fails or the accounting phase reaches its deadline. The tick still
-reports the joined errors. Missing results do not establish that a job is gone:
-unresolved seen attempts remain eligible for the next tick, while successfully
-published final attempts leave the seen set normally. Advice provides
-subsequent recovery discovery.
+reports the joined errors. For an attempt absent from `squeue`, SAC allows up
+to 20 accounting polls that return no matching row or a nonterminal row, using
+its process-local tracking state.
+A failed accounting phase does not consume the allowance for a missing row.
+A nonterminal row from a successful request counts even if a different
+request fails. A freshly admitted `squeue` observation resets the allowance.
+Exhaustion produces a warning and leaves the attempt unresolved. SAC keeps the
+newest exhausted attempt per job for the life of the process, or until fresh
+admitted `squeue` evidence for that or a newer attempt supersedes it. This
+prevents later Advice for the same or an older attempt from acting on the shared
+Slurm job ID. A terminal
+observation remains eligible for publication retry until it succeeds or Job
+Manager definitively rejects ownership of the stored attempt.
 
 An incomplete accounting snapshot permits publication of fresh observations,
 but Advice reconciliation waits for a complete tick.
@@ -277,8 +287,19 @@ job mode, username, or the default.
 Jobs resolved to `observe` or `act` are upserted into NVIDIA Recovery through a bounded
 worker pool that is independent of Slurm accounting concurrency. Jobs resolved
 to `ignore` are not upserted and are removed from the controller's local seen
-set. Active attempts are marked seen before publication; finalized attempts are
-removed from the seen set only after their upsert succeeds.
+set. Active attempts are marked seen before publication, and finalized
+attempts are removed from the seen set after their upsert succeeds.
+
+An accounting record with a terminal state and a missing `APS` or `HEIMDALL`
+specification can close an existing, previously admitted attempt. SAC verifies
+the exact attempt using admitted tracking or Job Manager ownership. Advice
+alone cannot establish prior admission. Job Manager validates ownership in
+the transaction that updates the existing record's terminal status and
+available lifecycle timestamps. SAC logs why the accounting record needed the
+exception.
+Explicit environment mismatches and applicable `ignore` decisions still
+block publication. Advice and scheduler actions require fresh Slurm
+admission. See [ADR 0067](../decisions/0067-publish-terminal-slurm-status-after-comment-loss.md).
 
 Slurm-owned dashboard metadata—including cluster, partition, user, command,
 state reason, node count, and aggregate CPU, GPU, and memory—is carried in

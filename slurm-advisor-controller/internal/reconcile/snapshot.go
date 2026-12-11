@@ -48,11 +48,17 @@ type ControllerSnapshot struct {
 	// SeenJobCount records how many local seen-job entries contributed keys to
 	// this snapshot for observability.
 	SeenJobCount int
+
+	trackedJobs                        map[cluster.JobAttemptRef]struct{}
+	statusOnlyAccountingJobs           map[cluster.JobAttemptRef]cluster.JobExecutionRecord
+	latestExplicitEnvironmentRejection map[string]int32
 }
 
 func newControllerSnapshot(observedAt time.Time) ControllerSnapshot {
 	return ControllerSnapshot{
 		ObservedAt:                       observedAt,
+		trackedJobs:                      map[cluster.JobAttemptRef]struct{}{},
+		statusOnlyAccountingJobs:         map[cluster.JobAttemptRef]cluster.JobExecutionRecord{},
 		JobKeys:                          map[cluster.JobAttemptRef]struct{}{},
 		ActiveJobs:                       map[cluster.JobAttemptRef]cluster.JobExecutionRecord{},
 		AccountingJobs:                   map[cluster.JobAttemptRef]cluster.JobExecutionRecord{},
