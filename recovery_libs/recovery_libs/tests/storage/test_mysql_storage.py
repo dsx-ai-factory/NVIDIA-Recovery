@@ -1182,9 +1182,7 @@ def test_slurm_terminal_observation_preserves_policy_and_metadata(mysql_storage,
     end_time = datetime(2026, 1, 15, 10, 20, 30, tzinfo=UTC)
     submit_time = end_time - timedelta(minutes=15)
     ownership = {"scheduler": "slurm", "managed_by": "slurm-advisor-controller", "environment": "prod"}
-    stored = create_example_slurm_job_record(
-        submit_time, submit_time, job_id="12345", attempt_index=0, state="PENDING"
-    )
+    stored = create_example_slurm_job_record(submit_time, submit_time, job_id="12345", attempt_index=0, state="PENDING")
     stored.heimdall_job_id = generate_heimdall_job_id(stored.job_id, stored.job_attempt_index)
     stored.scheduler_metadata = {**ownership, "slurm_state": "PENDING", "slurm_user": "original"}
     policy = deepcopy(stored.aps_spec)
