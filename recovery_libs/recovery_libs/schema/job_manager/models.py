@@ -722,6 +722,10 @@ class AdviceRecommendation(BaseModel):
     """
 
     state: AdviceState | None = None
+    finalized: bool | None = Field(
+        default=None,
+        description="Whether the recommendation is complete. Omission preserves legacy finalized behavior.",
+    )
     node_constraints: NodeConstraints | None = Field(
         default=None,
         serialization_alias="nodeConstraints",

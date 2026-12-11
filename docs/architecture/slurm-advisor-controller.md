@@ -296,9 +296,10 @@ flowchart LR
 
 ### Wait for recovery Advice
 
-A failure observation is published to Job Manager
-without creating another Slurm attempt. SAC waits for applicable `RESTARTED` Advice before
-issuing `requeuehold`. Job Manager evaluates retry limits and checkpoint
+A failure observation is published to Job Manager. Job Manager can also
+authorize recovery from an actionable Watcher anomaly on a running attempt.
+SAC waits for applicable `RESTARTED` Advice before issuing `requeuehold`.
+Job Manager evaluates retry limits and checkpoint
 progress stopping through the existing Advice model. `TERMINATED` Advice for
 an already-failed source converges without creating or canceling a successor.
 Early failure observation during COMPLETING remains enabled.
@@ -314,19 +315,32 @@ the scheduler record.
 
 #### Restart advice
 
-Advice for restart reconciles through the following steps. Requeue hold is
-skipped when Slurm reports the source attempt as requeued or the next attempt
-is observed; a held source attempt alone does not satisfy this step. Constraint
-updates and release are skipped when fresh state already satisfies them.
+Job Manager can publish `RESTARTED` while FAST attribution is pending.
+The nested recommendation's optional `finalized` field distinguishes an
+authorized held restart from a recommendation ready for constraint application
+and release. An empty FAST fallback can finalize a restart with no new
+exclusions. Older Advice that omits the field is ready to complete. See
+[ADR 0066](../decisions/0066-stage-blocking-recovery-before-attribution.md).
+
+SAC skips requeue hold when Slurm reports the source attempt as requeued or
+when it observes the successor. A hold on the source attempt alone is
+insufficient evidence of requeue. SAC skips constraint updates and release
+when fresh state already satisfies them.
 
 ```mermaid
 flowchart LR
-    RequeueHold["Requeue hold"] --> Exclude
+    RequeueHold["Requeue hold"] --> Wait["Wait for finalized Advice"]
+    Wait --> Exclude
     Exclude --> Release
 ```
 
-A configurable delay follows the advice-driven requeue hold to give Slurm time
-to process the command. Updating node exclusions does not insert a sleep.
+For recommendations that carry `finalized`, SAC waits for a fresh observation
+of the held successor before updating or releasing it. The configurable
+post-requeue delay still applies to legacy Advice. The Audit Trail records
+command results, observed progress, and the terminal Advice disposition.
+Staged-restart events correlate source and successor attempts with the Advice
+generation and recovery sequence. Observed progress events identify waits for
+the FAST result or held successor and explain skipped constraint updates.
 
 ### Terminate advice
 

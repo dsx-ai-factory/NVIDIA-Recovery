@@ -1201,6 +1201,10 @@ class AdviceRecord(DataClassBase):
     # Flattened AdviceRecommendation fields
     # State: "Restarted" or "Terminated" (matches AdviceState enum values)
     advice_state: Mapped[str | None] = mapped_column(String(32), default=None, kw_only=True)
+    # NULL preserves the ready-to-complete behavior of older recommendations.
+    finalized: Mapped[bool | None] = mapped_column(Boolean, default=None, kw_only=True)
+    # The first provisional revision bounds which historical requeue outcomes can fence this restart.
+    restart_provisional_generation: Mapped[int | None] = mapped_column(Integer, default=None, kw_only=True)
 
     # Node constraints from AdviceRecommendation.node_constraints
     node_exclusions: Mapped[list[str] | None] = mapped_column(JSON, default=None, kw_only=True)

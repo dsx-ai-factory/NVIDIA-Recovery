@@ -2003,6 +2003,60 @@ def test_maybe_persist_job_released_does_not_replace_terminated_advice():
     on_persisted.assert_not_called()
 
 
+@pytest.mark.parametrize("anomaly_uuid", [str(uuid.uuid4()), None])
+def test_provisional_restart_uses_empty_fast_from_the_claimed_attempt(anomaly_uuid):
+    """An unrelated response leaves the hold pending and a matched empty FAST requests finalization."""
+    storage = MagicMock()
+    job = create_example_slurm_job_record(
+        job_id="job-1",
+        state=SlurmJobFinalStates.REQUEUED.value,
+        auto_resume_mode=AutoResumeModeEnum.REQUEUE,
+    )
+    job.attribution_request_emitted = True
+    job.anomalies = [JobAnomaly(anomaly_type=EventType.CRASH, timestamp=datetime.now(UTC), uuid=anomaly_uuid)]
+    provisional = create_example_advice_record(job_id=job.job_id, attempt_index=job.job_attempt_index)
+    provisional.finalized = False
+    provisional.restart_provisional_generation = 1
+    provisional.recovery_sequence_id = uuid.uuid4()
+    storage.read_job_record.return_value = job
+    storage.read_advice_by_job.return_value = provisional
+
+    def finalize(record, *, finalize_restart, **kwargs):
+        assert finalize_restart
+        record.finalized = True
+        record.generation = 2
+        return UpsertAdviceResult(record, False, provisional)
+
+    storage.upsert_advice.side_effect = finalize
+    audit_buffer = MagicMock()
+    attribution = create_example_anoamly_attribution_result(node_count=0)
+    attribution.job_id = job.job_id
+    attribution.job_attempt_index = job.job_attempt_index
+    attribution.anomaly_uuid = anomaly_uuid or ""
+    attribution.node_attributions = {}
+    policy_query = MagicMock()
+    options = {
+        "audit_buffer": audit_buffer,
+        "exclusion_stickiness_enabled": False,
+        "get_previous_attempt": lambda *_: None,
+        "system_requeue_config": SystemRequeueConfig(max_requeue_times=1),
+        "get_jobs": policy_query,
+    }
+    maybe_persist_job_released_terminal_advice_from_attribution(
+        storage, attribution, recovery_sequence_id=str(uuid.uuid4()), **options
+    )
+    storage.upsert_advice.assert_not_called()
+    maybe_persist_job_released_terminal_advice_from_attribution(
+        storage, attribution, recovery_sequence_id=str(provisional.recovery_sequence_id), **options
+    )
+    storage.upsert_advice.assert_called_once()
+    policy_query.assert_not_called()
+    event = audit_buffer.add.call_args.args[0]
+    assert event.payload.new_advice["advice"]["finalized"] is True
+    assert event.payload.new_advice["advice"]["node_constraints"] is None
+    assert event.payload.change_reasons == ["FAST_ATTRIBUTION_FINALIZED_WITH_EMPTY_RESULT"]
+
+
 @pytest.mark.parametrize(
     ("attempt_index", "expected_terminal_advice"),
     [

@@ -25,6 +25,8 @@ const (
 	AdviceApplicationOutcomeFailed AdviceApplicationOutcome = "failed"
 	// AdviceApplicationOutcomePlanned means the changes were evaluated without mutation.
 	AdviceApplicationOutcomePlanned AdviceApplicationOutcome = "planned"
+	// AdviceApplicationOutcomeObserved describes progress established from scheduler observations.
+	AdviceApplicationOutcomeObserved AdviceApplicationOutcome = "observed"
 )
 
 // SchedulerActionName identifies an auditable scheduler command.
@@ -59,6 +61,8 @@ type AdviceApplicationObservation struct {
 	OccurrenceID string
 	// TargetAttempt is the scheduler attempt targeted by this application.
 	TargetAttempt int32
+	// SuccessorAttempt identifies the intended successor of a staged restart.
+	SuccessorAttempt *int32
 	// RecoverySequenceID explicitly identifies the backend-owned recovery.
 	RecoverySequenceID string
 	// TraceID and SpanID identify the actual application span when available.
@@ -89,6 +93,8 @@ type AdviceApplicationObservation struct {
 	Err error
 	// Actions contains scheduler actions planned or completed by the application.
 	Actions []SchedulerActionObservation
+	// RestartObservations explains staged restart steps established without a command.
+	RestartObservations []string
 }
 
 // SchedulerActionObservation describes one Advice-driven scheduler command.
@@ -127,6 +133,10 @@ type AdviceTerminalStatusObservation struct {
 	AttemptIndex int32
 	// Generation identifies the terminal Advice generation.
 	Generation int64
+	// RecoverySequenceID identifies the backend-owned recovery when available.
+	RecoverySequenceID string
+	// SuccessorAttempt identifies the intended successor of a staged restart.
+	SuccessorAttempt *int32
 	// Disposition identifies whether the generation converged or was abandoned.
 	Disposition pb.AdviceReconciliationDisposition
 	// Reason explains the terminal disposition.
@@ -229,13 +239,14 @@ func newAdviceApplicationObservation(advice *pb.Advice) AdviceApplicationObserva
 		correlationUUID = advice.GetHeimdallJobId()
 	}
 	return AdviceApplicationObservation{
-		OccurrenceID:    uuid.NewString(),
-		TargetAttempt:   advice.GetAttemptIndex(),
-		AdviceID:        advice.GetHeimdallJobId(),
-		Generation:      advice.GetGeneration(),
-		JobID:           advice.GetJobId(),
-		AttemptIndex:    advice.GetAttemptIndex(),
-		CorrelationUUID: correlationUUID,
+		OccurrenceID:     uuid.NewString(),
+		TargetAttempt:    advice.GetAttemptIndex(),
+		AdviceID:         advice.GetHeimdallJobId(),
+		Generation:       advice.GetGeneration(),
+		JobID:            advice.GetJobId(),
+		AttemptIndex:     advice.GetAttemptIndex(),
+		CorrelationUUID:  correlationUUID,
+		SuccessorAttempt: stagedRestartSuccessor(advice),
 	}
 }
 
