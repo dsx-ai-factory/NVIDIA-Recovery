@@ -64,8 +64,8 @@ class EventBusPublisher:
         self.exchange = exchange
         self.queues = queues or []
         self.routing_keys = routing_keys or {}
-        self.channel = None
-        self.connection = None
+        self.channel: pika.adapters.blocking_connection.BlockingChannel | None = None
+        self.connection: pika.BlockingConnection | None = None
         logger.debug(f"Queues={self.queues}")
         logger.debug(f"Routing keys={self.routing_keys}")
 
@@ -76,6 +76,7 @@ class EventBusPublisher:
         Args:
             queue (str): Queue name
         """
+        assert self.channel is not None
         rabbit_eventing.declare_queue(channel=self.channel, queue_name=queue)
 
     def setup_all_queues(self) -> None:
@@ -97,6 +98,7 @@ class EventBusPublisher:
         """
         Declares an exchange.
         """
+        assert self.channel is not None
         rabbit_eventing.declare_exchange(channel=self.channel, exchange_name=self.exchange)  # type: ignore[arg-type]
 
     def send_ping(self) -> None:
@@ -109,8 +111,9 @@ class EventBusPublisher:
 
             Source: https://github.com/pika/pika/blob/ce7226e1aac88db151a0c1c4803ff55af7c2aa5a/pika/adapters/blocking_connection.py#L821  # noqa
         """
+        assert self.connection is not None
         try:
-            self.connection.process_data_events(time_limit=1)  # type: ignore[attr-defined]
+            self.connection.process_data_events(time_limit=1)
         except (
             ChannelClosedByBroker,
             ConnectionClosedByBroker,
@@ -146,6 +149,7 @@ class EventBusPublisher:
             exchange (str): Exchange name.
             routing_key (str): The routing key to use for binding.
         """
+        assert self.channel is not None
         rabbit_eventing.bind_queue(
             channel=self.channel,
             queue_name=queue,
@@ -186,6 +190,7 @@ class EventBusPublisher:
         if not self.connection or self.connection.is_closed:
             self.reset_connection_and_channel()
 
+        assert self.channel is not None
         rabbit_eventing.publish_message(
             channel=self.channel,
             exchange_name=self.exchange,  # type: ignore[arg-type]
@@ -210,13 +215,15 @@ class EventBusPublisher:
         Sets up RabbitMQ channel.
         """
         logger.info("[RMQ] Setting up channel")
-        self.channel = self.connection.channel()  # type: ignore[attr-defined]
+        assert self.connection is not None
+        self.channel = self.connection.channel()
 
     def configure_delivery_qos(self) -> None:
         """
         Configures RabbitMQ channel QoS.
         """
-        self.channel.basic_qos(prefetch_count=1)  # type: ignore[attr-defined]
+        assert self.channel is not None
+        self.channel.basic_qos(prefetch_count=1)
         self.enable_delivery_confirmations()
 
     def enable_delivery_confirmations(self) -> None:
@@ -231,4 +238,5 @@ class EventBusPublisher:
         is confirming or rejecting.
         """
         logger.info("[RMQ] Issuing Confirm.Select RPC command")
-        self.channel.confirm_delivery()  # type: ignore[attr-defined]
+        assert self.channel is not None
+        self.channel.confirm_delivery()

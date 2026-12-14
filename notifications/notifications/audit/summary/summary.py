@@ -12,6 +12,15 @@ _SUMMARY_FIELD_LIMIT = 3
 _ChangePath = tuple[str, ...]
 _JOB_IGNORED_FIELDS = frozenset({"aps_spec"})
 _ADVICE_IGNORED_FIELDS = frozenset({"visible", "generation", "issues", "desired_state_changed_at"})
+_RESTART_OBSERVATION_SUMMARIES = {
+    "requeue_already_observed": "Requeue already observed",
+    "no_constraint_update_requested": "No constraint update requested",
+    "constraints_already_satisfied": "Constraints already satisfied",
+    "constraints_skipped_invalid": "Constraint update skipped because the recommendation could not be applied",
+    "constraints_skipped_successor_unheld": "Constraint update skipped because the successor was unheld",
+    "waiting_for_fast_attribution": "Waiting for FAST attribution",
+    "waiting_for_held_successor": "Waiting to observe the held successor",
+}
 
 
 def _changed_paths(old: object, new: object, prefix: _ChangePath = ()) -> list[_ChangePath]:
@@ -265,9 +274,15 @@ def _summarize_audit_event(event: AuditEventBase) -> AuditEventHumanSummary:
 
         case "advice_application_evaluated":
             actions = ", ".join(event.payload.get("planned_actions", []))
+            restart_observations = [
+                _RESTART_OBSERVATION_SUMMARIES.get(value, value)
+                for value in event.payload.get("restart_observations", [])
+            ]
+            if actions or not restart_observations:
+                restart_observations.append(f"Actions would be applied based on Advice: {actions}")
             return AuditEventHumanSummary(
                 title="Advice evaluated",
-                description=f"Actions would be applied based on Advice: {actions}",
+                description=". ".join(restart_observations),
                 granularity=AuditEventHumanSummaryGranularityClass.COARSE,
             )
 

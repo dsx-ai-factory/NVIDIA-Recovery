@@ -95,7 +95,9 @@ type debugAdvice struct {
 	AdviceID          string         `json:"advice_id"`
 	JobID             string         `json:"job_id"`
 	AttemptIndex      int32          `json:"attempt_index"`
+	Generation        int64          `json:"generation,omitempty"`
 	State             string         `json:"state,omitempty"`
+	Finalized         *bool          `json:"finalized,omitempty"`
 	Exclusions        []string       `json:"exclusions,omitempty"`
 	SchedulerMetadata map[string]any `json:"scheduler_metadata"`
 }
@@ -233,6 +235,38 @@ func TestSafetyMatrix(t *testing.T) {
 
 		h.startController(controllerModeAct)
 		h.waitForRequeuedReleasedJob(jobID, initialRestartCount)
+	})
+
+	h.runScenario("staged restart remains held until finalized advice", func(h harness) {
+		jobID := h.submitManagedRunningSleepJob("advisor-staged-restart", controllerModeAct)
+		initialRestartCount := h.requireSqueueJob(jobID).RestartCount
+		advice := restartAdvice(jobID)
+		finalized := false
+		advice.Generation = 1
+		advice.Finalized = &finalized
+		h.putAdvice(advice)
+		h.startController(controllerModeAct)
+
+		h.wait(func() (bool, string) {
+			job, found := h.squeueJob(jobID)
+			return found && job.State == slurmStatePending && job.Held && job.RestartCount == initialRestartCount+1,
+				fmt.Sprintf("found=%t job=%+v", found, job)
+		})
+		time.Sleep(3 * pollInterval)
+		h.requireHeld(jobID)
+
+		finalized = true
+		advice.Generation = 2
+		advice.Exclusions = []string{"c1"}
+		h.putAdvice(advice)
+		h.waitForRequeuedReleasedJob(jobID, initialRestartCount)
+		if job := h.requireSqueueJob(jobID); job.RestartCount != initialRestartCount+1 {
+			h.t.Fatalf("finalization requeued the successor: %+v", job)
+		}
+		details := h.compose("exec", "-T", "slurmctld", "scontrol", "show", "job", jobID)
+		if !strings.Contains(details, "ExcNodeList=c1") {
+			h.t.Fatalf("released successor does not have the requested exclusion: %s", details)
+		}
 	})
 
 	h.runScenario("action release advice opens the exact initial DAG gate", func(h harness) {

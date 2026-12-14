@@ -8,19 +8,18 @@ vulnerabilities privately through [NVIDIA Product Security](SECURITY.md).
 ## CI approval
 
 NVIDIA copy-pr-bot copies approved PR heads to `pull-request/*` branches for CI.
-A PR from anyone outside the CODEOWNER maintainer team, including other NVIDIA
-employees, does not run CI automatically. A maintainer reviews the current diff
-and comments on the PR with its full current head commit:
+Ready-for-review PRs from trusted maintainers and `dependabot[bot]` can run CI
+automatically when all commits have verified signatures and trusted committers.
+For other PRs, a maintainer reviews the current diff and posts an approval
+comment with the full current head SHA.
 
 ```text
 /ok to test <full-current-head-sha>
 ```
 
-The placeholder must be replaced with the actual SHA. A new push requires a new
-approval; approval of a previous head does not authorize additional code. An
-unauthorized commenter or mismatched SHA cannot authorize the run. This approves
-CI execution only; code review, DCO and required checks still govern merging.
-Trusted, signed maintainer PRs may be copied automatically by the bot.
+Manual approval applies to one head commit. A new push to a PR that requires
+manual approval needs a fresh approval from a maintainer. Code review, DCO and
+required checks govern merging.
 
 ## Issues
 

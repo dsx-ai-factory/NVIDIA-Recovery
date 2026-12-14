@@ -32,6 +32,10 @@ type AdviceTerminalOutcome struct {
 	AttemptIndex int32
 	// Generation identifies the terminal Advice generation.
 	Generation int64
+	// RecoverySequenceID identifies the backend-owned recovery when available.
+	RecoverySequenceID string
+	// SuccessorAttempt identifies the intended successor of a staged restart.
+	SuccessorAttempt *int32
 	// Disposition identifies the terminal lifecycle outcome.
 	Disposition pb.AdviceReconciliationDisposition
 	// Reason explains why the generation reached its terminal outcome.
@@ -177,6 +181,8 @@ func (c *Controller) applyAdviceForJob(ctx context.Context, advice *pb.Advice, j
 
 	switch desiredState {
 	case pb.AdviceState_ADVICE_STATE_RESTARTED:
+		staged := recommendation.Finalized != nil
+		finalized := !staged || recommendation.GetFinalized()
 		if attemptDelta > 1 {
 			return terminalAdviceResult(advice, AdviceSkipStaleAttempt,
 				pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_ABANDONED,
@@ -185,8 +191,27 @@ func (c *Controller) applyAdviceForJob(ctx context.Context, advice *pb.Advice, j
 
 		requeueCompleted := attemptDelta == 0 && job.State == cluster.JobStateRequeued
 		needsRequeue := attemptDelta == 0 && !requeueCompleted
+		if staged && finalized && needsRequeue {
+			if reason := blockedRestartRetry(advice); reason != pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_UNSPECIFIED {
+				return terminalAdviceResult(advice, AdviceSkipStaleAttempt,
+					pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_ABANDONED, reason)
+			}
+		}
 		needsNodeUpdate := hasConstraintUpdate && !constraintsSatisfied
-		if attemptDelta == 1 && !job.Held {
+		if staged && !needsRequeue {
+			auditObservation.RestartObservations = append(auditObservation.RestartObservations, "requeue_already_observed")
+		}
+		if finalized && staged {
+			switch {
+			case !hasConstraintUpdate:
+				auditObservation.RestartObservations = append(auditObservation.RestartObservations, "no_constraint_update_requested")
+			case attemptDelta == 1 && constraintsSatisfied:
+				auditObservation.RestartObservations = append(auditObservation.RestartObservations, "constraints_already_satisfied")
+			case attemptDelta == 1 && !job.Held:
+				auditObservation.RestartObservations = append(auditObservation.RestartObservations, "constraints_skipped_successor_unheld")
+			}
+		}
+		if finalized && attemptDelta == 1 && !job.Held {
 			if needsNodeUpdate {
 				return terminalAdviceResult(advice, AdviceSkipStaleAttempt,
 					pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_ABANDONED,
@@ -231,15 +256,33 @@ func (c *Controller) applyAdviceForJob(ctx context.Context, advice *pb.Advice, j
 			if mode == cluster.JobModeAct {
 				observeAdviceAction(observation, ActionAdviceRequeueHold, mode, ObservationOutcomeSuccess)
 
-				if err := c.waitAfterAdviceRequeueHold(ctx); err != nil {
-					return result, errors.Wrapf(err, "wait after advice requeuehold %s for job %s", advice.GetHeimdallJobId(), advice.GetJobId())
+				if !staged {
+					if err := c.waitAfterAdviceRequeueHold(ctx); err != nil {
+						return result, errors.Wrapf(err, "wait after advice requeuehold %s for job %s", advice.GetHeimdallJobId(), advice.GetJobId())
+					}
 				}
 			}
+		}
+
+		if !finalized {
+			// An explicit unfinished revision permits requeue only. The next
+			// revision must authorize updates and release even for empty FAST.
+			auditObservation.RestartObservations = append(auditObservation.RestartObservations, "waiting_for_fast_attribution")
+			return result, nil
+		}
+		if staged && (attemptDelta == 0 || job.State != cluster.JobStatePending) {
+			// Slurm commands use the scheduler job ID. Require a fresh exact
+			// successor observation before updating or releasing it.
+			auditObservation.RestartObservations = append(auditObservation.RestartObservations, "waiting_for_held_successor")
+			return result, nil
 		}
 
 		if needsNodeUpdate {
 			constraints, err := desiredNodeConstraints(job, inclusions, exclusions)
 			if err != nil {
+				if staged {
+					auditObservation.RestartObservations = append(auditObservation.RestartObservations, "constraints_skipped_invalid")
+				}
 				return skippedAdviceResult(advice, AdviceSkipUnsupportedRecommendation)
 			}
 
@@ -505,12 +548,14 @@ func terminalAdviceResult(
 	return AdviceSyncResult{
 		Skips: []AdviceSkip{adviceSkip(advice, skipReason)},
 		TerminalOutcomes: []AdviceTerminalOutcome{{
-			AdviceID:     advice.GetHeimdallJobId(),
-			JobID:        advice.GetJobId(),
-			AttemptIndex: advice.GetAttemptIndex(),
-			Generation:   generation,
-			Disposition:  disposition,
-			Reason:       reason,
+			AdviceID:           advice.GetHeimdallJobId(),
+			JobID:              advice.GetJobId(),
+			AttemptIndex:       advice.GetAttemptIndex(),
+			Generation:         generation,
+			RecoverySequenceID: advice.GetRecoveryContext().GetSequenceId(),
+			SuccessorAttempt:   stagedRestartSuccessor(advice),
+			Disposition:        disposition,
+			Reason:             reason,
 		}},
 	}, nil
 }
@@ -536,13 +581,15 @@ func (c *Controller) publishAdviceTerminalOutcomes(
 		} else {
 			observeAdviceStatusPublication(observation, outcome.Disposition, outcome.Reason, ObservationOutcomeSuccess)
 			c.auditObserver().ObserveAdviceTerminalStatus(AdviceTerminalStatusObservation{
-				AdviceID:     outcome.AdviceID,
-				JobID:        outcome.JobID,
-				AttemptIndex: outcome.AttemptIndex,
-				Generation:   outcome.Generation,
-				Disposition:  outcome.Disposition,
-				Reason:       outcome.Reason,
-				ObservedAt:   observedAt.UTC(),
+				AdviceID:           outcome.AdviceID,
+				JobID:              outcome.JobID,
+				AttemptIndex:       outcome.AttemptIndex,
+				Generation:         outcome.Generation,
+				RecoverySequenceID: outcome.RecoverySequenceID,
+				SuccessorAttempt:   outcome.SuccessorAttempt,
+				Disposition:        outcome.Disposition,
+				Reason:             outcome.Reason,
+				ObservedAt:         observedAt.UTC(),
 			})
 		}
 	}
@@ -559,6 +606,33 @@ func desiredConstraintsSatisfied(current cluster.NodeConstraints, inclusions, ex
 	}
 
 	return true
+}
+
+// blockedRestartRetry returns the previous generation's abandonment reason
+// when Job Manager has fenced a finalized recommendation from requeueing.
+// A current held successor can still complete the finalized recommendation.
+func blockedRestartRetry(advice *pb.Advice) pb.AdviceReconciliationReason {
+	status := advice.GetReconciliationStatus()
+	if status.GetObservedGeneration() == advice.GetGeneration() &&
+		status.GetDisposition() == pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_PENDING {
+		switch status.GetReason() {
+		case pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_EXPIRED,
+			pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED,
+			pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_UNSUPPORTED_RECOMMENDATION,
+			pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_STALE_ATTEMPT:
+			return status.GetReason()
+		}
+	}
+	return pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_UNSPECIFIED
+}
+
+func stagedRestartSuccessor(advice *pb.Advice) *int32 {
+	recommendation := advice.GetAdvice()
+	if recommendation.GetState() != pb.AdviceState_ADVICE_STATE_RESTARTED || recommendation.Finalized == nil {
+		return nil
+	}
+	successor := advice.GetAttemptIndex() + 1
+	return &successor
 }
 
 func sortedUniqueStrings(values []string) []string {

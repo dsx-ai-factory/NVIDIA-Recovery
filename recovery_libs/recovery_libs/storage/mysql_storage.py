@@ -19,6 +19,12 @@ from sqlalchemy.orm import aliased, contains_eager, joinedload, make_transient, 
 from sqlalchemy.sql import Select
 
 from recovery_libs.schema.job_manager.job_identity import generate_heimdall_job_id
+from recovery_libs.schema.job_manager.kubernetes_identity import (
+    KUBERNETES_LOOKUP_KEYS,
+    is_direct_kubernetes_observation,
+    missing_kubernetes_lookup_keys,
+    validate_kubernetes_lookup,
+)
 from recovery_libs.schema.job_manager.models import (
     AdviceReconciliationDisposition,
     AdviceReconciliationReason,
@@ -52,6 +58,13 @@ from recovery_libs.storage.mysql_connection import MySQLConnection
 from recovery_libs.storage.timestamps import normalize_mysql_timestamp
 
 logger = logging.getLogger(__name__)
+
+_REQUEUE_FENCE_REASONS = {
+    AdviceReconciliationReason.ADVICE_EXPIRED.value,
+    AdviceReconciliationReason.ADVICE_REJECTED.value,
+    AdviceReconciliationReason.STALE_ATTEMPT.value,
+    AdviceReconciliationReason.UNSUPPORTED_RECOMMENDATION.value,
+}
 
 SCHEMA_UPGRADE_LOCK_NAME = "heimdall_mysql_schema_upgrade_lock"
 SCHEMA_UPGRADE_TIMEOUT_SECS = 5
@@ -215,6 +228,138 @@ def _normalize_job_upsert_timestamps(job_record: SlurmJobExecutionRecord) -> Non
             setattr(job_record, field, normalize_mysql_timestamp(value, field_name=field))
         except (TypeError, ValueError) as error:
             raise RecoveryStorageInputValidationError(str(error)) from error
+
+
+_KUBERNETES_OUTCOME_FIELDS = ("state", "state_reason", "allocated_node_list")
+"""Fields a direct Kubernetes observation may not rewrite after a final outcome."""
+
+
+_UPSERT_ATTEMPT_RESTORED_FIELDS = (
+    "log_file_paths",
+    "scheduler_metadata",
+    *_KUBERNETES_OUTCOME_FIELDS,
+    "start_time",
+    "end_time",
+)
+"""Caller-supplied job fields that one upsert attempt may rewrite from the locked row.
+
+A conflict retry reuses the same record, so each attempt restores these values
+before reading the row again. Otherwise a value merged from a row that the
+failed attempt saw, such as a node union or a cleared terminal state, would be
+applied to a different row the retry locks.
+"""
+
+
+_KUBERNETES_FINAL_STATES = frozenset({"STOPPED", "COMPLETED", "FAILED", "CANCELLED", "DELETED"})
+"""Final states positively recognized for direct Kubernetes observations.
+
+These are the terminal Gateway job states the discovery controller writes and
+acknowledges. Any other state, including an unrecognized one, is not a final
+outcome on this path, so a verified terminal observation can still replace it.
+"""
+
+
+def _preserve_kubernetes_lookup(
+    incoming: dict[str, Any], existing_job: SlurmJobExecutionRecord | None
+) -> dict[str, Any]:
+    """Fence the lookup identity of a discovered workload under the upsert row lock.
+
+    Restart inventory and Advice job references locate the workload from these
+    scheduler metadata keys, and an update replaces scheduler metadata as a
+    whole. A new attempt must therefore carry every key. For an existing
+    attempt, a present key must match its stored value and an omitted key keeps
+    it, so one workload UID cannot be retargeted or lose its lookup by omission.
+    A stored row created without some keys may have them filled in once.
+
+    Returns:
+        Lookup values the update adds to a stored row that lacked them.
+
+    Raises:
+        RecoveryStorageInputValidationError: If a lookup value is malformed,
+            missing from a new attempt, or conflicts with the stored value.
+    """
+    try:
+        validate_kubernetes_lookup(incoming)
+    except ValueError as error:
+        raise RecoveryStorageInputValidationError(str(error)) from error
+    if existing_job is None:
+        if missing := missing_kubernetes_lookup_keys(incoming):
+            raise RecoveryStorageInputValidationError(f"Kubernetes discovery requires {', '.join(missing)}")
+        return {}
+    stored = existing_job.scheduler_metadata or {}
+    stored_missing = set(missing_kubernetes_lookup_keys(stored))
+    added = {}
+    for key in KUBERNETES_LOOKUP_KEYS:
+        if key in stored_missing:
+            if key in incoming:
+                added[key] = incoming[key]
+        elif key not in incoming:
+            incoming[key] = stored[key]
+        elif incoming[key] != stored[key]:
+            raise RecoveryStorageInputValidationError("conflicting stored Kubernetes workload lookup identity")
+    return added
+
+
+def _guard_kubernetes_observation(job_record: SlurmJobExecutionRecord, existing_job: SlurmJobExecutionRecord) -> None:
+    """Keep confirmed Kubernetes outcomes and node evidence under the upsert row lock.
+
+    Discovery retries ambiguous writes, so an older observation can commit after
+    a newer one. For state and nodes, a stored final outcome wins over any later
+    observation, which also prevents reopening. Workers are often removed after
+    or while a workload ends, so a final observation retains nodes from the
+    last open snapshot alongside newly observed nodes. Open attempts accept node
+    removals as observed. Fields set to None are left unchanged by the update.
+
+    Only recognized final states are sticky. A stored unrecognized state is
+    neither open evidence nor an outcome, so a later final observation replaces
+    it, and only discovery's verified UID loss writes DELETED.
+    """
+    final = existing_job.state in _KUBERNETES_FINAL_STATES
+    incoming = job_record.scheduler_metadata or {}
+    stored = existing_job.scheduler_metadata or {}
+    metadata = dict(stored if final else incoming)
+
+    # Keep timestamp evidence across partial or out-of-order observations.
+    # A same-outcome terminal update may fill an end that was initially unknown.
+    start = job_record.start_time
+    end = job_record.end_time if not final or job_record.state == existing_job.state else None
+    if existing_job.end_time is not None:
+        end = existing_job.end_time
+        if "kubernetes_end_time" in stored:
+            metadata["kubernetes_end_time"] = stored["kubernetes_end_time"]
+    elif end is not None and "kubernetes_end_time" in incoming:
+        metadata["kubernetes_end_time"] = incoming["kubernetes_end_time"]
+
+    if start is not None and end is not None and start > end:
+        # A delayed open observation can see a Pod become ready to start containers after the
+        # scheduler had already ended this attempt.
+        start = None
+        metadata.pop("kubernetes_start_time", None)
+
+    if existing_job.start_time is not None and (start is None or existing_job.start_time <= start):
+        start = existing_job.start_time
+        if "kubernetes_start_time" in stored:
+            metadata["kubernetes_start_time"] = stored["kubernetes_start_time"]
+    elif start is not None and "kubernetes_start_time" in incoming:
+        metadata["kubernetes_start_time"] = incoming["kubernetes_start_time"]
+
+    if start is not None and end is not None and start > end and existing_job.end_time is None:
+        # An observation can report an end before the start this attempt already established,
+        # and a valid incoming start would have replaced that start above. The established
+        # start wins and the proposed end stays unset, so a later valid end can still fill it.
+        end = None
+        metadata.pop("kubernetes_end_time", None)
+
+    if final:
+        for field in _KUBERNETES_OUTCOME_FIELDS:
+            setattr(job_record, field, None)
+    elif job_record.state in _KUBERNETES_FINAL_STATES:
+        job_record.allocated_node_list = sorted(
+            set(existing_job.allocated_node_list or ()) | set(job_record.allocated_node_list or ())
+        )
+    job_record.start_time = start
+    job_record.end_time = end
+    job_record.scheduler_metadata = metadata
 
 
 def _commit_validated_record(session, record: DataClassBase) -> None:
@@ -427,8 +572,7 @@ class MySQLStorage(BaseStorage):
             return self._upsert_job_record_once(
                 job_record,
                 populate_heimdall_id_log_path,
-                job_record.log_file_paths,
-                deepcopy(job_record.scheduler_metadata),
+                {field: deepcopy(getattr(job_record, field)) for field in _UPSERT_ATTEMPT_RESTORED_FIELDS},
             )
         except RecoveryStorageInputValidationError:
             raise
@@ -437,7 +581,7 @@ class MySQLStorage(BaseStorage):
             raise RecoveryStorageException(f"Failed to upsert job record: {e}") from e
 
     @retry_on_conflict(
-        describe=lambda job_record, populate_heimdall_id_log_path, original_log_file_paths, original_scheduler_metadata: (
+        describe=lambda job_record, populate_heimdall_id_log_path, original_fields: (
             f"job {job_record.job_id}, attempt index {job_record.job_attempt_index}"
         )
     )
@@ -445,8 +589,7 @@ class MySQLStorage(BaseStorage):
         self,
         job_record: SlurmJobExecutionRecord,
         populate_heimdall_id_log_path: bool,
-        original_log_file_paths: list | None,
-        original_scheduler_metadata: dict[str, Any] | None,
+        original_fields: dict[str, Any],
     ) -> UpsertJobResult:
         """Single-attempt body of upsert_job_record(), run fresh for each conflict retry.
 
@@ -457,15 +600,15 @@ class MySQLStorage(BaseStorage):
         MySQLConnection -- so this method doesn't pay a per-call SET/RESET round trip. When
         disabled, it falls back to the per-transaction override below on the shared pool.
 
-        Restores job_record.log_file_paths to the caller's original value on every attempt: a
-        failed create attempt (below) may have mutated it to a placeholder, and job_record is
-        reused across retries, so that stale value would otherwise leak into a retry's UPDATE and
-        overwrite real log paths the winning transaction already committed.
-        Scheduler metadata is likewise reset before identity preservation so a retry
-        merges against the newly locked row, not metadata copied by a failed attempt.
+        Restores the caller's original values of _UPSERT_ATTEMPT_RESTORED_FIELDS on every
+        attempt, because job_record is reused across retries. A failed create attempt (below)
+        may have set log_file_paths to a placeholder that would otherwise overwrite real log
+        paths the winning transaction already committed. Identity preservation and the
+        Kubernetes observation guard merge metadata, outcome, nodes, and timestamps from the
+        locked row; a retry must merge against the newly locked row instead.
         """
-        job_record.log_file_paths = original_log_file_paths
-        job_record.scheduler_metadata = deepcopy(original_scheduler_metadata)
+        for field, value in original_fields.items():
+            setattr(job_record, field, deepcopy(value))
         with self.connection.write_session() as session:
             if not self.connection.write_pool_enabled:
                 session.connection(execution_options={"isolation_level": "READ COMMITTED"})
@@ -479,7 +622,27 @@ class MySQLStorage(BaseStorage):
             ).first()
 
             now = datetime.now(UTC)
+            incoming = job_record.scheduler_metadata or {}
+            direct_kubernetes = is_direct_kubernetes_observation(incoming)
 
+            if existing_job:
+                stored = existing_job.scheduler_metadata or {}
+                stored_identity = (stored.get("scheduler"), stored.get("workload_uid"))
+                incoming_identity = (incoming.get("scheduler"), incoming.get("workload_uid"))
+                has_kubernetes_uid = any(
+                    scheduler == "kubernetes" and uid for scheduler, uid in (stored_identity, incoming_identity)
+                )
+                if has_kubernetes_uid and stored_identity != incoming_identity:
+                    raise RecoveryStorageInputValidationError("conflicting stored Kubernetes workload identity")
+                if direct_kubernetes:
+                    # Conflicts are checked before the final-outcome guard,
+                    # which would otherwise discard the incoming metadata.
+                    repaired = _preserve_kubernetes_lookup(incoming, existing_job)
+                    _guard_kubernetes_observation(job_record, existing_job)
+                    if repaired:
+                        job_record.scheduler_metadata = {**(job_record.scheduler_metadata or {}), **repaired}
+            elif direct_kubernetes:
+                _preserve_kubernetes_lookup(incoming, None)
             _preserve_slurm_identity(job_record, existing_job)
 
             if existing_job:
@@ -513,7 +676,8 @@ class MySQLStorage(BaseStorage):
                         if (
                             field == "start_time"
                             and existing_job.start_time is not None
-                            and (job_record.scheduler_metadata or {}).get("scheduler") != "slurm"
+                            and not direct_kubernetes
+                            and metadata.get("scheduler") != "slurm"
                         ):
                             continue
                         setattr(existing_job, field, new_value)
@@ -865,6 +1029,7 @@ class MySQLStorage(BaseStorage):
         job_group_id: str | None = None,
         include_job_group_attempts: bool = True,
         workflow_id: str | None = None,
+        include_unfinalized_failed_restarts: bool = False,
     ) -> tuple[list[SlurmJobExecutionRecord], int]:
         """
         Reads job execution records from the database based on provided filters, with support for pagination and sorting.
@@ -889,6 +1054,8 @@ class MySQLStorage(BaseStorage):
             include_job_group_attempts (bool): When job_group_id is not provided, controls whether to include job
                 attempts that belong to a job group. Default is True (include all). When False, only returns job
                 attempts that are not part of any job group (job_group_id IS NULL).
+            include_unfinalized_failed_restarts: Include requeued source attempts whose provisional restart
+                Advice records a scheduler failure, so missing FAST triggers can still be repaired.
 
         Returns:
             tuple[list[SlurmJobExecutionRecord], int]: A tuple containing the list of job records for the current page and the total count (ignoring pagination).
@@ -954,9 +1121,27 @@ class MySQLStorage(BaseStorage):
                     select_query = select_query.where(SlurmJobExecutionRecord.job_group_id.is_(None))
                     select_count_query = select_count_query.where(SlurmJobExecutionRecord.job_group_id.is_(None))
 
-                # Pre-existing code was querying with a single state, keep this for backward compatiblity
-                # in case using IN clause changes index selection in mySQL
-                if len(states) == 1:
+                if include_unfinalized_failed_restarts:
+                    pending_failed_restart = (
+                        select(AdviceRecord.heimdall_id)
+                        .where(
+                            AdviceRecord.job_id == SlurmJobExecutionRecord.job_id,
+                            AdviceRecord.attempt_index == SlurmJobExecutionRecord.job_attempt_index,
+                            AdviceRecord.advice_state == AdviceState.RESTARTED.value,
+                            AdviceRecord.visible.is_(True),
+                            AdviceRecord.finalized.is_(False),
+                            AdviceRecord.scheduler_metadata["slurm_state"].as_string() == "FAILED",
+                        )
+                        .exists()
+                    )
+                    state_match = or_(
+                        SlurmJobExecutionRecord.state.in_(states),
+                        and_(SlurmJobExecutionRecord.state == "REQUEUED", pending_failed_restart),
+                    )
+                    select_query = select_query.where(state_match)
+                    select_count_query = select_count_query.where(state_match)
+                # Retain equality for an ordinary single-state query to preserve its MySQL index selection.
+                elif len(states) == 1:
                     select_query = select_query.where(SlurmJobExecutionRecord.state == states[0])
                     select_count_query = select_count_query.where(SlurmJobExecutionRecord.state == states[0])
                 elif len(states) > 1:
@@ -1726,6 +1911,7 @@ class MySQLStorage(BaseStorage):
         advice: AdviceRecord,
         *,
         issue_merge: AdviceIssueMerge = AdviceIssueMerge.REPLACE,
+        finalize_restart: bool = False,
     ) -> UpsertAdviceResult:
         """
         Create or update an advice record.
@@ -1738,6 +1924,8 @@ class MySQLStorage(BaseStorage):
             advice: The AdviceRecord to upsert.
             issue_merge: How incoming Issues combine with the stored Issues. The
                 stored row is locked while they are combined. See AdviceIssueMerge.
+            finalize_restart: Apply a matched FAST result to an existing provisional
+                restart. A result that wins the creation race keeps legacy semantics.
 
         Returns:
             The stored record, whether it was created, and the transient
@@ -1754,9 +1942,11 @@ class MySQLStorage(BaseStorage):
                 f"Visible advice for job {advice.job_id} attempt {advice.attempt_index} "
                 "must contain a desired state or non-empty node constraints."
             )
+        if advice.finalized is False and advice.advice_state != AdviceState.RESTARTED.value:
+            raise RecoveryStorageInputValidationError("Only restart Advice can be provisional.")
 
         try:
-            return self._upsert_advice_once(advice, issue_merge)
+            return self._upsert_advice_once(advice, issue_merge, finalize_restart)
         except RecoveryStorageInputValidationError:
             raise
         except Exception as e:
@@ -1764,9 +1954,13 @@ class MySQLStorage(BaseStorage):
             raise RecoveryStorageException(f"Failed to upsert advice record: {e}") from e
 
     @retry_on_conflict(
-        describe=lambda advice, issue_merge: f"advice for job {advice.job_id}, attempt index {advice.attempt_index}"
+        describe=lambda advice, issue_merge, finalize_restart: (
+            f"advice for job {advice.job_id}, attempt index {advice.attempt_index}"
+        )
     )
-    def _upsert_advice_once(self, advice: AdviceRecord, issue_merge: AdviceIssueMerge) -> UpsertAdviceResult:
+    def _upsert_advice_once(
+        self, advice: AdviceRecord, issue_merge: AdviceIssueMerge, finalize_restart: bool
+    ) -> UpsertAdviceResult:
         """Run one attempt of upsert_advice(). A conflict retry runs it again from the start.
 
         Job Manager replicas, its job-update consumers, and its leader repair loop can
@@ -1821,6 +2015,25 @@ class MySQLStorage(BaseStorage):
                         f"attempt {advice.attempt_index} with {advice.advice_state}."
                     )
 
+                finalized = advice.finalized
+                if existing is not None and existing.advice_state == advice.advice_state == AdviceState.RESTARTED.value:
+                    if (advice.finalized is False and existing.finalized is not False) or (
+                        finalize_restart
+                        and (not existing.visible or existing.finalized is True)
+                        and existing.restart_provisional_generation is not None
+                    ):
+                        # Repeated triggers cannot replace a prior restart decision, including one that
+                        # received FAST before the provisional writer got the lock.
+                        old_record = deepcopy(existing)
+                        make_transient(old_record)
+                        return self._commit_and_detach_advice(
+                            session, existing, was_created=False, old_record=old_record
+                        )
+                    if finalized is None:
+                        # Resolve omission from this attempt's locked row. A conflict retry
+                        # must still see the caller's original value.
+                        finalized = True if finalize_restart and existing.finalized is False else existing.finalized
+
                 self._attach_recovery_context_to_advice(session, advice)
 
                 if existing is not None:
@@ -1842,7 +2055,7 @@ class MySQLStorage(BaseStorage):
                         )
                         advice.node_exclusions = existing.node_exclusions
                         advice.node_inclusions = existing.node_inclusions
-                    desired_state_changed = self._advice_desired_state_changed(existing, advice)
+                    desired_state_changed = self._advice_desired_state_changed(existing, advice, finalized=finalized)
                     # Canonicalize heimdall_id to the job record's UUID
                     if existing.heimdall_id != advice.heimdall_id:
                         existing.heimdall_id = advice.heimdall_id
@@ -1852,6 +2065,7 @@ class MySQLStorage(BaseStorage):
                     existing.scheduler_metadata = advice.scheduler_metadata
                     existing.attempt_index = advice.attempt_index
                     existing.advice_state = advice.advice_state
+                    existing.finalized = finalized
                     existing.node_exclusions = advice.node_exclusions
                     existing.node_inclusions = advice.node_inclusions
                     if issue_merge == AdviceIssueMerge.REPLACE:
@@ -1867,11 +2081,17 @@ class MySQLStorage(BaseStorage):
                     if desired_state_changed:
                         existing.generation += 1
                         existing.desired_state_changed_at = now
+                        if old_record.advice_state != existing.advice_state:
+                            existing.restart_provisional_generation = None
+                        if existing.finalized is False and existing.restart_provisional_generation is None:
+                            existing.restart_provisional_generation = existing.generation
+                        self._carry_requeue_fence(session, existing)
                     existing.updated_at = now
                     return self._commit_and_detach_advice(session, existing, was_created=False, old_record=old_record)
 
                 # Create new record
                 advice.generation = 1
+                advice.restart_provisional_generation = advice.generation if advice.finalized is False else None
                 advice.desired_state_changed_at = now
                 advice.created_at = now
                 advice.updated_at = now
@@ -1911,7 +2131,9 @@ class MySQLStorage(BaseStorage):
         )
 
     @staticmethod
-    def _advice_desired_state_changed(existing: AdviceRecord, incoming: AdviceRecord) -> bool:
+    def _advice_desired_state_changed(
+        existing: AdviceRecord, incoming: AdviceRecord, *, finalized: bool | None
+    ) -> bool:
         def normalized_nodes(values: list[str] | None) -> tuple[str, ...]:
             return tuple(sorted({value for value in values or [] if value}))
 
@@ -1921,10 +2143,54 @@ class MySQLStorage(BaseStorage):
 
         return (
             existing.advice_state != incoming.advice_state
+            or existing.finalized != finalized
             or normalized_nodes(existing.node_exclusions) != normalized_nodes(incoming.node_exclusions)
             or normalized_nodes(existing.node_inclusions) != normalized_nodes(incoming.node_inclusions)
             or routing_scope(existing.scheduler_metadata) != routing_scope(incoming.scheduler_metadata)
         )
+
+    @staticmethod
+    def _carry_requeue_fence(session, advice: AdviceRecord) -> None:
+        """Carry a provisional abandonment onto finalized Advice under the Advice row lock.
+
+        The current revision can still complete an observed successor, so the copied
+        status stays pending. Terminal status already reported for that revision wins.
+        """
+        if advice.finalized is not True or advice.restart_provisional_generation is None:
+            return
+        history = session.scalars(
+            select(AdviceReconciliationStatusRecord)
+            .where(
+                AdviceReconciliationStatusRecord.advice_id == advice.heimdall_id,
+                AdviceReconciliationStatusRecord.observed_generation >= advice.restart_provisional_generation,
+                AdviceReconciliationStatusRecord.observed_generation < advice.generation,
+                AdviceReconciliationStatusRecord.disposition == AdviceReconciliationDisposition.ABANDONED.value,
+                AdviceReconciliationStatusRecord.reason.in_(_REQUEUE_FENCE_REASONS),
+            )
+            .order_by(AdviceReconciliationStatusRecord.observed_generation.desc())
+            .limit(1)
+        ).first()
+        if history is None:
+            return
+        current = session.scalars(
+            select(AdviceReconciliationStatusRecord).where(
+                AdviceReconciliationStatusRecord.advice_id == advice.heimdall_id,
+                AdviceReconciliationStatusRecord.observed_generation == advice.generation,
+            )
+        ).first()
+        if current is None:
+            session.add(
+                AdviceReconciliationStatusRecord(
+                    advice_id=advice.heimdall_id,
+                    observed_generation=advice.generation,
+                    disposition=AdviceReconciliationDisposition.PENDING.value,
+                    reason=history.reason,
+                    observed_at=history.observed_at,
+                    transitioned_at=history.transitioned_at,
+                )
+            )
+        elif current.disposition == AdviceReconciliationDisposition.PENDING.value:
+            current.reason = history.reason
 
     def upsert_advice_reconciliation_status(
         self,
@@ -1960,6 +2226,12 @@ class MySQLStorage(BaseStorage):
                         f"Observed Advice generation {status_record.observed_generation} exceeds current generation "
                         f"{advice.generation}."
                     )
+                if (
+                    status_record.observed_generation == advice.generation
+                    and advice.finalized is False
+                    and status_record.disposition == AdviceReconciliationDisposition.CONVERGED.value
+                ):
+                    raise RecoveryStorageInputValidationError("Provisional restart Advice cannot converge.")
 
                 existing = session.scalars(
                     select(AdviceReconciliationStatusRecord)
@@ -1985,6 +2257,14 @@ class MySQLStorage(BaseStorage):
                             "A terminal reconciliation status cannot return to pending."
                         )
 
+                    if (
+                        advice.finalized is True
+                        and advice.restart_provisional_generation is not None
+                        and existing.disposition == status_record.disposition == AdviceReconciliationDisposition.PENDING
+                        and existing.reason in _REQUEUE_FENCE_REASONS
+                    ):
+                        status_record.reason = existing.reason
+
                     if existing.disposition != status_record.disposition or existing.reason != status_record.reason:
                         existing.transitioned_at = status_record.transitioned_at
                     existing.disposition = status_record.disposition
@@ -1996,6 +2276,8 @@ class MySQLStorage(BaseStorage):
                     session.add(status_record)
                     persisted = status_record
 
+                if status_record.observed_generation < advice.generation:
+                    self._carry_requeue_fence(session, advice)
                 confirm_exclusions(session, advice, persisted)
                 session.commit()
                 session.refresh(persisted)

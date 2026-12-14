@@ -74,6 +74,7 @@ def generate_anomaly_event_for_failed_jobs(
 
     while failed_job_attempts := storage.read_job_records(
         states=[SlurmJobFinalStates.FAILED],
+        include_unfinalized_failed_restarts=True,
         time_filter=JobTimeFilter(
             job_time_target=JobTimeFilterTarget.END_TIME,
             from_time=now - timedelta(seconds=(time_window_secs)),

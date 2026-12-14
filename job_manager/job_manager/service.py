@@ -12,7 +12,7 @@ from collections.abc import Callable
 from copy import copy
 from datetime import UTC, datetime, timedelta
 from enum import Enum
-from typing import Any
+from typing import Any, cast
 
 import pika
 import uuid6
@@ -46,6 +46,7 @@ from recovery_libs.schema.aps_spec.spec import (
     DagTriggerConditionEnum,
 )
 from recovery_libs.schema.event_type import EventType
+from recovery_libs.schema.job_manager.kubernetes_identity import is_direct_kubernetes_observation
 from recovery_libs.schema.job_manager.models import (
     Advice,
     AdviceReconciliationDisposition,
@@ -683,16 +684,51 @@ class JobManager:
             return application_intention_result
 
         event_bus = self.config["service"].get("event_bus", {})
+        attribution_enabled = self.config["service"].get("adi_attribution_request_emit_enabled", False)
+        if (
+            self._is_advice_management_enabled()
+            and self.adi_attribution_request_publisher is not None
+            and attribution_enabled
+        ):
+            self._authorize_restart_before_attribution(record)
         emit_attribution_request_if_needed(
             record,
             storage=self.storage,
             publisher=self.adi_attribution_request_publisher,
             routing_key=event_bus.get("adi_attribution_request_routing_key", "job.updates.attribution_request"),
-            enabled=self.config["service"].get("adi_attribution_request_emit_enabled", False),
+            enabled=attribution_enabled,
             straggler_enabled=self.config["service"].get("adi_straggler_emit_enabled", False),
             recovery_context_provider=lambda: self._recovery_context_for_attribution(record),
         )
         return application_intention_result
+
+    def _authorize_restart_before_attribution(self, record: SlurmJobExecutionRecord) -> None:
+        """Authorize a held restart from committed scheduler failure or Watcher evidence."""
+        effective_final = resolve_effective_final_state(record)
+        observed_failure = effective_final == SlurmJobFinalStates.FAILED.value
+        actionable_watcher = any(
+            anomaly.original_watcher_anomaly_event
+            and (
+                anomaly.anomaly_type != EventType.END
+                or effective_final in (SlurmJobFinalStates.COMPLETED.value, SlurmJobFinalStates.TIMEOUT.value)
+            )
+            for anomaly in filter_anomalies(record.anomalies)
+        )
+        if not (observed_failure or actionable_watcher):
+            return
+        maybe_persist_requeue_terminal_advice(
+            self.storage,
+            record,
+            audit_buffer=self.audit_buffer,
+            system_requeue_config=self._build_system_requeue_config(),
+            get_jobs=self._get_jobs_for_requeue_check,
+            on_persisted=self._maybe_send_recovery_notification,
+            on_advice_persisted=self.propagate_terminated_advice_for_dag_dependents,
+            on_advice_ready=self._begin_sequence_for_advice,
+            allow_explicit_dag_abort=self._is_dag_support_enabled(),
+            provisional_restart=True,
+            effective_final_state=effective_final,
+        )
 
     def _recovery_context_for_attribution(self, record: SlurmJobExecutionRecord) -> Context | None:
         anomalies = record.anomalies or []
@@ -935,7 +971,13 @@ class JobManager:
             limit=limit,
             offset=offset,
         )
-        return [storage_to_http_job_status(record) for record in records]
+        attempts = []
+        for record in records:
+            status = storage_to_http_job_status(record)
+            if (final_state := resolve_effective_final_state(record)) is not None:
+                status.state = final_state
+            attempts.append(status)
+        return attempts
 
     def send_notification(self, template_data: TemplateData, job_record: SlurmJobExecutionRecord) -> None:
         try:
@@ -1128,7 +1170,7 @@ class JobManager:
         None,
     ]:
         def process_anomaly_isolator_message(
-            channel: pika.channel,
+            channel: pika.adapters.blocking_connection.BlockingChannel,
             method: pika.spec.Basic.Deliver,
             properties: pika.spec.BasicProperties,
             body: bytes,
@@ -1188,6 +1230,7 @@ class JobManager:
                     )
 
                     if self._is_advice_management_enabled() and not application_intention_result.blocks_recovery:
+                        result_headers = properties.headers if properties and properties.headers else {}
                         maybe_persist_job_released_terminal_advice_from_attribution(
                             self.storage,
                             res,
@@ -1196,6 +1239,7 @@ class JobManager:
                             get_previous_attempt=self._get_previous_attempt_status,
                             system_requeue_config=self._build_system_requeue_config(),
                             get_jobs=self._get_jobs_for_requeue_check,
+                            recovery_sequence_id=result_headers.get("recovery-sequence-id"),
                             on_persisted=self._maybe_send_recovery_notification,
                             on_advice_persisted=self.propagate_terminated_advice_for_dag_dependents,
                             on_advice_ready=self._begin_sequence_for_advice,
@@ -1213,7 +1257,7 @@ class JobManager:
 
     def _redeliver_anomaly_attribution_result(
         self,
-        channel: pika.channel,
+        channel: pika.adapters.blocking_connection.BlockingChannel,
         method: pika.spec.Basic.Deliver,
         properties: pika.spec.BasicProperties,
         body: bytes,
@@ -1233,7 +1277,7 @@ class JobManager:
 
     def _redeliver_message(
         self,
-        channel: pika.channel,
+        channel: pika.adapters.blocking_connection.BlockingChannel,
         method: pika.spec.Basic.Deliver,
         properties: pika.spec.BasicProperties,
         body: bytes,
@@ -1255,11 +1299,12 @@ class JobManager:
 
         retry_properties = copy(properties)
         retry_properties.headers = {**headers, "message_delivery_times": delivery_times + 1}
+        # A broker delivery includes its exchange name, including the empty default exchange.
         rabbitmq.publish_message(
             channel=channel,
-            exchange_name=method.exchange,
+            exchange_name=cast(str, method.exchange),
             routing_key=routing_key,
-            message_body=body,  # type: ignore[arg-type]
+            message_body=body,
             properties=retry_properties,
         )
         return True
@@ -1496,7 +1541,7 @@ class JobManager:
         None,
     ]:
         def process_watcher_job_events(
-            channel: pika.channel,
+            channel: pika.adapters.blocking_connection.BlockingChannel,
             method: pika.spec.Basic.Deliver,
             properties: pika.spec.BasicProperties,
             body: bytes,
@@ -1941,6 +1986,7 @@ class JobManager:
         Only the elected leader scans storage. Scheduler refreshes belong to the
         Advisor Controller; this watcher neither requests updates nor consults
         broker queues. ``run_once`` performs a single scan instead of polling.
+        Event-driven Kubernetes observations carry no periodic freshness signal.
         """
         interval = int(self.config["service"].get("stale_job_scan_frequency_seconds", 300))
         stale_threshold_seconds = int(self.config["service"].get("stale_job_threshold_seconds", 300))
@@ -1965,7 +2011,9 @@ class JobManager:
                             [
                                 job
                                 for job in non_terminated_jobs
-                                if job.last_updated_at and job.last_updated_at < now - stale_threshold
+                                if job.last_updated_at
+                                and job.last_updated_at < now - stale_threshold
+                                and not is_direct_kubernetes_observation(job.scheduler_metadata)
                             ]
                         )
                         logger.debug(

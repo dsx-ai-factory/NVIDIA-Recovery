@@ -20,6 +20,7 @@ var _ MappedNullable = &AdviceRecommendation{}
 // AdviceRecommendation Represents the recommendation portion of advice.  This model is compatible with the NVIDIA Recovery Advice CRD and matches the Go client schema.
 type AdviceRecommendation struct {
 	State                NullableAdviceState     `json:"state,omitempty"`
+	Finalized            NullableBool            `json:"finalized,omitempty"`
 	NodeConstraints      NullableNodeConstraints `json:"nodeConstraints,omitempty"`
 	AdditionalProperties map[string]interface{}
 }
@@ -86,6 +87,49 @@ func (o *AdviceRecommendation) UnsetState() {
 	o.State.Unset()
 }
 
+// GetFinalized returns the Finalized field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *AdviceRecommendation) GetFinalized() bool {
+	if o == nil || IsNil(o.Finalized.Get()) {
+		var ret bool
+		return ret
+	}
+	return *o.Finalized.Get()
+}
+
+// GetFinalizedOk returns a tuple with the Finalized field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *AdviceRecommendation) GetFinalizedOk() (*bool, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.Finalized.Get(), o.Finalized.IsSet()
+}
+
+// HasFinalized returns a boolean if a field has been set.
+func (o *AdviceRecommendation) HasFinalized() bool {
+	if o != nil && o.Finalized.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetFinalized gets a reference to the given NullableBool and assigns it to the Finalized field.
+func (o *AdviceRecommendation) SetFinalized(v bool) {
+	o.Finalized.Set(&v)
+}
+
+// SetFinalizedNil sets the value for Finalized to be an explicit nil
+func (o *AdviceRecommendation) SetFinalizedNil() {
+	o.Finalized.Set(nil)
+}
+
+// UnsetFinalized ensures that no value is present for Finalized, not even an explicit nil
+func (o *AdviceRecommendation) UnsetFinalized() {
+	o.Finalized.Unset()
+}
+
 // GetNodeConstraints returns the NodeConstraints field value if set, zero value otherwise (both if not set or set to explicit null).
 func (o *AdviceRecommendation) GetNodeConstraints() NodeConstraints {
 	if o == nil || IsNil(o.NodeConstraints.Get()) {
@@ -142,6 +186,9 @@ func (o AdviceRecommendation) ToMap() (map[string]interface{}, error) {
 	if o.State.IsSet() {
 		toSerialize["state"] = o.State.Get()
 	}
+	if o.Finalized.IsSet() {
+		toSerialize["finalized"] = o.Finalized.Get()
+	}
 	if o.NodeConstraints.IsSet() {
 		toSerialize["nodeConstraints"] = o.NodeConstraints.Get()
 	}
@@ -168,6 +215,7 @@ func (o *AdviceRecommendation) UnmarshalJSON(data []byte) (err error) {
 
 	if err = json.Unmarshal(data, &additionalProperties); err == nil {
 		delete(additionalProperties, "state")
+		delete(additionalProperties, "finalized")
 		delete(additionalProperties, "nodeConstraints")
 		o.AdditionalProperties = additionalProperties
 	}

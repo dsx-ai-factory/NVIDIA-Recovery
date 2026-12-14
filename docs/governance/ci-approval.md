@@ -5,12 +5,18 @@ NVIDIA copy-pr-bot is the CI entry point. The repository config is
 `@dsx-ai-factory/nvidia-recovery-developers`. GitHub organization membership or unrelated
 write access does not grant approval authority.
 
-The maintained implementation in `nv-gha-runners/github-apps`, inspected at
-`28c02d3f98140e5bf347efe38b79f5864186404b`, accepts individual account logins in
+The deployed implementation in `nv-gha-runners/github-apps`, inspected at
+`61344e37b849e84af466ea5a97bfb717a8666560`, accepts individual account logins in
 `trustees_override` and `vetters_override`. The lists must match the CODEOWNER
-team. It checks PR authors and signed committers against trustees; untrusted
-heads require a listed vetter and a matching SHA. Repository policy requires
-the **full current head SHA**, although that bot version accepts SHA prefixes.
+team. It checks PR authors and signed committers against trustees. Untrusted
+heads require a listed vetter and the **full current head SHA**.
+
+The deployed bot supports `trusted_bots`. The repository lists `dependabot[bot]`
+there so ready-for-review dependency updates can start CI automatically. The
+bot validates that the login belongs to a GitHub bot account and still requires
+verified signatures and trusted committers on every commit. The CODEOWNER roster
+continues to govern who can approve CI for other PRs. See
+[ADR 0064](../decisions/0064-run-ci-for-dependabot.md).
 
 ## Maintaining access
 
@@ -20,16 +26,11 @@ An authenticated team maintainer can compare the account lists with:
 gh api orgs/dsx-ai-factory/teams/nvidia-recovery-developers/members --paginate --jq '.[].login'
 ```
 
-Update both lists together whenever membership changes. Do not empty either
-list: the bot falls back to broader organization/permission trust when an
-override is empty. Its deployed enterprise-membership filter can also empty a
-list; confirm the effective nonempty roster with the bot owner before opening
-external CI. The inspected implementation also returns an empty enterprise roster on a fetch
-or parse failure, which can empty both overrides and enable fallback trust.
-**Public-launch blocker:** the bot owner must confirm deployed fail-closed
-handling, including roster-read failures; a successful one-time roster check is
-insufficient. Repository configuration cannot repair this upstream behavior.
-No automatic roster synchronization or replacement bot is introduced.
+Update both lists together whenever membership changes. Explicitly configured
+overrides stay restrictive if enterprise filtering empties them. Enterprise
+roster read and parse failures stop processing. Keep both effective lists
+nonempty so maintainers can continue to authorize CI, and confirm the roster
+and fail-closed behavior with the bot owner before opening external CI.
 
 ## Administrator setup and acceptance
 

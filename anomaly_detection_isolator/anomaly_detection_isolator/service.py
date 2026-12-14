@@ -228,6 +228,7 @@ class AnomalyDetectionIsolator:
             )
 
         trace_headers = populate_headers_with_span_context(span=trace.get_current_span())
+        trace_headers.update(recovery_headers(None))
         rabbit_eventing.publish_message(
             channel=channel,
             exchange_name=exchange_name,
