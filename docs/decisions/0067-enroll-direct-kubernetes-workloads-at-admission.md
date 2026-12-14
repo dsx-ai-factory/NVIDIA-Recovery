@@ -46,8 +46,8 @@ preinstalled rule through Node labels only when the workload's policy enables
 exclusion. Keep admission side-effect-free and
 independent of reconciler and backend availability.
 
-Enrollment is create-time only. Reject updates that enable exclusion after
-creation. Validate against late opt-in and protect the exclusion key and
+Admission establishes enrollment at CREATE. Reject updates that enable
+exclusion after creation. Validate against late opt-in and protect the exclusion key and
 required instrumentation on updates. UPDATE validation must allow native
 suspend and resume operations that leave Recovery policy and instrumentation
 intact. Discovery records the persisted workload's Kubernetes UID as
@@ -57,10 +57,10 @@ persisted policy, and every applicable template. It requires the live job UUID
 and Kubernetes UID to match the job record. This prevents applying an existing
 job record to a different workload that carries the same job UUID.
 
-An opted-in workload with missing or incomplete enrollment instrumentation
-stays unmanaged for that UID and requires a new submission to enroll. The
-reconciler emits a workload-associated `RecoveryUnmanaged` Event when it
-observes the workload.
+Recovery treats an opted-in workload as unmanaged while its persisted
+instrumentation fails verification. The reconciler emits a workload-associated
+`RecoveryUnmanaged` Event explaining the verification failure. Submitting a
+fresh workload is the supported way to rerun CREATE enrollment.
 
 Admission accepts an explicit zero or an omitted restart budget. The recovery
 policy layer resolves the effective budget. An enrolled workload with an
@@ -80,8 +80,8 @@ reason to deduplicate while the Event exists.
   Verify that exclusion-disabled workloads receive the affinity at CREATE
   and that an UPDATE cannot enable exclusion.
   Submit an opted-in workload without enrollment instrumentation during a
-  webhook outage. After Recovery returns, verify the same UID stays unmanaged
-  and receives the unmanaged Event.
+  webhook outage. After Recovery returns, verify the same UID remains
+  unmanaged while instrumentation is missing and receives the unmanaged Event.
   If a final CREATE validator is installed, repeat with only the mutator
   unavailable. Verify that suspend and resume pass UPDATE validation.
   Verify that late opt-in and missing instrumentation cannot authorize recovery.
