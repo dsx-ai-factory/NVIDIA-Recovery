@@ -1,4 +1,4 @@
-# ADR 0066: Support Non-Blocking Attribution
+# ADR 0067: Support Non-Blocking Attribution
 
 Status: accepted
 
@@ -6,7 +6,7 @@ Date: 2026-12-09
 
 ## Context
 
-Under [ADR 0064](0064-stage-blocking-recovery-before-attribution.md), Job Manager can
+Under [ADR 0066](0066-stage-blocking-recovery-before-attribution.md), Job Manager can
 publish restart Advice while FAST attribution runs. The Slurm Advisor Controller
 (SAC) requeues with a hold, then waits for Job Manager to finalize the Advice before
 applying constraints and releasing the successor. Attribution still determines
@@ -43,7 +43,7 @@ source attempt N, following [ADR 0045](0045-require-advice-before-slurm-requeue.
 
 SAC uses [`scontrol requeue`](https://slurm.schedmd.com/scontrol.html)
 for non-blocking recovery. Blocking recovery retains `scontrol requeuehold`,
-constraint application, and release under ADR 0064. Non-blocking recovery
+constraint application, and release under ADR 0066. Non-blocking recovery
 issues no hold or release and preserves holds imposed by other actors.
 
 Attribution continues for source N under the existing rules. If FAST

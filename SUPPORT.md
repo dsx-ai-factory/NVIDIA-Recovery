@@ -57,7 +57,7 @@ Feature requests help us understand community needs. Acceptance for discussion d
 
 Code and documentation contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md), keep each pull request focused, and discuss substantial changes with maintainers before starting.
 
-Mark your pull request ready when it is ready for review. Maintainer approval is required before CI runs for contributors outside the maintainer team.
+Mark your pull request ready when it is ready for review. See [CI approval](CONTRIBUTING.md#ci-approval) for when CI starts automatically and when a maintainer must approve it.
 
 All contributions require review and the applicable checks. A passing build does not guarantee that a change will be accepted.
 

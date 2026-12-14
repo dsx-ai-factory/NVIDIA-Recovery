@@ -321,7 +321,7 @@ For blocking attribution, the nested recommendation's optional
 authorized held restart from a recommendation ready for constraint application
 and release. An empty FAST fallback can finalize a restart with no new
 exclusions. Older Advice that omits the field is ready to complete. See
-[ADR 0064](../decisions/0064-stage-blocking-recovery-before-attribution.md).
+[ADR 0066](../decisions/0066-stage-blocking-recovery-before-attribution.md).
 
 SAC skips requeue hold when Slurm reports the source attempt as requeued or
 when it observes the successor. A hold on the source attempt alone is
@@ -358,7 +358,7 @@ when it applies the update. Once restart is observed, missed or
 unconfirmed exclusions are separate convergence reasons and do not make the
 restart fail. The Audit Trail and the attributed nodes record the exclusion
 outcome when evidence is available. See
-[ADR 0066](../decisions/0066-support-non-blocking-attribution.md).
+[ADR 0067](../decisions/0067-support-non-blocking-attribution.md).
 
 ### Terminate advice
 

@@ -12,7 +12,7 @@ from collections.abc import Callable
 from copy import copy
 from datetime import UTC, datetime, timedelta
 from enum import Enum
-from typing import Any
+from typing import Any, cast
 
 import pika
 import uuid6
@@ -47,6 +47,7 @@ from recovery_libs.schema.aps_spec.spec import (
     DagTriggerConditionEnum,
 )
 from recovery_libs.schema.event_type import EventType
+from recovery_libs.schema.job_manager.kubernetes_identity import is_direct_kubernetes_observation
 from recovery_libs.schema.job_manager.models import (
     Advice,
     AdviceReconciliationDisposition,
@@ -1179,7 +1180,7 @@ class JobManager:
         None,
     ]:
         def process_anomaly_isolator_message(
-            channel: pika.channel,
+            channel: pika.adapters.blocking_connection.BlockingChannel,
             method: pika.spec.Basic.Deliver,
             properties: pika.spec.BasicProperties,
             body: bytes,
@@ -1267,7 +1268,7 @@ class JobManager:
 
     def _redeliver_anomaly_attribution_result(
         self,
-        channel: pika.channel,
+        channel: pika.adapters.blocking_connection.BlockingChannel,
         method: pika.spec.Basic.Deliver,
         properties: pika.spec.BasicProperties,
         body: bytes,
@@ -1287,7 +1288,7 @@ class JobManager:
 
     def _redeliver_message(
         self,
-        channel: pika.channel,
+        channel: pika.adapters.blocking_connection.BlockingChannel,
         method: pika.spec.Basic.Deliver,
         properties: pika.spec.BasicProperties,
         body: bytes,
@@ -1309,11 +1310,12 @@ class JobManager:
 
         retry_properties = copy(properties)
         retry_properties.headers = {**headers, "message_delivery_times": delivery_times + 1}
+        # A broker delivery includes its exchange name, including the empty default exchange.
         rabbitmq.publish_message(
             channel=channel,
-            exchange_name=method.exchange,
+            exchange_name=cast(str, method.exchange),
             routing_key=routing_key,
-            message_body=body,  # type: ignore[arg-type]
+            message_body=body,
             properties=retry_properties,
         )
         return True
@@ -1550,7 +1552,7 @@ class JobManager:
         None,
     ]:
         def process_watcher_job_events(
-            channel: pika.channel,
+            channel: pika.adapters.blocking_connection.BlockingChannel,
             method: pika.spec.Basic.Deliver,
             properties: pika.spec.BasicProperties,
             body: bytes,
@@ -1995,6 +1997,7 @@ class JobManager:
         Only the elected leader scans storage. Scheduler refreshes belong to the
         Advisor Controller; this watcher neither requests updates nor consults
         broker queues. ``run_once`` performs a single scan instead of polling.
+        Event-driven Kubernetes observations carry no periodic freshness signal.
         """
         interval = int(self.config["service"].get("stale_job_scan_frequency_seconds", 300))
         stale_threshold_seconds = int(self.config["service"].get("stale_job_threshold_seconds", 300))
@@ -2019,7 +2022,9 @@ class JobManager:
                             [
                                 job
                                 for job in non_terminated_jobs
-                                if job.last_updated_at and job.last_updated_at < now - stale_threshold
+                                if job.last_updated_at
+                                and job.last_updated_at < now - stale_threshold
+                                and not is_direct_kubernetes_observation(job.scheduler_metadata)
                             ]
                         )
                         logger.debug(

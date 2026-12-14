@@ -1,4 +1,4 @@
-# ADR 0064: Stage Blocking Recovery Before Attribution
+# ADR 0066: Stage Blocking Recovery Before Attribution
 
 Status: accepted
 
@@ -9,7 +9,7 @@ Date: 2026-12-07
 > status, so SAC can still finish an observed held successor. Attempts with
 > an existing attribution request claim retain the attribution-first path.
 
-[ADR 0066](0066-support-non-blocking-attribution.md) extends the staged flow to
+[ADR 0067](0067-support-non-blocking-attribution.md) extends the staged flow to
 opted-in jobs that can requeue without a hold.
 
 ## Context

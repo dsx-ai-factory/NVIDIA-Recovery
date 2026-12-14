@@ -4,7 +4,7 @@ Status: accepted
 
 Date: 2026-11-23
 
-[ADR 0066](0066-support-non-blocking-attribution.md) adds explicit exclusion
+[ADR 0067](0067-support-non-blocking-attribution.md) adds explicit exclusion
 outcomes for non-blocking restarts that converge without applying constraints.
 
 ## Context

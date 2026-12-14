@@ -206,6 +206,8 @@ jobs:
             advice-operator/go.sum
             slurm-advisor-controller/go.mod
             slurm-advisor-controller/go.sum
+            kubernetes-job-controller/go.mod
+            kubernetes-job-controller/go.sum
 
       - name: Install pinned Go tools
         run: make install-go-tools
@@ -327,6 +329,8 @@ jobs:
             advice-operator/go.sum
             slurm-advisor-controller/go.mod
             slurm-advisor-controller/go.sum
+            kubernetes-job-controller/go.mod
+            kubernetes-job-controller/go.sum
 
       - name: Install pinned Go tools
         run: make install-go-tools
@@ -339,6 +343,15 @@ jobs:
           GO_TEST_ARGS: "-coverprofile=coverage.out -skip ^TestNightly"
         run: make test-go-race
 
+      - name: Restore envtest binaries cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: .cache/envtest
+          key: envtest-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/go-tool-versions.env') }}
+
+      - name: Run Go envtest tests
+        run: make test-go-envtest
+
       - name: Upload Go coverage
         if: always()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
@@ -348,6 +361,7 @@ jobs:
             api-gateway/coverage.out
             advice-operator/coverage.out
             slurm-advisor-controller/coverage.out
+            kubernetes-job-controller/coverage.out
           if-no-files-found: warn
 
   advice-operator-image:
