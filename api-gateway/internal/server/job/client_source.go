@@ -372,7 +372,10 @@ func recoveryConfigToApsSpecInput(config *v1.JobRecoveryConfig) (jobmanagerBindi
 	switch mode := config.GetAttributionMode(); mode {
 	case "":
 	case string(jobmanagerBindings.ATTRIBUTIONMODE_BLOCKING), string(jobmanagerBindings.ATTRIBUTIONMODE_NON_BLOCKING):
-		apsSpec.SetAttributionMode(jobmanagerBindings.AttributionMode(mode))
+		attributionMode := jobmanagerBindings.AttributionMode(mode)
+		apsSpec.SetAttributionMode(jobmanagerBindings.ApsSlurmJobSpecInputAttributionMode{
+			AttributionMode: &attributionMode,
+		})
 	default:
 		return jobmanagerBindings.ApsSlurmJobSpecInput{}, status.Error(codes.InvalidArgument, "unsupported attribution_mode")
 	}

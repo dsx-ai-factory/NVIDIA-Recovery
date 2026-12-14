@@ -686,12 +686,10 @@ class JobManager:
 
         event_bus = self.config["service"].get("event_bus", {})
         attribution_enabled = self.config["service"].get("adi_attribution_request_emit_enabled", False)
+        can_dispatch = attribution_enabled and self.adi_attribution_request_publisher is not None
         attribution_mode = self._effective_attribution_mode(record)
-        if self._is_advice_management_enabled() and (
-            attribution_mode == AttributionMode.NON_BLOCKING
-            or (self.adi_attribution_request_publisher is not None and attribution_enabled)
-        ):
-            self._authorize_restart_before_attribution(record, attribution_mode)
+        if self._is_advice_management_enabled() and (attribution_mode == AttributionMode.NON_BLOCKING or can_dispatch):
+            self._authorize_restart_before_attribution(record, attribution_mode, wait_for_fast=can_dispatch)
         emit_attribution_request_if_needed(
             record,
             storage=self.storage,
@@ -710,7 +708,7 @@ class JobManager:
         return AttributionMode(self.config["service"].get("default_attribution_mode", AttributionMode.BLOCKING))
 
     def _authorize_restart_before_attribution(
-        self, record: SlurmJobExecutionRecord, attribution_mode: AttributionMode
+        self, record: SlurmJobExecutionRecord, attribution_mode: AttributionMode, *, wait_for_fast: bool
     ) -> None:
         """Authorize a restart from committed scheduler failure or Watcher evidence."""
         effective_final = resolve_effective_final_state(record)
@@ -736,6 +734,7 @@ class JobManager:
             on_advice_ready=self._begin_sequence_for_advice,
             allow_explicit_dag_abort=self._is_dag_support_enabled(),
             provisional_restart=True,
+            wait_for_fast=wait_for_fast,
             attribution_mode=attribution_mode,
             effective_final_state=effective_final,
         )

@@ -609,6 +609,7 @@ def create_terminal_advice_for_job(
     finalized: bool | None = None,
     attribution_mode: AttributionMode | None = None,
     finalize_restart: bool = False,
+    require_persistence: bool = False,
     exclusion_stickiness_enabled: bool = False,
     get_previous_attempt: GetPreviousAttemptStatus | None = None,
     on_advice_persisted: AdvicePersistedCallback | None = None,
@@ -626,16 +627,19 @@ def create_terminal_advice_for_job(
     ``finalize_restart`` tells storage that the write carries a matching FAST
     result. With ``finalized=None``, storage checks the current row under lock
     and sets the field to ``True`` if a visible, unfinalized restart already
-    exists. If the result creates the Advice first, the field stays unset
-    and the controller uses legacy single-step reconciliation.
+    exists. A caller can also explicitly finalize Advice created by the result.
+
+    ``require_persistence`` surfaces persistence failures so an early restart
+    authorization can be retried before claiming FAST dispatch.
 
     The causal Issue is intentionally retained even for a scheduler-originated
     terminal decision: DAG descendants use it as durable provenance when they
     are cancelled because of this parent.
 
-    A staged restart write that leaves the generation unchanged returns
-    ``None`` and skips the post-persist callback. No new scheduler instruction
-    was issued, even if the upsert added evidence to the existing revision.
+    A staged or non-blocking restart write that leaves the generation unchanged
+    returns ``None`` and skips the post-persist callback. FAST finalization of an
+    already authorized non-blocking restart also returns ``None`` to suppress a
+    second recovery notification, after running the post-persist callback.
     """
     try:
         existing_advice = _read_existing_advice_for_terminal_event(
@@ -706,14 +710,38 @@ def create_terminal_advice_for_job(
         )
         if (
             old_record is not None
-            and (finalized is False or old_record.restart_provisional_generation is not None)
+            and (
+                finalized is False
+                or old_record.restart_provisional_generation is not None
+                or (
+                    terminal_advice is JobTerminalAdvice.JOB_RELEASED
+                    and old_record.advice_state == AdviceState.RESTARTED.value
+                    and old_record.attribution_mode == AttributionMode.NON_BLOCKING
+                )
+            )
             and persisted.generation == old_record.generation
         ):
             return None
         if on_advice_persisted is not None:
             on_advice_persisted(persisted, terminal_advice.value)
+        if (
+            finalize_restart
+            and old_record is not None
+            and old_record.finalized is False
+            and old_record.attribution_mode == AttributionMode.NON_BLOCKING
+            and persisted.finalized is True
+        ):
+            # The authorization already notified the user. Use the locked
+            # pre-update snapshot because the authorization may have raced FAST.
+            return None
         return terminal_advice
     except Exception as error:
+        if require_persistence:
+            if isinstance(error, RecoveryStorageException):
+                raise
+            raise RecoveryStorageException(
+                f"Failed to persist terminal Advice for job {job_id} attempt {job_attempt_index}"
+            ) from error
         logger.exception(
             f"Failed to persist terminal advice for job {job_id} attempt {job_attempt_index}",
             extra={"job_id": job_id, "job_attempt_index": job_attempt_index, "error": str(error)},
@@ -732,6 +760,7 @@ def maybe_persist_requeue_terminal_advice(
     on_advice_persisted: AdvicePersistedCallback | None = None,
     allow_explicit_dag_abort: bool = False,
     provisional_restart: bool = False,
+    wait_for_fast: bool = True,
     attribution_mode: AttributionMode | None = None,
     effective_final_state: str | None = None,
     on_advice_ready: AdviceReadyCallback | None = None,
@@ -740,6 +769,8 @@ def maybe_persist_requeue_terminal_advice(
 
     ``allow_explicit_dag_abort`` preserves cancellation/stop intent for a DAG
     parent that may be referenced by a child registered after this observation.
+    ``wait_for_fast`` keeps early Advice open for FAST when dispatch is enabled.
+    A stored request claim keeps it open for an in-flight result.
     """
     status = storage_to_http_job_status(job_record)
     observed_failure = effective_final_state == SlurmJobFinalStates.FAILED.value
@@ -790,12 +821,14 @@ def maybe_persist_requeue_terminal_advice(
         # N as REQUEUED must not count its failure again for that same decision.
         return
 
+    fast_expected = wait_for_fast
     if provisional_restart:
         if status.state == SlurmJobFinalStates.REQUEUED.value:
             return
         latest = storage.read_job_record(job_id=job_record.job_id)
         if latest is None or latest.job_attempt_index != job_record.job_attempt_index:
             return
+        fast_expected = fast_expected or latest.attribution_request_emitted
         if latest.attribution_request_emitted and attribution_mode != AttributionMode.NON_BLOCKING:
             # A previously claimed request cannot be dispatched again. Leave
             # its result to the existing attribution-first path.
@@ -825,6 +858,7 @@ def maybe_persist_requeue_terminal_advice(
             terminal_advice=JobTerminalAdvice.MAX_REQUEUE_REACHED,
             audit_reason=requeue_reason,
             status=status,
+            require_persistence=provisional_restart and attribution_mode == AttributionMode.NON_BLOCKING,
             on_advice_persisted=on_advice_persisted,
             on_advice_ready=on_advice_ready,
         )
@@ -837,10 +871,11 @@ def maybe_persist_requeue_terminal_advice(
             job_id=job_record.job_id,
             job_attempt_index=job_record.job_attempt_index,
             terminal_advice=JobTerminalAdvice.JOB_RELEASED,
-            audit_reason="RESTART_AUTHORIZED_WAITING_FOR_FAST_ATTRIBUTION",
+            audit_reason=("RESTART_AUTHORIZED_WAITING_FOR_FAST_ATTRIBUTION" if fast_expected else "RESTART_AUTHORIZED"),
             status=status,
-            finalized=False,
+            finalized=not fast_expected,
             attribution_mode=attribution_mode,
+            require_persistence=attribution_mode == AttributionMode.NON_BLOCKING,
             on_advice_persisted=on_advice_persisted,
             on_advice_ready=on_advice_ready,
         )
@@ -917,7 +952,6 @@ def maybe_persist_job_released_terminal_advice_from_attribution(
         )
     )
     provisional = existing_record is not None and existing_record.finalized is False
-    existing_mode = existing_record.attribution_mode if existing_record is not None else None
     if provisional:
         if not matches_request:
             return
@@ -940,6 +974,11 @@ def maybe_persist_job_released_terminal_advice_from_attribution(
 
     status = storage_to_http_job_status(job_record)
     terminal_advice = JobTerminalAdvice.MAX_REQUEUE_REACHED if requeue_limit_reached else JobTerminalAdvice.JOB_RELEASED
+    effective_mode = (
+        existing_record.attribution_mode
+        if existing_record is not None and existing_record.advice_state == AdviceState.RESTARTED.value
+        else attribution_mode
+    )
     written = create_terminal_advice_for_job(
         storage,
         audit_buffer=audit_buffer,
@@ -950,17 +989,16 @@ def maybe_persist_job_released_terminal_advice_from_attribution(
         status=status,
         anomaly_attribution=attribution,
         attribution_mode=attribution_mode,
+        finalized=True
+        if terminal_advice is JobTerminalAdvice.JOB_RELEASED and effective_mode == AttributionMode.NON_BLOCKING
+        else None,
         finalize_restart=matches_request and terminal_advice is JobTerminalAdvice.JOB_RELEASED,
         exclusion_stickiness_enabled=exclusion_stickiness_enabled,
         get_previous_attempt=get_previous_attempt,
         on_advice_persisted=on_advice_persisted,
         on_advice_ready=on_advice_ready,
     )
-    if (
-        written is not None
-        and on_persisted is not None
-        and not (provisional and existing_mode == AttributionMode.NON_BLOCKING)
-    ):
+    if written is not None and on_persisted is not None:
         on_persisted(job_record, written)
 
 

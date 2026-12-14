@@ -2372,6 +2372,10 @@
                                 "$ref": "#/components/schemas/AttributionMode"
                             },
                             {
+                                "type": "string",
+                                "const": ""
+                            },
+                            {
                                 "type": "null"
                             }
                         ]

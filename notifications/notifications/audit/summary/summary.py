@@ -308,9 +308,12 @@ def _summarize_audit_event(event: AuditEventBase) -> AuditEventHumanSummary:
             )
 
         case "advice_reconciliation_converged":
+            reason = event.payload.get("reason")
             return AuditEventHumanSummary(
                 title="Advice converged",
-                description=_RESTART_CONVERGENCE_SUMMARIES.get(event.payload.get("reason"), "State matches Advice"),
+                description=_RESTART_CONVERGENCE_SUMMARIES.get(
+                    reason if isinstance(reason, str) else "", "State matches Advice"
+                ),
                 granularity=AuditEventHumanSummaryGranularityClass.FINE,
             )
 

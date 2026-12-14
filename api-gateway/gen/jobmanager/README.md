@@ -119,6 +119,7 @@ Class | Method | HTTP request | Description
  - [ApplicationIntentionDesiredState](docs/ApplicationIntentionDesiredState.md)
  - [ApplicationIntentionInput](docs/ApplicationIntentionInput.md)
  - [ApsSlurmJobSpecInput](docs/ApsSlurmJobSpecInput.md)
+ - [ApsSlurmJobSpecInputAttributionMode](docs/ApsSlurmJobSpecInputAttributionMode.md)
  - [ApsSlurmJobSpecOutput](docs/ApsSlurmJobSpecOutput.md)
  - [AttributionMode](docs/AttributionMode.md)
  - [AutoResumeModeEnum](docs/AutoResumeModeEnum.md)

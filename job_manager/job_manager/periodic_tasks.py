@@ -13,9 +13,10 @@ import uuid6
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind, StatusCode
 from recovery_libs.audit import AuditBuffer, ProducerEvent
-from recovery_libs.schema.aps_spec.spec import DagActionEnum
+from recovery_libs.schema.aps_spec.spec import AttributionMode, DagActionEnum
 from recovery_libs.schema.event_type import EventType
 from recovery_libs.schema.job_manager.models import (
+    AdviceState,
     JobAnomaly,
     JobAnomalyHandledBy,
     JobTimeFilter,
@@ -50,6 +51,19 @@ from job_manager.storage_utils import (
 tracer = trace.get_tracer(__name__)
 
 
+def _needs_non_blocking_fast_repair(storage: MySQLStorage, job: SlurmJobExecutionRecord) -> bool:
+    if job.attribution_request_emitted:
+        return False
+    advice = storage.read_advice_by_job(job_id=job.job_id, attempt_index=job.job_attempt_index)
+    return (
+        advice is not None
+        and advice.visible
+        and advice.advice_state == AdviceState.RESTARTED.value
+        and advice.attribution_mode == AttributionMode.NON_BLOCKING
+        and advice.finalized is False
+    )
+
+
 def generate_anomaly_event_for_failed_jobs(
     storage: MySQLStorage,
     audit_buffer: AuditBuffer[ProducerEvent],
@@ -70,7 +84,7 @@ def generate_anomaly_event_for_failed_jobs(
 
     now = datetime.now(UTC)
     offset = 0
-    lastest_attempt_index_evaluated_for_jobs: dict[str, int] = {}
+    latest_attempt_index_by_job: dict[str, int] = {}
 
     while failed_job_attempts := storage.read_job_records(
         states=[SlurmJobFinalStates.FAILED],
@@ -90,19 +104,16 @@ def generate_anomaly_event_for_failed_jobs(
         offset += len(failed_job_attempts)
         for job in failed_job_attempts:
             try:
-                # Use the lastest_attempt_index_evaluated_for_jobs dictionary to optimize the processing.
-                # Skip the job attempt if a higher job attempt index of the same job id has been evaluated
-                # in the previous iteration.
-                if (
-                    job.job_id not in lastest_attempt_index_evaluated_for_jobs
-                    or job.job_attempt_index > lastest_attempt_index_evaluated_for_jobs[job.job_id]
+                latest_attempt = max(latest_attempt_index_by_job.get(job.job_id, -1), job.job_attempt_index)
+                latest_attempt_index_by_job[job.job_id] = latest_attempt
+                # A non-blocking successor may fail before its source gets
+                # the fallback anomaly. Each source needs its own FAST request.
+                if job.job_attempt_index < latest_attempt and not (
+                    advice_enabled and _needs_non_blocking_fast_repair(storage, job)
                 ):
-                    lastest_attempt_index_evaluated_for_jobs[job.job_id] = job.job_attempt_index
-
-                if job.job_attempt_index < lastest_attempt_index_evaluated_for_jobs[job.job_id]:
                     logger.debug(
                         f"Skipping job {job.job_id}, attempt {job.job_attempt_index} because a higher job attempt index "
-                        f"{lastest_attempt_index_evaluated_for_jobs[job.job_id]} has been evaluated in the previous iteration."
+                        f"{latest_attempt} has been evaluated in the previous iteration."
                     )
                     continue
 

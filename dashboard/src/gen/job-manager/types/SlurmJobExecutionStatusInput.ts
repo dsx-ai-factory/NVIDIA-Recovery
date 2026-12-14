@@ -109,7 +109,6 @@ export interface SlurmJobExecutionStatusInput {
    *         eligible for execution when all dependencies are met.
    *     dag_action (Optional[DagActionEnum]): The action to take on this job after all its dag_dependencies are
    *         satisfied. For example, RELEASE will release the job so it becomes eligible for scheduling.
-   * @example {"workflow_id":"workflow_id","environment":"environment","attribution_mode":"blocking","workflow_name":"workflow_name","log_file_paths_shared_across_attempts":false,"max_requeue_times":2,"anomaly_detection_config":{"log_based_timeout_threshold_trainingloop":9,"log_based_timeout_enabled":true,"log_based_timeout_threshold_pretraining":7,"log_based_crash_enabled":true},"auto_resume_mode":"singleton_dependency","requeue_on_completion":true,"nvrx":"nvrx","dag_action":"release","dag_dependencies":[{"trigger":"completed","target":{"name":"name","type":"name"}},{"trigger":"completed","target":{"name":"name","type":"name"}}]}
    * @type object | undefined
    */
   aps_spec?: ApsSlurmJobSpecInput;

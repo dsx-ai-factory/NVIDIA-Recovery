@@ -26,7 +26,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from recovery_libs.audit import NoOpAuditBuffer
-from recovery_libs.schema.aps_spec.spec import AutoResumeModeEnum
+from recovery_libs.schema.aps_spec.spec import AttributionMode, AutoResumeModeEnum
 from recovery_libs.schema.event_type import EventType
 from recovery_libs.schema.job_manager.models import (
     Advice,
@@ -1733,6 +1733,39 @@ def test_maybe_persist_requeue_terminal_advice_does_not_rewrite_terminal_cancell
     storage.upsert_advice.assert_not_called()
 
 
+def test_non_blocking_authorization_with_fast_disabled_notifies_once():
+    """Concurrent writers of the same finalized restart have one scheduler instruction to announce."""
+    storage = MagicMock()
+    job = create_example_slurm_job_record(state="FAILED", auto_resume_mode=AutoResumeModeEnum.REQUEUE)
+    storage.read_job_record.return_value = job
+    storage.read_advice_by_job.return_value = None
+    prior = create_example_advice_record(job_id=job.job_id, attempt_index=job.job_attempt_index)
+    prior.attribution_mode = AttributionMode.NON_BLOCKING.value
+    prior.finalized = True
+    storage.upsert_advice.side_effect = [
+        UpsertAdviceResult(prior, True, None),
+        UpsertAdviceResult(prior, False, prior),
+    ]
+    notify = MagicMock()
+    audit = MagicMock()
+
+    for _ in range(2):
+        maybe_persist_requeue_terminal_advice(
+            storage,
+            job,
+            audit_buffer=audit,
+            system_requeue_config=SystemRequeueConfig(max_requeue_times=5),
+            get_jobs=lambda **_: [],
+            provisional_restart=True,
+            wait_for_fast=False,
+            attribution_mode=AttributionMode.NON_BLOCKING,
+            on_persisted=notify,
+        )
+
+    notify.assert_called_once_with(job, JobTerminalAdvice.JOB_RELEASED)
+    assert "RESTART_AUTHORIZED" in audit.add.call_args_list[0].args[0].payload.creation_reasons
+
+
 def test_create_terminal_advice_merges_existing_issues():
     storage = MagicMock()
     heimdall_id = uuid.uuid4()
@@ -2055,6 +2088,50 @@ def test_provisional_restart_uses_empty_fast_from_the_claimed_attempt(anomaly_uu
     assert event.payload.new_advice["advice"]["finalized"] is True
     assert event.payload.new_advice["advice"]["node_constraints"] is None
     assert event.payload.change_reasons == ["FAST_ATTRIBUTION_FINALIZED_WITH_EMPTY_RESULT"]
+
+
+@pytest.mark.parametrize("authorization_raced", [False, True])
+def test_non_blocking_fast_notifies_only_if_it_creates_restart_advice(authorization_raced):
+    """Use the committed write to decide whether FAST is the first restart recommendation."""
+    storage = MagicMock()
+    job = create_example_slurm_job_record(job_id="job-1", auto_resume_mode=AutoResumeModeEnum.REQUEUE)
+    attribution = create_example_anoamly_attribution_result(node_count=0)
+    attribution.job_id = job.job_id
+    attribution.job_attempt_index = job.job_attempt_index
+    job.attribution_request_emitted = True
+    job.anomalies = [
+        JobAnomaly(anomaly_type=attribution.anomaly_type, timestamp=datetime.now(UTC), uuid=attribution.anomaly_uuid)
+    ]
+    storage.read_job_record.return_value = job
+    storage.read_advice_by_job.return_value = None
+    prior = create_example_advice_record(job_id=job.job_id, attempt_index=job.job_attempt_index)
+    prior.attribution_mode = AttributionMode.NON_BLOCKING.value
+    prior.finalized = False
+    prior.generation = prior.restart_provisional_generation = 1
+
+    def commit(record, **_):
+        record.generation = 2 if authorization_raced else 1
+        return UpsertAdviceResult(record, not authorization_raced, prior if authorization_raced else None)
+
+    storage.upsert_advice.side_effect = commit
+    notify = MagicMock()
+    maybe_persist_job_released_terminal_advice_from_attribution(
+        storage,
+        attribution,
+        audit_buffer=NoOpAuditBuffer(),
+        exclusion_stickiness_enabled=False,
+        get_previous_attempt=lambda *_: None,
+        system_requeue_config=SystemRequeueConfig(max_requeue_times=5),
+        get_jobs=lambda **_: [],
+        attribution_mode=AttributionMode.NON_BLOCKING,
+        on_persisted=notify,
+    )
+
+    assert storage.upsert_advice.call_args.args[0].finalized is True
+    if authorization_raced:
+        notify.assert_not_called()
+    else:
+        notify.assert_called_once_with(job, JobTerminalAdvice.JOB_RELEASED)
 
 
 @pytest.mark.parametrize(

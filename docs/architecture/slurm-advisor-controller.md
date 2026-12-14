@@ -391,7 +391,9 @@ generation-scoped status. Legacy and blocking Advice check expiry before
 scheduler-record lookup, partition, mode, and attempt checks. Non-blocking
 restart Advice also checks scheduler state to distinguish an expired requeue
 authorization from an expired exclusion opportunity after restart.
-`CONVERGED` means fresh Slurm state satisfies the required recommendation.
+`CONVERGED` means Slurm observations satisfy the required recommendation. A
+non-blocking restart can use confirmed restart evidence carried forward from
+an earlier generation if no exclusions remain to be reconciled.
 `ABANDONED` is restricted to monotonic
 evidence that the generation cannot converge, such as expiry, a stale attempt,
 a final target, or an already-running successor that cannot safely receive

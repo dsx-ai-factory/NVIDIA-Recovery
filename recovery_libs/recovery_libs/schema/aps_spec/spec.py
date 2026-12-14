@@ -163,7 +163,7 @@ class ApsSlurmJobSpec(BaseModel):
     dag_dependencies: list[DagDependencyStep] | None = None
     dag_action: DagActionEnum | None = None
 
-    @field_validator("attribution_mode", mode="before")
+    @field_validator("attribution_mode", mode="before", json_schema_input_type=AttributionMode | Literal[""] | None)
     @classmethod
     def inherit_empty_attribution_mode(cls, value: object) -> object:
         """Interpret an empty job override as inheritance."""

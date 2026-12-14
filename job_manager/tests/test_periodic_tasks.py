@@ -21,8 +21,9 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import SpanKind, StatusCode
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from recovery_libs.event_bus.event_bus_utils import RabbitMQPublisher
+from recovery_libs.schema.job_manager.models import AdviceState
 from recovery_libs.storage.base import RecoveryStorageException, UpdateJobResult
-from test_utils import create_example_slurm_job_record
+from test_utils import create_example_advice_record, create_example_slurm_job_record
 
 
 @pytest.mark.parametrize("advice_enabled", [False, True])
@@ -382,3 +383,35 @@ def test_failed_advice_write_is_repaired_on_next_scan_before_attribution(monkeyp
     assert issue.detected_by == "Heimdall Job Manager"
     assert issue.relevant_log_lines == ["Job CRASH event for failed job with no anomaly."]
     assert audit_buffer.add.call_args.args[0].payload.creation_reasons == ["CRASH"]
+
+
+@pytest.mark.parametrize("mode", ["blocking", "non_blocking"])
+def test_failed_job_fallback_repairs_older_non_blocking_source_attempt(mode):
+    """A newer failure cannot prevent the older non-blocking source from getting FAST."""
+    storage = MagicMock(spec=MySQLStorage)
+    now = datetime.now(UTC)
+    source = create_example_slurm_job_record(
+        job_id="123456", attempt_index=1, state="FAILED", end_time=now - timedelta(seconds=80)
+    )
+    successor = create_example_slurm_job_record(
+        job_id=source.job_id, attempt_index=2, state="FAILED", end_time=now - timedelta(seconds=60)
+    )
+    advice = create_example_advice_record(
+        job_id=source.job_id, attempt_index=source.job_attempt_index, advice_state=AdviceState.RESTARTED.value
+    )
+    advice.finalized = False
+    advice.attribution_mode = mode
+    storage.read_advice_by_job.return_value = advice
+    storage.read_advice.return_value = advice
+    storage.read_job_records.side_effect = [([successor, source], 2), ([], 0)]
+    storage.update_job_record.return_value = UpdateJobResult(updated_record=source, old_record=deepcopy(source))
+    storage.upsert_advice.side_effect = lambda record, **_: (record, False, advice)
+    dispatch = MagicMock()
+
+    generate_anomaly_event_for_failed_jobs(storage, MagicMock(), 600, 75, dispatch, advice_enabled=True)
+
+    if mode == "non_blocking":
+        dispatch.assert_called_once_with(source)
+        assert source.anomalies[0].anomaly_type == EventType.CRASH
+    else:
+        dispatch.assert_not_called()
