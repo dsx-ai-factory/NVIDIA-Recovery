@@ -2090,8 +2090,8 @@ def test_provisional_restart_uses_empty_fast_from_the_claimed_attempt(anomaly_uu
     assert event.payload.change_reasons == ["FAST_ATTRIBUTION_FINALIZED_WITH_EMPTY_RESULT"]
 
 
-@pytest.mark.parametrize("authorization_raced", [False, True])
-def test_non_blocking_fast_notifies_only_if_it_creates_restart_advice(authorization_raced):
+@pytest.mark.parametrize(("authorization_raced", "matches_request"), [(False, True), (True, True), (True, False)])
+def test_non_blocking_fast_notifies_only_if_it_creates_restart_advice(authorization_raced, matches_request):
     """Use the committed write to decide whether FAST is the first restart recommendation."""
     storage = MagicMock()
     job = create_example_slurm_job_record(job_id="job-1", auto_resume_mode=AutoResumeModeEnum.REQUEUE)
@@ -2100,7 +2100,11 @@ def test_non_blocking_fast_notifies_only_if_it_creates_restart_advice(authorizat
     attribution.job_attempt_index = job.job_attempt_index
     job.attribution_request_emitted = True
     job.anomalies = [
-        JobAnomaly(anomaly_type=attribution.anomaly_type, timestamp=datetime.now(UTC), uuid=attribution.anomaly_uuid)
+        JobAnomaly(
+            anomaly_type=attribution.anomaly_type,
+            timestamp=datetime.now(UTC),
+            uuid=attribution.anomaly_uuid if matches_request else str(uuid.uuid4()),
+        )
     ]
     storage.read_job_record.return_value = job
     storage.read_advice_by_job.return_value = None
@@ -2110,6 +2114,8 @@ def test_non_blocking_fast_notifies_only_if_it_creates_restart_advice(authorizat
     prior.generation = prior.restart_provisional_generation = 1
 
     def commit(record, **_):
+        if authorization_raced and record.finalized is None:
+            return UpsertAdviceResult(prior, False, prior)
         record.generation = 2 if authorization_raced else 1
         return UpsertAdviceResult(record, not authorization_raced, prior if authorization_raced else None)
 
@@ -2127,7 +2133,7 @@ def test_non_blocking_fast_notifies_only_if_it_creates_restart_advice(authorizat
         on_persisted=notify,
     )
 
-    assert storage.upsert_advice.call_args.args[0].finalized is True
+    assert storage.upsert_advice.call_args.args[0].finalized is (True if matches_request else None)
     if authorization_raced:
         notify.assert_not_called()
     else:

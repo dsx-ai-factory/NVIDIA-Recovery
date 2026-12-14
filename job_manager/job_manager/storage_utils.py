@@ -974,11 +974,12 @@ def maybe_persist_job_released_terminal_advice_from_attribution(
 
     status = storage_to_http_job_status(job_record)
     terminal_advice = JobTerminalAdvice.MAX_REQUEUE_REACHED if requeue_limit_reached else JobTerminalAdvice.JOB_RELEASED
-    effective_mode = (
+    completes_restart = matches_request and terminal_advice is JobTerminalAdvice.JOB_RELEASED
+    non_blocking = (
         existing_record.attribution_mode
         if existing_record is not None and existing_record.advice_state == AdviceState.RESTARTED.value
         else attribution_mode
-    )
+    ) == AttributionMode.NON_BLOCKING
     written = create_terminal_advice_for_job(
         storage,
         audit_buffer=audit_buffer,
@@ -989,10 +990,10 @@ def maybe_persist_job_released_terminal_advice_from_attribution(
         status=status,
         anomaly_attribution=attribution,
         attribution_mode=attribution_mode,
-        finalized=True
-        if terminal_advice is JobTerminalAdvice.JOB_RELEASED and effective_mode == AttributionMode.NON_BLOCKING
-        else None,
-        finalize_restart=matches_request and terminal_advice is JobTerminalAdvice.JOB_RELEASED,
+        # An unmatched result must leave finalization unspecified. A staged
+        # restart may have been created after the read above.
+        finalized=True if completes_restart and non_blocking else None,
+        finalize_restart=completes_restart,
         exclusion_stickiness_enabled=exclusion_stickiness_enabled,
         get_previous_attempt=get_previous_attempt,
         on_advice_persisted=on_advice_persisted,
