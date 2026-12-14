@@ -107,6 +107,7 @@ func newManager(ctx context.Context, cfg *rest.Config, namespace string, backend
 			cache: mgr.GetCache(), live: mgr.GetAPIReader(), backend: backend, kind: kind, kinds: kinds,
 			logger: logger, podPlacement: newPodPlacementIndex(kind), tracked: tracked,
 		}
+		r.pinTracked()
 		logger.Info("recovered open workload attempts", zap.String("kind", kind.Kind), zap.Int("workloads", len(tracked)))
 		if err := r.setup(mgr); err != nil {
 			return nil, errors.Wrapf(err, "register %s controller", kind.Kind)
@@ -126,13 +127,17 @@ func (r *workloadReconciler) setup(mgr manager.Manager) error {
 		obj := workloadObject(kind)
 		// Workload events also revisit any peer sharing their job ID. This
 		// lets a survivor publish when a duplicate is removed or relabeled.
-		b.Watches(obj, handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
+		events := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
 			requests := r.requestsForJobID(ctx, obj)
 			if kind == r.kind {
 				requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(obj)})
 			}
 			return requests
-		}))
+		})
+		if kind == r.kind {
+			events = r.workloadEvents(events)
+		}
+		b.Watches(obj, events)
 	}
 
 	if r.kind == jobSetKind {
@@ -142,7 +147,7 @@ func (r *workloadReconciler) setup(mgr manager.Manager) error {
 }
 
 // Controller-runtime waits for the initial events from both informers before
-// reconciling. Later events enqueue only workloads whose node set changed.
+// reconciling. Later events enqueue workloads whose node or execution evidence changed.
 func (r *workloadReconciler) podPlacementEvents(update func(client.Object, client.Object) membershipChanges) handler.Funcs {
 	enqueue := func(ctx context.Context, q workqueue.TypedRateLimitingInterface[reconcile.Request], old, current client.Object) {
 		for key := range update(old, current) {
@@ -161,6 +166,28 @@ func (r *workloadReconciler) podPlacementEvents(update func(client.Object, clien
 		DeleteFunc: func(ctx context.Context, e event.DeleteEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
 			enqueue(ctx, q, e.Object, nil)
 		},
+	}
+}
+
+// workloadEvents records the presence of this kind's enrolled workloads in
+// the placement index before delegating to next, which enqueues them. The
+// index keeps an execution's earliest start only while its workload or some
+// of its Pod evidence remains.
+func (r *workloadReconciler) workloadEvents(next handler.EventHandler) handler.Funcs {
+	return handler.Funcs{
+		CreateFunc: func(ctx context.Context, e event.CreateEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			r.podPlacement.updateWorkload(nil, e.Object)
+			next.Create(ctx, e, q)
+		},
+		UpdateFunc: func(ctx context.Context, e event.UpdateEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			r.podPlacement.updateWorkload(e.ObjectOld, e.ObjectNew)
+			next.Update(ctx, e, q)
+		},
+		DeleteFunc: func(ctx context.Context, e event.DeleteEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			r.podPlacement.updateWorkload(e.Object, nil)
+			next.Delete(ctx, e, q)
+		},
+		GenericFunc: next.Generic,
 	}
 }
 

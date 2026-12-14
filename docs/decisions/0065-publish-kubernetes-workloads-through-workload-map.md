@@ -4,13 +4,13 @@ Status: proposed
 
 Date: 2026-11-17
 
-> **Implementation note (2026-11-20):** The [initial publisher](../../kubernetes-job-controller/main.go)
-> uses `job_id` as the standalone workflow ID and records observations before
-> native retry tracking and execution boundary extraction land. The
-> [controller](../../kubernetes-job-controller/discovery.go) preserves node
-> evidence during teardown, tracks terminal and unenrolled attempts through
-> UID-verified closure, and schedules an exact-attempt read-back after ambiguous
-> open writes, while Job Manager fixes each workload UID's lookup keys.
+> **Implementation note (2026-12-10):** The [publisher](../../kubernetes-job-controller/execution.go)
+> uses the existing job UUID as its standalone workflow ID and derives durable attempts from JobSet's
+> native global recreation counter, with Pod placement joined through the child Job UID and generation,
+> while PyTorchJob whole-workload retry indexing and JobSet in-place restart attribution remain unqualified.
+> The publisher closes superseded JobSet attempts, records native end times when available,
+> and publishes the earliest observed Pod sandbox-ready transition as `kubernetes_start_time`,
+> including [late evidence for a tracked terminal attempt](../architecture/jobset-late-attempt-start.md).
 
 ## Context
 
