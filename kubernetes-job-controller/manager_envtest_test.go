@@ -223,6 +223,41 @@ func TestManagerAgainstAPIServer(t *testing.T) {
 			withNodes(attemptIn(w, 1, pb.JobStatus_JOB_STATUS_COMPLETED), "new-node"), kubernetesEndTime, end))
 	})
 
+	t.Run("late readiness of a superseded JobSet execution reaches its closed attempt", func(t *testing.T) {
+		w := create(t, c.kube, newWorkload(jobSetKind, envtestNamespace, "late-old-start", uuid.NewString(), true))
+		old := create(t, c.kube, childJob(w, "late-old-start-old"))
+		oldPod := create(t, c.kube, workerPod(old, batchJobKind, "late-old-start-old-pod", "old-node", jobID(w)))
+		c.writes.await(t, "old execution placement", withNodes(attemptIn(w, 0, pb.JobStatus_JOB_STATUS_PENDING), "old-node"))
+
+		next := childJob(w, "late-old-start-new")
+		next.Labels[jobSetRestartLabel] = "1"
+		create(t, c.kube, next)
+		newPod := create(t, c.kube, workerPod(next, batchJobKind, "late-old-start-new-pod", "new-node", jobID(w)))
+		start := time.Now().UTC().Truncate(time.Second)
+		setPodSandboxCondition(t, c.kube, newPod, corev1.ConditionTrue, start.Add(time.Second))
+		setRestartCount(t, c.kube, w, 1)
+		_, closed := c.writes.await(t, "restart closure", withNodes(attemptIn(w, 0, pb.JobStatus_JOB_STATUS_FAILED), "old-node"))
+		if closed.GetSchedulerMetadata().GetFields()[kubernetesStartTime] != nil {
+			t.Fatal("the old execution has not reported readiness")
+		}
+		c.writes.await(t, "new execution", withTime(
+			withNodes(attemptIn(w, 1, pb.JobStatus_JOB_STATUS_PENDING), "new-node"), kubernetesStartTime, start.Add(time.Second)))
+
+		setPodSandboxCondition(t, c.kube, oldPod, corev1.ConditionTrue, start)
+		c.writes.await(t, "late start of the closed execution", withTime(
+			withNodes(attemptIn(w, 0, pb.JobStatus_JOB_STATUS_FAILED), "old-node"), kubernetesStartTime, start))
+		row := c.gateway.row(attemptID(jobID(w), 0))
+		fields := row.GetSchedulerMetadata().GetFields()
+		if row.GetState() != pb.JobStatus_JOB_STATUS_FAILED || fields["termination_reason"].GetStringValue() != "JobSetRestarted" ||
+			fields[kubernetesEndTime] != nil || !slices.Equal(row.GetNodes(), []string{"old-node"}) {
+			t.Errorf("the closed execution must keep its outcome, end, and nodes: %v", row)
+		}
+		if current := c.gateway.row(attemptID(jobID(w), 1)); current.GetSchedulerMetadata().GetFields()[kubernetesStartTime].GetStringValue() !=
+			start.Add(time.Second).Format(time.RFC3339Nano) {
+			t.Errorf("the current execution must keep its own start: %v", current)
+		}
+	})
+
 	t.Run("PyTorchJob container retry keeps one attempt and accepts late terminal time", func(t *testing.T) {
 		w, _ := c.publish(t, "container-retry")
 		pod := create(t, c.kube, workerPod(w, pyTorchJobKind, "container-retry-worker", "worker-node", jobID(w)))

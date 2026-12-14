@@ -32,6 +32,9 @@ type podPlacement struct {
 	start    time.Time
 	running  bool
 	childJob bool
+	// deletedJob holds this Pod's last verified attribution after the child
+	// Job is deleted. It applies only to timing, while the owner is unchanged.
+	deletedJob jobSetChild
 }
 
 type jobSetChild struct {
@@ -109,8 +112,12 @@ func (p *podPlacementIndex) placementForPod(obj client.Object) podPlacement {
 	if owner == nil || owner.UID == "" || pod.Spec.NodeName == "" || pod.Labels[jobIDLabel] == "" {
 		return podPlacement{}
 	}
-	childJob := p.kind == jobSetKind && owner.Kind == batchJobKind.Kind && owner.APIVersion == batchJobKind.GroupVersion().String()
-	if !childJob && !ownerOfKind(owner, p.kind) {
+	childJob := p.kind == jobSetKind
+	// Only the child Job identifies a Pod's JobSet restart generation.
+	switch {
+	case childJob && (owner.Kind != batchJobKind.Kind || owner.APIVersion != batchJobKind.GroupVersion().String()):
+		return podPlacement{}
+	case !childJob && !ownerOfKind(owner, p.kind):
 		return podPlacement{}
 	}
 	return podPlacement{
@@ -145,6 +152,7 @@ func (p *podPlacementIndex) setPod(uid types.UID, after podPlacement, changes *m
 	before := p.pods[uid]
 	if before.podPlacementKey == after.podPlacementKey {
 		after.start = earlierTime(after.start, before.start)
+		after.deletedJob = before.deletedJob
 	}
 	if before == after {
 		return
@@ -176,6 +184,18 @@ func (p *podPlacementIndex) changePod(pod podPlacement, uid types.UID, delta int
 			}
 		}
 		job := p.jobs[key.ownerKey]
+		if job.uid == "" && pod.deletedJob.uid != "" {
+			// The Job deletion already removed this Pod's live membership.
+			// A later Pod update can still supply timing to its old execution.
+			key.uid, key.attempt = pod.deletedJob.uid, pod.deletedJob.attempt
+			if delta > 0 && p.retainStart(key, pod.start) {
+				if *changes == nil {
+					*changes = make(membershipChanges)
+				}
+				(*changes)[key] = struct{}{}
+			}
+			return
+		}
 		key.uid, key.attempt = job.uid, job.attempt
 	}
 	p.adjust(key, uid, pod, delta, changes)
@@ -190,9 +210,9 @@ func (p *podPlacementIndex) updateJob(old, current client.Object) membershipChan
 	defer p.mu.Unlock()
 	var changes membershipChanges
 	if before != after {
-		p.setJob(before, jobSetChild{}, &changes)
+		p.setJob(before, jobSetChild{}, current == nil, &changes)
 	}
-	p.setJob(after, root, &changes)
+	p.setJob(after, root, false, &changes)
 	p.prune()
 	return changes
 }
@@ -300,7 +320,7 @@ func jobSetOwner(obj client.Object) (ownerKey, jobSetChild) {
 	return key, jobSetChild{uid: owner.UID, attempt: jobSetChildAttempt(obj.GetLabels()[jobSetRestartLabel])}
 }
 
-func (p *podPlacementIndex) setJob(job ownerKey, root jobSetChild, changes *membershipChanges) {
+func (p *podPlacementIndex) setJob(job ownerKey, root jobSetChild, deleted bool, changes *membershipChanges) {
 	previous := p.jobs[job]
 	if previous == root {
 		return
@@ -319,6 +339,11 @@ func (p *podPlacementIndex) setJob(job ownerKey, root jobSetChild, changes *memb
 		key := pod.podPlacementKey
 		key.uid, key.attempt = previous.uid, previous.attempt
 		p.adjust(key, uid, pod, -1, changes)
+		pod.deletedJob = jobSetChild{}
+		if deleted && previous.uid != "" && previous.attempt != unknownAttempt {
+			pod.deletedJob = previous
+		}
+		p.pods[uid] = pod
 		key.uid, key.attempt = root.uid, root.attempt
 		p.adjust(key, uid, pod, 1, changes)
 	}
@@ -381,17 +406,23 @@ func (p *podPlacementIndex) adjust(key podPlacementKey, uid types.UID, pod podPl
 }
 
 // retainStart records a classified Pod's sandbox-ready time as evidence of
-// its exact execution. A Pod of an unknown generation is not attributed.
-func (p *podPlacementIndex) retainStart(key podPlacementKey, start time.Time) {
+// its exact execution and reports whether the minimum advanced. A Pod of an
+// unknown generation is not attributed.
+func (p *podPlacementIndex) retainStart(key podPlacementKey, start time.Time) bool {
 	if start.IsZero() || key.attempt == unknownAttempt {
-		return
+		return false
 	}
 	starts := p.starts[key.ownerKey]
+	minimum := starts[key]
+	if !minimum.IsZero() && !start.Before(minimum) {
+		return false
+	}
 	if starts == nil {
 		starts = make(map[podPlacementKey]time.Time)
 		p.starts[key.ownerKey] = starts
 	}
-	starts[key] = earlierTime(starts[key], start)
+	starts[key] = start
+	return true
 }
 
 type executionPlacement struct {

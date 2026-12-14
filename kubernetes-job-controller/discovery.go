@@ -220,21 +220,73 @@ func (r *workloadReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 }
 
 // reconcilePresent closes attempts of replaced objects with the same name,
-// retries pending terminal writes of the present object, then publishes the
-// cached object's current observation.
+// retries pending terminal writes of the present object, adds late starts to
+// its superseded attempts, then publishes the cached object's current
+// observation. A late-start enrichment failure does not block publication
+// of the current attempt.
 func (r *workloadReconciler) reconcilePresent(ctx context.Context, name types.NamespacedName, workload *unstructured.Unstructured) (reconcile.Result, error) {
+	id := workload.GetLabels()[jobIDLabel]
+	unique, identityErr := r.workloadIDUnique(ctx, name.Namespace, id)
 	var errs []error
 	for key, tracked := range r.tracked[name] {
 		switch {
 		case key.uid != workload.GetUID():
 			// The name now resolves to another UID, so the tracked object is gone.
 			errs = append(errs, r.close(ctx, name, tracked))
+		case unique && superseded(workload, tracked):
+			errs = append(errs, r.publishSupersededStart(ctx, name, tracked))
+		case tracked.pending() && !unique:
+			// Settle the already-sent request. Hold its follow-up timing
+			// until the workload's job ID is unique again.
+			errs = append(errs, r.acknowledgeTerminalWrite(ctx, name, tracked))
 		case tracked.pending():
 			errs = append(errs, r.confirmTerminal(ctx, name, tracked))
 		}
 	}
+	if !unique {
+		if identityErr == nil {
+			r.logger.Warn("skipping duplicate workload job identity", zap.String("workload", name.String()))
+		}
+		return r.reconcileResult(name, reconcile.Result{}, append(errs, identityErr))
+	}
 	result, err := r.publish(ctx, name, workload)
 	return r.reconcileResult(name, result, append(errs, err))
+}
+
+// superseded reports whether tracked is an earlier attempt of the same job on
+// the present workload object, which can no longer be observed directly.
+func superseded(workload *unstructured.Unstructured, tracked *trackedAttempt) bool {
+	attempt, err := workloadAttempt(workload)
+	return err == nil && tracked.uid == workload.GetUID() &&
+		tracked.last.GetJobId() == workload.GetLabels()[jobIDLabel] && tracked.last.GetAttemptIndex() < attempt
+}
+
+// publishSupersededStart adds a superseded attempt's retained start, which a
+// Pod of that generation can report after the restart was published, the same
+// way close does for a deleted workload: held behind a pending write, which is
+// replayed unchanged first, or as an enrichment of an acknowledged outcome. An
+// open attempt is left to closeSuperseded, and a rejected write is not retried.
+func (r *workloadReconciler) publishSupersededStart(ctx context.Context, name types.NamespacedName, tracked *trackedAttempt) error {
+	retained := r.retainedTimes(name, tracked)
+	switch {
+	case tracked.pending():
+		tracked.held = tracked.held.merge(retained)
+	case tracked.closure == nil && acknowledged(tracked):
+		tracked.closure = enriched(tracked.last, tracked.held.merge(retained))
+		tracked.held = executionTimes{}
+		if tracked.closure == nil {
+			return nil
+		}
+	default:
+		return nil
+	}
+	return r.confirmTerminal(ctx, name, tracked)
+}
+
+// retainedTimes returns the start retained for tracked's exact execution.
+func (r *workloadReconciler) retainedTimes(name types.NamespacedName, tracked *trackedAttempt) executionTimes {
+	return executionTimes{start: r.podPlacement.retainedStart(name.Namespace, tracked.uid,
+		tracked.last.GetJobId(), tracked.last.GetAttemptIndex())}
 }
 
 // reconcileMissing resolves a filtered-cache miss with a live read. Only an
@@ -366,20 +418,6 @@ func (r *workloadReconciler) liveWorkload(ctx context.Context, name types.Namesp
 // checkLateCommit instead.
 func (r *workloadReconciler) publish(ctx context.Context, name types.NamespacedName, workload *unstructured.Unstructured) (reconcile.Result, error) {
 	id := workload.GetLabels()[jobIDLabel]
-	if id != "" {
-		var count int
-		for _, kind := range r.kinds {
-			matches, err := workloadsWithID(ctx, r.cache, kind, name.Namespace, id)
-			if err != nil {
-				return reconcile.Result{}, err
-			}
-			count += len(matches)
-		}
-		if count > 1 {
-			r.logger.Warn("skipping duplicate workload job identity", zap.String("workload", name.String()))
-			return reconcile.Result{}, nil
-		}
-	}
 
 	update, placed, err := observation(ctx, workload, r.podPlacement)
 	if err != nil {
@@ -428,6 +466,23 @@ func (r *workloadReconciler) publish(ctx context.Context, name types.NamespacedN
 	return r.sent(next, r.send(ctx, name, next))
 }
 
+// workloadIDUnique gates new observation and enrichment writes across kinds.
+// Existing terminal writes still settle through their exact-attempt checks.
+func (r *workloadReconciler) workloadIDUnique(ctx context.Context, namespace, id string) (bool, error) {
+	if id == "" {
+		return true, nil
+	}
+	var count int
+	for _, kind := range r.kinds {
+		matches, err := workloadsWithID(ctx, r.cache, kind, namespace, id)
+		if err != nil {
+			return false, err
+		}
+		count += len(matches)
+	}
+	return count <= 1, nil
+}
+
 // closeSuperseded records only previously tracked executions. A jump in the
 // native counter proves supersession, but supplies neither the missing
 // attempts' metadata nor the time at which an older execution ended.
@@ -461,10 +516,12 @@ func (r *workloadReconciler) closeSuperseded(ctx context.Context, name types.Nam
 // arrive after the terminal condition. The outcome and node snapshot stay
 // fixed through retries and later cleanup.
 func (r *workloadReconciler) publishLateTimes(ctx context.Context, name types.NamespacedName, tracked *trackedAttempt, observed *pb.CreateOrUpdateJobRequest, times executionTimes) (reconcile.Result, error) {
-	if observed.GetState() != tracked.last.GetState() {
-		return reconcile.Result{}, nil
+	held := tracked.held
+	if observed.GetState() == tracked.last.GetState() {
+		held = held.merge(times)
 	}
-	updated := enriched(tracked.last, times)
+	updated := enriched(tracked.last, held)
+	tracked.held = executionTimes{}
 	if updated == nil {
 		return reconcile.Result{}, nil
 	}
@@ -807,6 +864,16 @@ func (t *trackedAttempt) acknowledge() {
 	t.last, t.closure, t.confirmed, t.verify = t.closure, nil, true, false
 }
 
+// acknowledgeTerminalWrite settles the request already sent and leaves any
+// held timing for the caller to publish separately.
+func (r *workloadReconciler) acknowledgeTerminalWrite(ctx context.Context, name types.NamespacedName, tracked *trackedAttempt) error {
+	if err := r.commitTerminal(ctx, name, tracked); err != nil {
+		return err
+	}
+	tracked.acknowledge()
+	return nil
+}
+
 // confirmTerminal settles the pending terminal write of tracked. It never
 // substitutes DELETED: only verified UID loss does.
 //
@@ -817,10 +884,9 @@ func (t *trackedAttempt) acknowledge() {
 // follows each acknowledged write.
 func (r *workloadReconciler) confirmTerminal(ctx context.Context, name types.NamespacedName, tracked *trackedAttempt) error {
 	for {
-		if err := r.commitTerminal(ctx, name, tracked); err != nil {
+		if err := r.acknowledgeTerminalWrite(ctx, name, tracked); err != nil {
 			return err
 		}
-		tracked.acknowledge()
 		held := tracked.held
 		tracked.held = executionTimes{}
 		next := enriched(tracked.last, held)
@@ -860,13 +926,14 @@ func (r *workloadReconciler) close(ctx context.Context, name types.NamespacedNam
 		}
 		return nil
 	}
-	retained := executionTimes{start: r.podPlacement.retainedStart(name.Namespace, tracked.uid,
-		tracked.last.GetJobId(), tracked.last.GetAttemptIndex())}
+	retained := r.retainedTimes(name, tracked)
 	switch {
 	case tracked.closure != nil:
 		tracked.held = tracked.held.merge(retained)
 	case tracked.confirmed && isTerminal(tracked.last.GetState()):
-		if tracked.closure = enriched(tracked.last, retained); tracked.closure == nil {
+		tracked.closure = enriched(tracked.last, tracked.held.merge(retained))
+		tracked.held = executionTimes{}
+		if tracked.closure == nil {
 			r.untrack(name, tracked)
 			return nil
 		}

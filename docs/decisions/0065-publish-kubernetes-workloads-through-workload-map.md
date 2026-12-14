@@ -4,11 +4,13 @@ Status: proposed
 
 Date: 2026-11-17
 
-> **Implementation note (2026-12-01):** The [publisher](../../kubernetes-job-controller/execution.go)
+> **Implementation note (2026-12-10):** The [publisher](../../kubernetes-job-controller/execution.go)
 > uses the existing job UUID as its standalone workflow ID and derives durable attempts from JobSet's
-> native global recreation counter, with Pod placement joined through the child Job UID and generation.
-> It publishes the earliest observed Pod sandbox-ready transition as `kubernetes_start_time` and a native terminal
-> timestamp when available, while PyTorchJob whole-workload retry indexing and JobSet in-place restart attribution remain unqualified.
+> native global recreation counter, with Pod placement joined through the child Job UID and generation,
+> while PyTorchJob whole-workload retry indexing and JobSet in-place restart attribution remain unqualified.
+> The publisher closes superseded JobSet attempts, records native end times when available,
+> and publishes the earliest observed Pod sandbox-ready transition as `kubernetes_start_time`,
+> including [late evidence for a tracked terminal attempt](../architecture/jobset-late-attempt-start.md).
 
 ## Context
 

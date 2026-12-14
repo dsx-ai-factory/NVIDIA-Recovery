@@ -79,6 +79,7 @@ def test_kubernetes_final_outcome_survives_cleanup_and_late_observations(storage
     job_id = "0b9b8c8e-2d0f-4f3e-9d3c-1c1f6f1d2a01"
     terminal_first_id = "0b9b8c8e-2d0f-4f3e-9d3c-1c1f6f1d2a02"
     completed_first_id = "0b9b8c8e-2d0f-4f3e-9d3c-1c1f6f1d2a03"
+    superseded_id = "ad462fa8-c0e8-4eda-ad69-ac1483e7a2e1"
 
     def publish(state, nodes, job_id=job_id, **times):
         response = client.post(
@@ -144,6 +145,22 @@ def test_kubernetes_final_outcome_survives_cleanup_and_late_observations(storage
         after_end = publish("RUNNING", ["node-b"], completed_first_id, kubernetes_start_time="2026-11-17T15:04:00Z")
         assert after_end["start_time"] is None
         assert "kubernetes_start_time" not in after_end["schedulerMetadata"]
+
+        # A superseded attempt can close before its first Pod readiness update.
+        closed = publish("FAILED", ["node-a"], superseded_id, termination_reason="JobSetRestarted")
+        assert closed["start_time"] is None
+        assert closed["end_time"] is None
+        late_start = "2026-11-17T15:01:00Z"
+        publish("FAILED", ["wrong-node"], superseded_id, kubernetes_start_time=late_start)
+        response = client.get("/jobs", params={"job_id": superseded_id, "completed_jobs": "true"})
+        assert response.status_code == 200, response.text
+        [stored] = response.json()["statuses"]
+        assert stored["start_time"] == late_start
+        assert stored["schedulerMetadata"]["kubernetes_start_time"] == late_start
+        assert stored["end_time"] is None
+        assert stored["state"] == "FAILED"
+        assert stored["schedulerMetadata"]["termination_reason"] == "JobSetRestarted"
+        assert stored["allocated_node_list"] == ["node-a"]
 
 
 def test_kubernetes_end_before_established_start_keeps_the_start(storage):
