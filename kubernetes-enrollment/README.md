@@ -21,6 +21,9 @@ annotations:
 | `recovery.nvidia.com/max-excluded-nodes` | integer >= 1; only with exclusion enabled | `2` when exclusion is enabled |
 | `recovery.nvidia.com/max-restarts` | integer >= 0 | resolved by the recovery policy layer |
 
+Use canonical decimal strings for both integer annotations. Use digits only,
+with no leading zeros except for `"0"` itself. The maximum is `2147483647`.
+
 On CREATE, admission rejects malformed values, unknown `recovery.nvidia.com/`
 annotations, workloads it cannot instrument, and workloads that already carry
 Recovery identity, such as a manifest exported from an admitted workload.
@@ -35,12 +38,13 @@ adds a required `DoesNotExist` node affinity expression for
 selector term, including when exclusion is disabled. All other placement is
 preserved.
 
-Enrollment is fixed at creation. UPDATE validation rejects a late opt-in,
-adding instrumentation to a workload that missed admission, changing the job
-ID, enabling failed-node exclusion, any other policy change except disabling
-exclusion, and removing template instrumentation. Native writes that keep
-enrollment intact, such as suspend and resume, are allowed. Removing the
-opt-in label is allowed, but the workload cannot opt in again.
+Admission establishes enrollment at CREATE. UPDATE validation rejects late
+opt-in, adding a job ID to a workload that missed admission, changing the job
+ID, enabling failed-node exclusion, and other policy changes except disabling
+exclusion. It also protects required instrumentation on enrolled workloads.
+Native writes that keep enrollment intact, such as suspend and resume, are
+allowed. Removing the opt-in label is allowed, but the workload cannot opt in
+again.
 
 Clients may resubmit their own manifest, for example by server-side apply with
 the same field manager or by a full replacement. Before validation, UPDATE
@@ -65,14 +69,17 @@ is reported as unmanaged.
 
 ## Events
 
-For opted-in workloads in its single configured namespace, the process writes
-one Event per workload UID and reason:
+These Events only report enrollment and restart-budget status. Workload
+recovery currently supports Slurm and Slurm-on-Kubernetes through Slinky. See
+the [project README](../README.md).
 
-- `RecoveryUnmanaged` (Warning): the workload lacks complete admission
-  instrumentation, for example because it was created during a webhook
-  outage. Recovery stays inactive for that UID; resubmit to enroll.
-- `RecoveryRestartBudgetZero` (Normal): the effective restart budget is zero.
-  Recovery reports failures but issues no restart.
+For opted-in workloads in its configured namespace, the process writes one
+Event per workload UID and reason.
+
+- `RecoveryUnmanaged` (Warning) explains why the persisted workload failed
+  enrollment verification. Recovery stays inactive while verification fails.
+  Submit a new workload to rerun CREATE enrollment.
+- `RecoveryRestartBudgetZero` (Normal) reports an effective restart budget of zero.
 
 The Event name is derived from the reason and UID, so the API server
 deduplicates while the Event exists. After the Event expires, it can be written
@@ -101,12 +108,11 @@ The mutating webhook fails open. Workloads still start during an outage and
 stay unmanaged, and UPDATE restoration is skipped. The validating webhook fails
 closed for opted-in workloads in the configured namespace.
 
-The process handles only the supported kinds whose CRDs the API server serves
-when it starts, and admission and Events use that same set. A kind installed
-later is left to native admission and gets no Events, even though the
-registrations match it, until enrollment restarts. Workloads of that kind
-created before the restart stay unmanaged and receive `RecoveryUnmanaged`
-Events; resubmit them to enroll.
+Admission and Event reporting use the supported kinds whose CRDs the API server
+serves at startup. If you install a supported CRD later, restart enrollment to
+enable both for that kind. After the restart, opted-in workloads created
+without the required instrumentation receive a `RecoveryUnmanaged` Event.
+Submit a fresh workload to run CREATE enrollment.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -120,6 +126,8 @@ The service account needs `get`, `list`, and `watch` on `jobsets` and
 `pytorchjobs`, plus `create` on `events`, in the configured namespace.
 
 ## Verification
+
+Run both commands from the repository root.
 
 ```sh
 make GO_PACKAGES=kubernetes-enrollment verify-go

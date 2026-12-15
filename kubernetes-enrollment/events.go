@@ -63,13 +63,11 @@ func (r *enrollmentReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 
 	enrolled, err := enrollment.Verify(workload)
 	if err != nil {
-		message := fmt.Sprintf("Recovery is inactive for this workload: %s. Enrollment happens only when a "+
-			"workload is created; submit a new workload to enroll it.", err.Error())
+		message := fmt.Sprintf("Recovery is inactive for this workload: %s. Submit a new workload to rerun enrollment.", err.Error())
 		return reconcile.Result{}, r.emit(ctx, workload, corev1.EventTypeWarning, reasonUnmanaged, message)
 	}
 	if enrolled.Policy.EffectiveMaxRestarts(r.defaultMaxRestarts) == 0 {
-		message := "Recovery restart budget is zero: Recovery observes this workload and reports failures " +
-			"but will not restart it."
+		message := "The effective Recovery restart budget is zero."
 		return reconcile.Result{}, r.emit(ctx, workload, corev1.EventTypeNormal, reasonZeroRestartBudget, message)
 	}
 	return reconcile.Result{}, nil

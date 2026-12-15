@@ -4,6 +4,7 @@
 package main
 
 import (
+	"os"
 	"testing"
 
 	"github.com/kelseyhightower/envconfig"
@@ -11,6 +12,17 @@ import (
 
 func TestConfigRequiresAnExplicitRestartBudgetDefaultAndAcceptsZero(t *testing.T) {
 	t.Setenv("KUBERNETES_ENROLLMENT_NAMESPACE", "team")
+	for _, name := range []string{
+		"KUBERNETES_ENROLLMENT_DEFAULT_MAX_RESTARTS",
+		"KUBERNETES_ENROLLMENT_WEBHOOK_PORT",
+		"KUBERNETES_ENROLLMENT_CERT_DIR",
+	} {
+		// Register restoration with the test before removing the variable.
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var missing config
 	if err := envconfig.Process("", &missing); err == nil {
 		t.Error("accepted configuration without KUBERNETES_ENROLLMENT_DEFAULT_MAX_RESTARTS")
