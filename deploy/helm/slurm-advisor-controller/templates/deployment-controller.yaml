@@ -159,6 +159,10 @@ spec:
               value: {{ .Values.heapProfiler.enabled | quote }}
             - name: SLURM_ADVISOR_HEAP_PROFILER_PORT
               value: {{ .Values.heapProfiler.port | quote }}
+            {{- if .Values.heapProfiler.enabled }}
+            - name: SLURM_ADVISOR_HEAP_PROFILER_ENABLED_FILE
+              value: /var/run/config/heap-profiler/enabled
+            {{- end }}
             - name: SLURM_ADVISOR_METRICS_ENABLED
               value: {{ .Values.metrics.controller.enabled | quote }}
             - name: SLURM_ADVISOR_METRICS_ADDR
@@ -181,6 +185,11 @@ spec:
           resources:
             {{- toYaml .Values.controller.resources | nindent 12 }}
           volumeMounts:
+            {{- if .Values.heapProfiler.enabled }}
+            - name: heap-profiler
+              mountPath: /var/run/config/heap-profiler
+              readOnly: true
+            {{- end }}
             {{- if .Values.controller.gatewayTLS.caConfigMap.name }}
             - name: heimdall-tls-ca
               mountPath: /var/run/config/heimdall-tls
@@ -208,6 +217,11 @@ spec:
             {{- end }}
         {{- include "slurm-advisor-controller.sackdContainer" . | nindent 8 }}
       volumes:
+        {{- if .Values.heapProfiler.enabled }}
+        - name: heap-profiler
+          configMap:
+            name: {{ include "slurm-advisor-controller.fullname" . }}-heap-profiler
+        {{- end }}
         {{- if .Values.controller.gatewayTLS.caConfigMap.name }}
         - name: heimdall-tls-ca
           configMap:

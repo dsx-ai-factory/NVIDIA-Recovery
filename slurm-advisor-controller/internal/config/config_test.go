@@ -190,10 +190,12 @@ func TestFromEnvReadsProcessEnvironment(t *testing.T) {
 }
 
 func TestFromEnvLoadsHeapProfilerConfiguration(t *testing.T) {
+	const enabledFile = "/var/run/config/heap-profiler/enabled"
 	setConfigEnv(t, map[string]string{
-		"HEIMDALL_ENDPOINT":                   "127.0.0.1:8080",
-		"SLURM_ADVISOR_HEAP_PROFILER_ENABLED": "true",
-		"SLURM_ADVISOR_HEAP_PROFILER_PORT":    "6061",
+		"HEIMDALL_ENDPOINT":                        "127.0.0.1:8080",
+		"SLURM_ADVISOR_HEAP_PROFILER_ENABLED":      "true",
+		"SLURM_ADVISOR_HEAP_PROFILER_PORT":         "6061",
+		"SLURM_ADVISOR_HEAP_PROFILER_ENABLED_FILE": enabledFile,
 	})
 	cfg, err := FromEnv()
 	if err != nil {
@@ -201,6 +203,9 @@ func TestFromEnvLoadsHeapProfilerConfiguration(t *testing.T) {
 	}
 	if !cfg.HeapProfilerEnabled || cfg.HeapProfilerPort != 6061 {
 		t.Fatalf("heap profiler enabled = %t, port = %d, want enabled on port 6061", cfg.HeapProfilerEnabled, cfg.HeapProfilerPort)
+	}
+	if cfg.HeapProfilerEnabledFile != enabledFile {
+		t.Fatalf("heap profiler enabled file = %q, want %q", cfg.HeapProfilerEnabledFile, enabledFile)
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)

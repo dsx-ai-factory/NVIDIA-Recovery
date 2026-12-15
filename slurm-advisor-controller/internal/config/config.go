@@ -133,6 +133,8 @@ type Config struct {
 	HeapProfilerEnabled bool
 	// HeapProfilerPort is the TCP port for the heap profile endpoint.
 	HeapProfilerPort int
+	// HeapProfilerEnabledFile gates profile requests when configured.
+	HeapProfilerEnabledFile string
 
 	// UserAllowlist temporarily selects actions for named users without hiding other jobs.
 	// Explicit job mode wins. Empty uses Mode; removable without notice.
@@ -185,6 +187,7 @@ type environmentConfig struct {
 	MetricsAddr                    optionalString     `envconfig:"SLURM_ADVISOR_METRICS_ADDR"`
 	HeapProfilerEnabled            bool               `envconfig:"SLURM_ADVISOR_HEAP_PROFILER_ENABLED"`
 	HeapProfilerPort               optionalInt        `envconfig:"SLURM_ADVISOR_HEAP_PROFILER_PORT"`
+	HeapProfilerEnabledFile        string             `envconfig:"SLURM_ADVISOR_HEAP_PROFILER_ENABLED_FILE"`
 	AuditTrailDestination          string             `envconfig:"SLURM_ADVISOR_AUDIT_TRAIL_DESTINATION"`
 	AuditTrailMaxBatchSize         optionalInt        `envconfig:"SLURM_ADVISOR_AUDIT_TRAIL_MAX_BATCH_SIZE"`
 	AuditTrailBufferSize           optionalInt        `envconfig:"SLURM_ADVISOR_AUDIT_TRAIL_BUFFER_SIZE"`
@@ -270,6 +273,7 @@ func FromEnv() (Config, error) {
 		MetricsAddr:                    settings.MetricsAddr.value,
 		HeapProfilerEnabled:            settings.HeapProfilerEnabled,
 		HeapProfilerPort:               settings.HeapProfilerPort.value,
+		HeapProfilerEnabledFile:        settings.HeapProfilerEnabledFile,
 		UserAllowlist:                  []string(settings.UserAllowlist),
 		PartitionAllowlist:             []string(settings.PartitionAllowlist),
 		VersionedSqueueJSON:            settings.VersionedSqueueJSON,

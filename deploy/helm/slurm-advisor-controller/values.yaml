@@ -170,10 +170,12 @@ slurm:
     name: slurm-auth-key
     key: slurm.key
 
-# Go heap profiles are served on pod loopback when enabled.
+# Go heap and goroutine profiles are served on pod loopback when active.
 heapProfiler:
   enabled: false
   port: 6060
+  # Can be changed on a running pod after enabling the listener.
+  active: true
 
 metrics:
   controller:

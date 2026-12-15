@@ -7,7 +7,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/pprof"
+	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -15,14 +17,28 @@ import (
 )
 
 // startHeapProfiler binds before returning so the caller can report startup
-// failures. The caller owns closing the server when the process exits.
-func startHeapProfiler(port int, logger *zap.Logger) (*http.Server, error) {
+// failures. The caller owns shutting down the server when the process exits.
+func startHeapProfiler(port int, enabledFile string, logger *zap.Logger) (*http.Server, error) {
 	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	if err != nil {
 		return nil, err
 	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /debug/pprof/heap", pprof.Handler("heap"))
+	for _, name := range []string{"heap", "goroutine"} {
+		handler := pprof.Handler(name)
+		mux.HandleFunc("GET /debug/pprof/"+name, func(w http.ResponseWriter, r *http.Request) {
+			// Reopen the path for each request because Kubernetes replaces the
+			// projected ConfigMap symlink when the value changes.
+			if enabledFile != "" {
+				value, err := os.ReadFile(enabledFile)
+				if err != nil || strings.TrimSpace(string(value)) != "true" {
+					http.Error(w, "profiling is disabled", http.StatusForbidden)
+					return
+				}
+			}
+			handler.ServeHTTP(w, r)
+		})
+	}
 	server := &http.Server{
 		Addr:              listener.Addr().String(),
 		Handler:           mux,
