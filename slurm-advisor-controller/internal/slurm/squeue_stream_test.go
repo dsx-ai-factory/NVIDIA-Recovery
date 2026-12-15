@@ -28,6 +28,12 @@ func TestGetJobsStreamingMatchesBuffered(t *testing.T) {
 		{name: "no jobs", stdout: `{"jobs":[]}`},
 		{name: "jobs before other keys", stdout: `{"jobs":[],"meta":{},"errors":[]}`},
 		{name: "null jobs", stdout: `{"jobs":null}`},
+		{name: "errors not a list", stdout: `{"errors":{"message":"failed"},"jobs":[]}`, wantErr: true},
+		{name: "warnings not a list", stdout: `{"warnings":"slow","jobs":[]}`, wantErr: true},
+		{name: "meta not an object", stdout: `{"meta":[],"jobs":[]}`, wantErr: true},
+		{name: "repeated jobs key", stdout: `{"jobs":[],"jobs":[]}`},
+		{name: "jobs key in another case", stdout: `{"jobs":[],"Jobs":null}`},
+		{name: "unknown key", stdout: `{"extra":{"a":[1]},"jobs":[]}`},
 		{name: "trailing data", stdout: `{"jobs":[]} garbage`, wantErr: true},
 		{name: "second document", stdout: `{"jobs":[]}{"jobs":[]}`, wantErr: true},
 		{name: "command failure keeps stdout", stdout: "squeue: invalid partition", exitCode: 1, wantErr: true, wantText: "invalid partition"},
@@ -75,6 +81,40 @@ func TestGetJobsStreamingMatchesBuffered(t *testing.T) {
 			}
 			if diff := cmp.Diff(buffered, streamed); diff != "" {
 				t.Fatalf("streamed jobs differ from buffered (-buffered +streamed):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestStreamSqueueJobsIgnoresRepeatedJobsKey(t *testing.T) {
+	tests := []struct {
+		name         string
+		input        string
+		wantJobs     []int
+		wantWarnings int
+	}{
+		{name: "single key", input: `{"jobs":[{"job_id":1},{"job_id":2}]}`, wantJobs: []int{1, 2}},
+		{name: "repeated key", input: `{"jobs":[{"job_id":1}],"jobs":[{"job_id":2}]}`, wantJobs: []int{1}, wantWarnings: 1},
+		{name: "another case is another key", input: `{"jobs":[{"job_id":1}],"Jobs":[{"job_id":2}]}`, wantJobs: []int{1}},
+		{name: "three keys", input: `{"jobs":[],"jobs":[{"job_id":2}],"jobs":[{"job_id":3}]}`, wantWarnings: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var gotJobs []int
+			warnings := 0
+			err := streamSqueueJobs(strings.NewReader(tt.input), func(job SlurmJob) error {
+				gotJobs = append(gotJobs, job.JobID)
+				return nil
+			}, func() { warnings++ })
+
+			if err != nil {
+				t.Fatalf("streamSqueueJobs() failed: %v", err)
+			}
+			if diff := cmp.Diff(tt.wantJobs, gotJobs); diff != "" {
+				t.Fatalf("jobs differ (-want +got):\n%s", diff)
+			}
+			if warnings != tt.wantWarnings {
+				t.Fatalf("warnings = %d, want %d", warnings, tt.wantWarnings)
 			}
 		})
 	}
