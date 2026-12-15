@@ -152,6 +152,7 @@ SLURM_ADVISOR_PARTITION_ALLOWLIST=gpu,debug
 # Empty uses the controller default. Monitoring and safety gates still apply.
 SLURM_ADVISOR_USER_ALLOWLIST=
 SLURM_ADVISOR_VERSIONED_SQUEUE_JSON=false
+SLURM_ADVISOR_STREAM_SQUEUE_JSON=false
 SLURM_ADVISOR_UPDATE_ELIGIBLE_TIME_AFTER_REQUEUE=false
 SLURM_ADVISOR_METRICS_ENABLED=true
 SLURM_ADVISOR_METRICS_ADDR=127.0.0.1:19091
@@ -167,6 +168,10 @@ Also confirm `SLURM_ADVISOR_VERSIONED_SQUEUE_JSON`: set it to `true` only when
 `true` when the host Slurm data-parser plugin does not support that schema
 version), the controller will fail to parse job state and will not publish jobs
 to NVIDIA Recovery.
+
+`SLURM_ADVISOR_STREAM_SQUEUE_JSON` (default `false`) decodes `squeue` output as
+it arrives instead of buffering it, which lowers peak memory on clusters with many
+jobs. `SLURM_WATCHDOG_STREAM_SQUEUE_JSON` is the matching watchdog setting.
 
 Edit `/etc/heimdall-oss/slurm-watchdog.env` but do not start the watchdog. The
 completed file should contain:
@@ -187,6 +192,7 @@ SLURM_WATCHDOG_JOB_ACTIONS_ACKNOWLEDGED=false
 # Temporary initial internal rollout only; deprecated soon, removable without notice.
 SLURM_WATCHDOG_USER_ALLOWLIST=
 SLURM_WATCHDOG_VERSIONED_SQUEUE_JSON=false
+SLURM_WATCHDOG_STREAM_SQUEUE_JSON=false
 SLURM_WATCHDOG_LOG_LEVEL=info
 SLURM_WATCHDOG_AUDIT_TRAIL_DESTINATION=gateway
 SLURM_WATCHDOG_AUDIT_GATEWAY_ENDPOINT=heimdall.example.com:9090

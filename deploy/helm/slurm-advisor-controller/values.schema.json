@@ -305,6 +305,7 @@
         "userAllowlist",
         "partitionAllowlist",
         "versionedSqueueJSON",
+        "streamSqueueJSON",
         "updateEligibleTimeAfterRequeue",
         "auditTrail",
         "milestoneReporting",
@@ -363,6 +364,7 @@
         },
         "partitionAllowlist": { "$ref": "#/definitions/partitionAllowlist" },
         "versionedSqueueJSON": { "type": "boolean" },
+        "streamSqueueJSON": { "type": "boolean" },
         "updateEligibleTimeAfterRequeue": { "type": "boolean" },
         "milestoneReporting": { "$ref": "#/definitions/milestoneReporting" },
         "auditTrail": { "$ref": "#/definitions/auditTrail" },
@@ -394,6 +396,7 @@
         "slurmExecTimeout",
           "partitionAllowlist",
           "versionedSqueueJSON",
+          "streamSqueueJSON",
           "logLevel",
           "auditTrail",
           "resources",
@@ -421,6 +424,7 @@
         "slurmExecTimeout": { "$ref": "#/definitions/duration" },
         "partitionAllowlist": { "$ref": "#/definitions/partitionAllowlist" },
         "versionedSqueueJSON": { "type": "boolean" },
+        "streamSqueueJSON": { "type": "boolean" },
         "logLevel": {
           "type": "string",
           "enum": ["debug", "info", "warn", "error", "dpanic", "panic", "fatal"]
