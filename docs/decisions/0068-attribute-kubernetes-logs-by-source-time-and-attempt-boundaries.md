@@ -21,7 +21,7 @@ The existing path resolves attempts by time:
   bounds a missing end by the next newer start, and returns none on overlap.
 - **Job Manager:** an explicit attempt is authoritative and waits for
   registration. Otherwise it tries filename, then the same latest-attempt window.
-  Lines outside the window are ignored.
+  Unmatched events can receive bounded redelivery.
 
 The initial discovery publisher reported submit time only. Timestamp matching
 requires persisted execution boundaries and a reliable attempt index.
@@ -52,11 +52,12 @@ per-attempt Pod labels, extra admission, or Kubernetes identity code to Watcher.
   is undecided, since JobSet
   restart status can lag Pods and ignores suspend/resume, and PyTorchJob
   `OnFailure` restarts containers inside one Pod.
-- **Target rule, not a current guarantee:** attribute a line only when its
-  source time lies in exactly one attempt with a known start and a bounded end
-  (or the latest attempt when no unregistered successor can exist). Ambiguous,
-  late, or missing-boundary lines stay collected, are not recovery-eligible, and
-  never default to the latest attempt.
+- Attribute a line only when its full source-time uncertainty interval falls
+  within exactly one attempt in a consistent view of attempt history. Use a
+  qualified bound on skew between node and scheduler clocks. An open attempt
+  requires evidence that no unregistered successor could have produced the
+  line. Lines with uncertain or overlapping boundaries remain queryable by
+  job and ineligible for recovery.
 - Host logs remain node- and time-scoped.
 
 Current code does not meet the target rule:
@@ -65,8 +66,8 @@ Current code does not meet the target rule:
    successor registers, in both Watcher delivery and Job Manager.
 2. Window tests are inclusive at both ends and tolerate no skew between node
    clocks and scheduler times.
-3. Delivery tests only the latest attempt, so late older-attempt lines are
-   dropped, and audit matching is best-effort.
+3. Delivery tests only the latest attempt and can stamp that match as explicit
+   even when the separate audit matcher finds ambiguity.
 4. Attempt history is paged without a consistent snapshot.
 5. Kubernetes boundary evidence is incomplete across restart modes. A native
    restart count can identify a successor without establishing when the prior
@@ -84,8 +85,13 @@ Slurm's ([ADR 0006](0006-standardize-log-labels-and-syslog-ingestion.md)):
 - Boundaries are published before a successor's Pods can log.
 - Each supported controller's native boundary signals are qualified
   ([ADR 0058](0058-qualify-workload-map-independently.md)).
-- Watcher-to-Job Manager tests cover overlap, early, late, tied, and missing
-  boundaries.
+- The clock-skew bound is qualified for the deployment, and lines whose
+  uncertainty crosses an attempt boundary remain ineligible.
+- Recovery-eligible matching uses a consistent attempt history. Watcher and
+  Job Manager enforce uniqueness in the delivery path, including while a
+  successor may be unregistered. Latest-only and audit-only matches cannot
+  confer eligibility. End-to-end tests cover concurrent history changes,
+  skew, overlap, and early, late, tied, and missing boundaries.
 - Pod labels are shown to belong to the enrolled workload UID, since any Pod
   creator can set a label.
 
