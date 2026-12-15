@@ -784,6 +784,45 @@
                 }
             }
         },
+        "/jobs/slurm-terminal-observation": {
+            "post": {
+                "summary": "Observe Slurm Terminal Job",
+                "description": "Persist accounting lifecycle evidence for an existing advisor-owned Slurm attempt.",
+                "operationId": "observe_slurm_terminal_job",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SlurmJobExecutionStatus-Input"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/SlurmJobExecutionStatus-Output"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/advice": {
             "get": {
                 "summary": "Get Advice",

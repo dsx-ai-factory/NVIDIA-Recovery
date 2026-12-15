@@ -129,6 +129,17 @@ func (s *heimdallServer) CreateOrUpdateJob(ctx context.Context, req *pb.CreateOr
 		return nil, err
 	}
 
+	if marker, ok := req.GetSchedulerMetadata().GetFields()[job.SlurmTerminalObservationMarker]; ok {
+		if !marker.GetBoolValue() || req.GetWorkflowId() != "" {
+			return nil, status.Error(codes.InvalidArgument, "terminal observation requires a true marker and an empty workflow ID")
+		}
+		source, ok := s.jobSource.(job.SlurmTerminalObservationSource)
+		if !ok {
+			return nil, status.Error(codes.Unimplemented, "terminal observation is unavailable")
+		}
+		return source.PublishSlurmTerminalObservation(ctx, req)
+	}
+
 	if err := validateWorkflowID(req.WorkflowId); err != nil {
 		return nil, err
 	}

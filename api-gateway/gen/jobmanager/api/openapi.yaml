@@ -668,6 +668,31 @@ paths:
                 $ref: "#/components/schemas/HTTPValidationError"
           description: Validation Error
       summary: Post Jobs
+  /jobs/slurm-terminal-observation:
+    post:
+      description: Persist accounting lifecycle evidence for an existing advisor-owned
+        Slurm attempt.
+      operationId: observe_slurm_terminal_job
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SlurmJobExecutionStatus-Input"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlurmJobExecutionStatus-Output"
+          description: Successful Response
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+          description: Validation Error
+      summary: Observe Slurm Terminal Job
   /advice:
     get:
       description: |-

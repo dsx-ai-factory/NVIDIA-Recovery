@@ -21,6 +21,8 @@ import (
 
 type UpsertRequestOptions struct {
 	Environment string
+	// TerminalObservationOnly requests a conditional lifecycle update of an existing Slurm attempt.
+	TerminalObservationOnly bool
 }
 
 const maxWorkflowIDRunes = 256
@@ -29,6 +31,9 @@ const maxWorkflowIDRunes = 256
 var ErrInvalidWorkflowID = errors.New("job execution record has an invalid workflow ID")
 
 func BuildCreateOrUpdateJobRequest(job cluster.JobExecutionRecord, opts UpsertRequestOptions) (*pb.CreateOrUpdateJobRequest, error) {
+	if opts.TerminalObservationOnly {
+		return buildTerminalObservationRequest(job, opts.Environment)
+	}
 	if err := validateWorkflowID(job.WorkflowID); err != nil {
 		return nil, err
 	}
@@ -59,6 +64,39 @@ func BuildCreateOrUpdateJobRequest(job cluster.JobExecutionRecord, opts UpsertRe
 	}
 
 	return req, nil
+}
+
+// Leave workflow ID empty so older gateways fail closed before an ordinary upsert.
+func buildTerminalObservationRequest(job cluster.JobExecutionRecord, environment string) (*pb.CreateOrUpdateJobRequest, error) {
+	metadata := map[string]any{
+		"scheduler":                       cluster.SchedulerSlurm,
+		"managed_by":                      cluster.ManagedBySlurmAdvisor,
+		"slurm_terminal_observation_only": true,
+	}
+	if environment != "" {
+		metadata["environment"] = environment
+	}
+	if job.RawState != "" {
+		metadata["slurm_state"] = job.RawState
+	}
+	for key, value := range map[string]*time.Time{
+		"slurm_submit_time": job.SubmitTime,
+		"slurm_start_time":  job.StartTime,
+		"slurm_end_time":    job.EndTime,
+	} {
+		if value != nil {
+			metadata[key] = formatMetadataTime(value)
+		}
+	}
+	fields, err := structpb.NewStruct(metadata)
+	if err != nil {
+		return nil, errors.Wrap(err, "build Slurm terminal observation metadata")
+	}
+	heimdallJobID := GenerateHeimdallJobID(job.JobID, job.AttemptIndex)
+	return &pb.CreateOrUpdateJobRequest{
+		HeimdallJobId: &heimdallJobID, JobId: job.JobID, AttemptIndex: job.AttemptIndex,
+		State: mapJobState(job.State), SchedulerMetadata: fields,
+	}, nil
 }
 
 func mapJobState(state cluster.JobState) pb.JobStatus {

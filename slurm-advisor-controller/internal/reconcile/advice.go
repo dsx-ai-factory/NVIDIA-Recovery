@@ -84,7 +84,8 @@ func (c *Controller) reconcileAdvice(ctx context.Context, snapshot ControllerSna
 			errs = append(errs, errors.Wrap(err, "reconcile advice loop"))
 			break
 		}
-		if environmentAdmissionBlocks(snapshot, jobAttemptRefFromAdvice(advice)) {
+		key := jobAttemptRefFromAdvice(advice)
+		if environmentAdmissionBlocks(snapshot, key) || c.accountingAdviceBlocked(key) {
 			continue
 		}
 		observeAdviceReconciliationAttempt(observation)
