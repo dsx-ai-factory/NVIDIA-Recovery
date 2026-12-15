@@ -156,6 +156,7 @@ func run() int {
 		AccountingWorkerPoolSize:     cfg.AccountingWorkerPoolSize,
 		AccountingTimeout:            cfg.AccountingTimeout,
 		VersionedSqueueJSON:          cfg.VersionedSqueueJSON,
+		StreamSqueueJSON:             cfg.StreamSqueueJSON,
 		EnableLogMetadata:            true,
 		LogMetadataRefreshInterval:   cfg.LogMetadataRefreshInterval,
 		LogMetadataEnrichmentTimeout: cfg.LogMetadataEnrichmentTimeout,

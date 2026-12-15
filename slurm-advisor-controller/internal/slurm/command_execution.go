@@ -6,6 +6,7 @@ package slurm
 import (
 	"bytes"
 	"context"
+	"io"
 	"os/exec"
 	"sync/atomic"
 	"time"
@@ -23,8 +24,23 @@ type commandOutput struct {
 	stderr []byte
 }
 
+const maxStreamedStdoutExcerpt = 4 << 10
+
+type headWriter struct {
+	buf   *bytes.Buffer
+	limit int
+}
+
+func (w *headWriter) Write(p []byte) (int, error) {
+	if room := w.limit - w.buf.Len(); room > 0 {
+		w.buf.Write(p[:min(room, len(p))])
+	}
+	return len(p), nil
+}
+
 type executor struct {
 	dryRun bool
+	stdout io.Writer
 }
 
 func (e executor) Execute(cmd *exec.Cmd) (commandOutput, error) {
@@ -36,6 +52,9 @@ func (e executor) Execute(cmd *exec.Cmd) (commandOutput, error) {
 	// read the buffers, including when cancellation or WaitDelay closes a pipe.
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if e.stdout != nil {
+		cmd.Stdout = io.MultiWriter(e.stdout, &headWriter{buf: &stdout, limit: maxStreamedStdoutExcerpt})
+	}
 	err := cmd.Run()
 	output := commandOutput{stdout: stdout.Bytes(), stderr: stderr.Bytes()}
 	if err != nil {

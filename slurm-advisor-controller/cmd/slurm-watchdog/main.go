@@ -97,6 +97,7 @@ func main() {
 		DryRun:              cfg.Mode == watchdog.ModeObserve,
 		Timeout:             cfg.SlurmExecTimeout,
 		VersionedSqueueJSON: cfg.VersionedSqueueJSON,
+		StreamSqueueJSON:    cfg.StreamSqueueJSON,
 	})
 	defer slurmCluster.Close()
 	engine, err := watchdog.New(slurmCluster, slurmCluster, watchdog.Options{

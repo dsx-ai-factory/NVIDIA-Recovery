@@ -10,13 +10,16 @@ failure producing a SERVICE_ERROR response with empty attributions. The instance
 style mirrors the legacy ``test_anomaly_processor.setUp``.
 """
 
+import json
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 from attribution_adapter.attribution_service import AttributionService
+from attribution_adapter.fact_client import FACTClient
 from attribution_adapter.settings.settings import AttributionQueries, LogQueryProviderSettings, Settings
 from nvidia_attribution_client.models.source import Source
+from recovery_libs.log_query import BackendName
 from recovery_libs.schema.attribution_interface.constants import ATTRIBUTION_SCHEMA_VERSION
 from recovery_libs.schema.attribution_interface.enums import AttributionErrorType, AttributionPhase
 from recovery_libs.schema.attribution_interface.request import (
@@ -75,7 +78,7 @@ def make_service():
     settings = Mock(spec=Settings)
     settings.attribution_engines = "FACT"
     settings.is_lepton_enabled = False
-    settings.log_query_backend = "loki"
+    settings.log_query_backend = BackendName.LOKI
     settings.log_fetch_optimization_enabled = False
     settings.log_query_providers = {
         "loki": LogQueryProviderSettings(
@@ -133,7 +136,7 @@ def test_request_adapter_preserves_workflow_id_independently_from_job_name():
 def test_query_getters_select_victorialogs_native_variants():
     """The selected backend chooses native LogsQL variants without translating LogQL."""
     svc = make_service()
-    svc.settings.log_query_backend = "victorialogs"
+    svc.settings.log_query_backend = BackendName.VICTORIALOGS
     job_status = svc._job_status_from_request(make_request())
 
     assert svc._get_log_queries_syslogs(job_status) == {"system-logsql": Source.SYSLOG}
@@ -158,7 +161,7 @@ def test_close_releases_log_fetcher_once():
 def test_victorialogs_records_neutral_line_metric():
     """VictoriaLogs pages are accounted under the selected backend name."""
     svc = make_service()
-    svc.settings.log_query_backend = "victorialogs"
+    svc.settings.log_query_backend = BackendName.VICTORIALOGS
     request = make_request()
     anomaly = svc._anomaly_from_request(request)
     job_status = svc._job_status_from_request(request)
@@ -268,6 +271,50 @@ def test_syslog_pages_share_one_monotonic_fetch_budget():
         job_attempt_index=job_status.job_attempt_index,
     )
     timeout_metric.labels.return_value.inc.assert_called_once_with()
+
+
+def test_syslog_paging_continues_after_provider_ingestion_acknowledgement():
+    """Parsing an acknowledged page must not stop ingestion before the next syslog page."""
+    svc = make_service()
+    request = make_request()
+    anomaly = svc._anomaly_from_request(request)
+    job_status = svc._job_status_from_request(request)
+    timestamp_ns = int(request.scope.start_time.timestamp() * 1_000_000_000)
+    pages = [
+        json.dumps([{"stream": {"node_name": "node1"}, "values": [[str(timestamp_ns + offset), line]]}])
+        for offset, line in enumerate(["first page", "second page"])
+    ]
+    svc.log_fetcher.get_sys_telemetry_logs.side_effect = [(pages[0], "next-page"), (pages[1], None)]
+    svc.settings.fact_url = "http://fact.test"
+    svc.settings.fact_http_timeout_seconds = 30
+    # Keep real observation serialization and SDK acknowledgement parsing in the loop.
+    svc.fact_client.supply_logs = FACTClient(svc.settings).supply_logs
+    svc.fact_client.create_request.return_value = "fact-id"
+    svc.fact_client.get_attribution.return_value = Mock(symptoms={})
+    acknowledgements = [
+        Mock(
+            ok=True,
+            text=json.dumps(
+                {
+                    "observation_id": obs_id,
+                    "model_type": "ObservationResponseV2",
+                    "ingest": {"accepted": 1, "dropped": {}},
+                }
+            ),
+        )
+        for obs_id in [1, 2]
+    ]
+
+    with (
+        patch.object(svc, "_get_log_queries_app_logs", return_value={}),
+        patch.object(svc, "_get_prom_queries", return_value={}),
+        patch("attribution_adapter.fact_client.requests.post", side_effect=acknowledgements) as post,
+    ):
+        svc._process_fast_signals_with_fact(anomaly, job_status, run_checkers=True)
+
+    submitted_entries = [json.loads(json.loads(call.kwargs["data"])["body"]) for call in post.call_args_list]
+    assert [[entry["body"] for entry in page] for page in submitted_entries] == [["first page"], ["second page"]]
+    assert svc.log_fetcher.get_sys_telemetry_logs.call_args_list[1].kwargs["page_token"] == "next-page"
 
 
 def test_fast_branch_creates_request_and_builds_response():

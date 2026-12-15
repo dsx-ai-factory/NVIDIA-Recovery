@@ -123,6 +123,7 @@ type Config struct {
 	MetricsAddr                    string
 	PartitionAllowlist             []string
 	VersionedSqueueJSON            bool
+	StreamSqueueJSON               bool
 	UpdateEligibleTimeAfterRequeue bool
 	Safety                         SafetyChecks
 	Tracing                        TracingConfig
@@ -199,6 +200,7 @@ type environmentConfig struct {
 	MilestoneShutdownTimeout       optionalDuration   `envconfig:"SLURM_ADVISOR_MILESTONE_SHUTDOWN_TIMEOUT"`
 	PartitionAllowlist             partitionAllowlist `envconfig:"SLURM_ADVISOR_PARTITION_ALLOWLIST"`
 	VersionedSqueueJSON            bool               `envconfig:"SLURM_ADVISOR_VERSIONED_SQUEUE_JSON"`
+	StreamSqueueJSON               bool               `envconfig:"SLURM_ADVISOR_STREAM_SQUEUE_JSON"`
 	UpdateEligibleTimeAfterRequeue bool               `envconfig:"SLURM_ADVISOR_UPDATE_ELIGIBLE_TIME_AFTER_REQUEUE"`
 	AcknowledgeSchedulerActions    bool               `envconfig:"SLURM_ADVISOR_ACKNOWLEDGE_SCHEDULER_ACTIONS"`
 	OTLPTraceEndpoint              string             `envconfig:"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"`
@@ -277,6 +279,7 @@ func FromEnv() (Config, error) {
 		UserAllowlist:                  []string(settings.UserAllowlist),
 		PartitionAllowlist:             []string(settings.PartitionAllowlist),
 		VersionedSqueueJSON:            settings.VersionedSqueueJSON,
+		StreamSqueueJSON:               settings.StreamSqueueJSON,
 		UpdateEligibleTimeAfterRequeue: settings.UpdateEligibleTimeAfterRequeue,
 		Safety: SafetyChecks{
 			AcknowledgeSchedulerActions: settings.AcknowledgeSchedulerActions,

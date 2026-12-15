@@ -67,6 +67,7 @@ controller:
   userAllowlist: []
   partitionAllowlist: []
   versionedSqueueJSON: true
+  streamSqueueJSON: false
   updateEligibleTimeAfterRequeue: false
   auditTrail:
     destination: gateway
@@ -134,6 +135,7 @@ watchdog:
   slurmExecTimeout: 5s
   partitionAllowlist: []
   versionedSqueueJSON: true
+  streamSqueueJSON: false
   logLevel: info
   # Empty reuses controller.heimdallEndpoint for audit-only RPCs.
   auditGatewayEndpoint: ""
