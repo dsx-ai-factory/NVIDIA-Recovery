@@ -1,4 +1,4 @@
-# ADR 0067: Enroll Direct Kubernetes Workloads at Admission
+# ADR 0069: Enroll Direct Kubernetes Workloads at Admission
 
 Status: proposed
 

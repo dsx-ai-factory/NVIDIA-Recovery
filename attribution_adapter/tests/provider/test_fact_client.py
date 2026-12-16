@@ -185,7 +185,11 @@ def test_create_request_default_ranks_per_node_is_configurable(mock_post):
 def test_supply_logs_posts_v2_entry_timeseries(mock_post):
     """Loki streams become V2 entries that keep each line's time, node and replica."""
     mock_post.return_value = MagicMock(
-        ok=True, status_code=201, text='{"observation_id": 42, "model_type": "ObservationResponseV2"}'
+        ok=True,
+        status_code=201,
+        text=json.dumps(
+            {"observation_id": 42, "ingest": {"accepted": 3, "dropped": {}}, "model_type": "ObservationResponseV2"}
+        ),
     )
     streams = [
         {
@@ -362,7 +366,13 @@ def test_supply_metrics_happy_path(mock_post, result_type):
     mock_post.return_value = MagicMock(
         ok=True,
         status_code=200,
-        text='{"observation_id": 7, "model_type":"ObservationResponseV2"}',
+        text=json.dumps(
+            {
+                "observation_id": 7,
+                "ingest": {"accepted": 1 if result_type == "vector" else 2, "dropped": {}},
+                "model_type": "ObservationResponseV2",
+            }
+        ),
     )
     client = FACTClient(_settings())
     labels = {"__name__": "node_infiniband_link_downed_total", "net_host_name": "nodeA", "device": "mlx5_0"}

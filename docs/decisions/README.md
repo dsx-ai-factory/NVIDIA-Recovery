@@ -41,7 +41,7 @@ onward. Earlier decisions are not included.
 | [0031](0031-expose-notifications-http-api-through-authenticated-gateway.md) | accepted | Expose Audit Trail ingestion through the shared generated HTTP/gRPC facade; ADR 0049 extends this boundary to authenticated reads. |
 | [0032](0032-unify-slurm-controller-observability-behind-scoped-lifecycles.md) | superseded | Proposed controller-wide typed scopes for metrics, tracing, and audit; superseded by ADR 0048's narrower recovery lifecycle, with the broader proposal retired. |
 | [0033](0033-deliver-watchdog-audit-events-through-gateway.md) | accepted | Deliver optional watchdog audits through gateway gRPC while keeping scheduler decisions independent of remote services. |
-| [0034](0034-publish-source-and-charts-with-external-contributions.md) | accepted | Publish source and Helm charts with external contributions and GitHub authority; partially superseded by ADRs 0049 (Attribution defaults), 0060 (Advice Operator and Go module distribution), and 0064 (Dependabot CI approval). |
+| [0034](0034-publish-source-and-charts-with-external-contributions.md) | accepted | Publish source and Helm charts with external contributions and GitHub authority. ADRs 0049 (Attribution defaults), 0060 (Advice Operator and Go module distribution), 0064 (Dependabot CI approval), and 0067 (Devin CI approval) partially supersede this decision. |
 | [0035](0035-enrich-active-slurm-log-metadata-asynchronously.md) | accepted | Move supplemental active Slurm log-path discovery off the serialized reconciliation tick into a bounded, exact-attempt background cache. |
 | [0036](0036-always-produce-and-expose-audit-events.md) | accepted | Always produce and expose audit events while retaining configurable destinations; supersedes the feature gates in ADRs 0031 and 0033. |
 | [0037](0037-filter-sac-bootstrap-by-aps-environment.md) | accepted | Filter SAC backend bootstrap candidates by stored APS environment before retaining seen keys or querying accounting, refining ADR 0022. |
@@ -74,7 +74,8 @@ onward. Earlier decisions are not included.
 | [0064](0064-run-ci-for-dependabot.md) | accepted | Allow verified Dependabot PRs to run CI automatically through NVIDIA copy-pr-bot. Partially supersedes ADR 0034. |
 | [0065](0065-publish-kubernetes-workloads-through-workload-map.md) | proposed | Discover enrolled Kubernetes workloads through Workload-Map and publish metadata and evidenced attempts through the existing job API without HeimdallJob resources. |
 | [0066](0066-stage-blocking-recovery-before-attribution.md) | accepted | Authorize a held restart from scheduler failure or an actionable Watcher anomaly before FAST attribution and release the successor once the recommendation is finalized. |
-| [0067](0067-enroll-direct-kubernetes-workloads-at-admission.md) | proposed | Enroll opted-in direct Kubernetes workloads at creation and preserve placement while installing per-workload node exclusion. |
+| [0067](0067-run-ci-for-devin.md) | accepted | Allow verified Devin PRs to run CI automatically through NVIDIA copy-pr-bot. Partially supersedes ADR 0034. |
+| [0069](0069-enroll-direct-kubernetes-workloads-at-admission.md) | proposed | Enroll opted-in direct Kubernetes workloads at creation and preserve placement while installing per-workload node exclusion. |
 
 ADR numbers 0018, 0019, 0023, and 0024 are retired; their external-service
 decisions were removed with maintainer approval. Do not reuse these numbers.

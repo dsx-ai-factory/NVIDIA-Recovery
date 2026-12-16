@@ -95,6 +95,8 @@ spec:
               value: {{ join "," .Values.controller.partitionAllowlist | quote }}
             - name: SLURM_ADVISOR_VERSIONED_SQUEUE_JSON
               value: {{ .Values.controller.versionedSqueueJSON | quote }}
+            - name: SLURM_ADVISOR_STREAM_SQUEUE_JSON
+              value: {{ .Values.controller.streamSqueueJSON | quote }}
             - name: SLURM_ADVISOR_UPDATE_ELIGIBLE_TIME_AFTER_REQUEUE
               value: {{ .Values.controller.updateEligibleTimeAfterRequeue | quote }}
             - name: SLURM_ADVISOR_ACKNOWLEDGE_SCHEDULER_ACTIONS

@@ -37,6 +37,7 @@ type Config struct {
 	EnvironmentPattern          string
 	PartitionAllowlist          []string
 	VersionedSqueueJSON         bool
+	StreamSqueueJSON            bool
 	LogLevel                    string
 	MetricsEnabled              bool
 	MetricsAddr                 string
@@ -72,6 +73,7 @@ type environmentConfig struct {
 	EnvironmentPattern          optionalString     `envconfig:"SLURM_WATCHDOG_ENVIRONMENT_PATTERN"`
 	PartitionAllowlist          partitionAllowlist `envconfig:"SLURM_WATCHDOG_PARTITION_ALLOWLIST"`
 	VersionedSqueueJSON         bool               `envconfig:"SLURM_WATCHDOG_VERSIONED_SQUEUE_JSON"`
+	StreamSqueueJSON            bool               `envconfig:"SLURM_WATCHDOG_STREAM_SQUEUE_JSON"`
 	LogLevel                    logLevel           `envconfig:"SLURM_WATCHDOG_LOG_LEVEL"`
 	MetricsEnabled              optionalBool       `envconfig:"SLURM_WATCHDOG_METRICS_ENABLED"`
 	MetricsAddr                 optionalString     `envconfig:"SLURM_WATCHDOG_METRICS_ADDR"`
@@ -112,6 +114,7 @@ func FromEnv() (Config, error) {
 		EnvironmentPattern:          settings.EnvironmentPattern.value,
 		PartitionAllowlist:          []string(settings.PartitionAllowlist),
 		VersionedSqueueJSON:         settings.VersionedSqueueJSON,
+		StreamSqueueJSON:            settings.StreamSqueueJSON,
 		LogLevel:                    string(settings.LogLevel),
 		MetricsEnabled:              settings.MetricsEnabled.value,
 		MetricsAddr:                 settings.MetricsAddr.value,
