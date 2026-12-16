@@ -62,6 +62,15 @@ instrumentation fails verification. The reconciler emits a workload-associated
 `RecoveryUnmanaged` Event explaining the verification failure. Submitting a
 fresh workload is the supported way to rerun CREATE enrollment.
 
+Discovery retains attempt history for identifiable workloads even when
+verification fails. It uses that history to reconcile after a restart.
+A running attempt describes execution and grants no recovery authority.
+Discovery requires both a canonical job UUID and a Kubernetes object UID
+to publish an attempt. For now, operators use
+the Event to diagnose failed verification. The jobs API and dashboard
+cannot distinguish unmanaged attempts from lifecycle state alone. Add a
+separate management status when a remote consumer needs that distinction.
+
 Admission accepts an explicit zero or an omitted restart budget. The recovery
 policy layer resolves the effective budget. An enrolled workload with an
 effective budget of zero remains observable and eligible for failure reporting.
