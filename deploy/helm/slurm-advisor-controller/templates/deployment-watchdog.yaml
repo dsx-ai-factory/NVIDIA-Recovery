@@ -75,6 +75,8 @@ spec:
               value: {{ join "," .Values.watchdog.partitionAllowlist | quote }}
             - name: SLURM_WATCHDOG_VERSIONED_SQUEUE_JSON
               value: {{ .Values.watchdog.versionedSqueueJSON | quote }}
+            - name: SLURM_WATCHDOG_STREAM_SQUEUE_JSON
+              value: {{ .Values.watchdog.streamSqueueJSON | quote }}
             - name: SLURM_WATCHDOG_LOG_LEVEL
               value: {{ .Values.watchdog.logLevel | quote }}
             - name: SLURM_WATCHDOG_METRICS_ENABLED
