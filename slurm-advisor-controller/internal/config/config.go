@@ -5,6 +5,7 @@ package config
 
 import (
 	"encoding/json"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -738,6 +739,16 @@ func (cfg Config) Validate() error {
 	}
 	if cfg.HeapProfilerEnabled && (cfg.HeapProfilerPort < 1 || cfg.HeapProfilerPort > 65535) {
 		return errors.New("heap profiler port must be between 1 and 65535")
+	}
+	if cfg.HeapProfilerEnabled && cfg.MetricsEnabled {
+		host, port, err := net.SplitHostPort(cfg.MetricsAddr)
+		metricsPort, portErr := strconv.Atoi(port)
+		if err == nil && portErr == nil && metricsPort == cfg.HeapProfilerPort {
+			ip := net.ParseIP(host)
+			if host == "" || strings.EqualFold(host, "localhost") || ip.IsUnspecified() || ip.Equal(net.IPv4(127, 0, 0, 1)) {
+				return errors.New("heap profiler port overlaps the controller metrics listener; choose a different port")
+			}
+		}
 	}
 	if cfg.MetricsEnabled && strings.TrimSpace(cfg.MetricsAddr) == "" {
 		return errors.New("metrics address is required when metrics are enabled")

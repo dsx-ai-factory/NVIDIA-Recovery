@@ -2,7 +2,8 @@
 SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
 */}}
-{{- if .Values.heapProfiler.enabled }}
+{{- $profiler := .Values.heapProfiler | default dict -}}
+{{- if $profiler.enabled }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -10,5 +11,5 @@ metadata:
   labels:
     {{- include "slurm-advisor-controller.labels" . | nindent 4 }}
 data:
-  enabled: {{ .Values.heapProfiler.active | quote }}
+  enabled: {{ $profiler.active | quote }}
 {{- end }}

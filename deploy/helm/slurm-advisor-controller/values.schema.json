@@ -193,7 +193,6 @@
     "watchdog",
     "sackd",
     "slurm",
-    "heapProfiler",
     "metrics",
     "service",
     "serviceMonitor",

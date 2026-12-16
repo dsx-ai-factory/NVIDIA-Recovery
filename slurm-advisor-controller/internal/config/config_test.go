@@ -1288,6 +1288,37 @@ func deepestErrorCause(err error) error {
 	}
 }
 
+func TestValidateProfilerMetricsPortOverlap(t *testing.T) {
+	for _, test := range []struct {
+		addr         string
+		wantConflict bool
+	}{
+		{":6060", true},
+		{"0.0.0.0:6060", true},
+		{"127.0.0.1:6060", true},
+		{"[::]:6060", true},
+		{":9090", false},
+		{"192.0.2.1:6060", false},
+	} {
+		t.Run(test.addr, func(t *testing.T) {
+			cfg := WithDefaults(Config{
+				HeimdallEndpoint:    "127.0.0.1:8080",
+				HeapProfilerEnabled: true,
+				MetricsEnabled:      true,
+				MetricsAddr:         test.addr,
+			})
+			err := cfg.Validate()
+			if test.wantConflict {
+				if err == nil || !strings.Contains(err.Error(), "overlaps the controller metrics listener") {
+					t.Fatalf("Validate() = %v, want profiler and metrics overlap error", err)
+				}
+			} else if err != nil {
+				t.Fatalf("Validate(): %v", err)
+			}
+		})
+	}
+}
+
 func TestValidateRejectsEnabledMetricsWithoutAddress(t *testing.T) {
 	cfg := Config{
 		HeimdallEndpoint:       "127.0.0.1:8080",

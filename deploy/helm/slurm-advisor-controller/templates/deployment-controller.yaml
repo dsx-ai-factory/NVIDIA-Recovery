@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+{{- $profiler := .Values.heapProfiler | default dict -}}
 {{ include "slurm-advisor-controller.validate" . }}
 apiVersion: apps/v1
 kind: Deployment
@@ -158,10 +159,10 @@ spec:
               value: "/var/run/secrets/heimdall/service-account-token"
             {{- end }}
             - name: SLURM_ADVISOR_HEAP_PROFILER_ENABLED
-              value: {{ .Values.heapProfiler.enabled | quote }}
+              value: {{ $profiler.enabled | default false | quote }}
             - name: SLURM_ADVISOR_HEAP_PROFILER_PORT
-              value: {{ .Values.heapProfiler.port | quote }}
-            {{- if .Values.heapProfiler.enabled }}
+              value: {{ $profiler.port | default 6060 | quote }}
+            {{- if $profiler.enabled }}
             - name: SLURM_ADVISOR_HEAP_PROFILER_ENABLED_FILE
               value: /var/run/config/heap-profiler/enabled
             {{- end }}
@@ -187,7 +188,7 @@ spec:
           resources:
             {{- toYaml .Values.controller.resources | nindent 12 }}
           volumeMounts:
-            {{- if .Values.heapProfiler.enabled }}
+            {{- if $profiler.enabled }}
             - name: heap-profiler
               mountPath: /var/run/config/heap-profiler
               readOnly: true
@@ -219,7 +220,7 @@ spec:
             {{- end }}
         {{- include "slurm-advisor-controller.sackdContainer" . | nindent 8 }}
       volumes:
-        {{- if .Values.heapProfiler.enabled }}
+        {{- if $profiler.enabled }}
         - name: heap-profiler
           configMap:
             name: {{ include "slurm-advisor-controller.fullname" . }}-heap-profiler
