@@ -184,6 +184,32 @@ func TestFromEnvReadsProcessEnvironment(t *testing.T) {
 	if cfg.MetricsAddr != ":9090" {
 		t.Fatalf("MetricsAddr = %q, want :9090 when env is unset", cfg.MetricsAddr)
 	}
+	if cfg.HeapProfilerEnabled || cfg.HeapProfilerPort != 6060 {
+		t.Fatalf("heap profiler enabled = %t, port = %d, want disabled on port 6060", cfg.HeapProfilerEnabled, cfg.HeapProfilerPort)
+	}
+}
+
+func TestFromEnvLoadsHeapProfilerConfiguration(t *testing.T) {
+	const enabledFile = "/var/run/config/heap-profiler/enabled"
+	setConfigEnv(t, map[string]string{
+		"HEIMDALL_ENDPOINT":                        "127.0.0.1:8080",
+		"SLURM_ADVISOR_HEAP_PROFILER_ENABLED":      "true",
+		"SLURM_ADVISOR_HEAP_PROFILER_PORT":         "6061",
+		"SLURM_ADVISOR_HEAP_PROFILER_ENABLED_FILE": enabledFile,
+	})
+	cfg, err := FromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.HeapProfilerEnabled || cfg.HeapProfilerPort != 6061 {
+		t.Fatalf("heap profiler enabled = %t, port = %d, want enabled on port 6061", cfg.HeapProfilerEnabled, cfg.HeapProfilerPort)
+	}
+	if cfg.HeapProfilerEnabledFile != enabledFile {
+		t.Fatalf("heap profiler enabled file = %q, want %q", cfg.HeapProfilerEnabledFile, enabledFile)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestFromEnvLoadsAuditTrailConfiguration(t *testing.T) {
@@ -1259,6 +1285,37 @@ func deepestErrorCause(err error) error {
 			return err
 		}
 		err = cause
+	}
+}
+
+func TestValidateProfilerMetricsPortOverlap(t *testing.T) {
+	for _, test := range []struct {
+		addr         string
+		wantConflict bool
+	}{
+		{":6060", true},
+		{"0.0.0.0:6060", true},
+		{"127.0.0.1:6060", true},
+		{"[::]:6060", true},
+		{":9090", false},
+		{"192.0.2.1:6060", false},
+	} {
+		t.Run(test.addr, func(t *testing.T) {
+			cfg := WithDefaults(Config{
+				HeimdallEndpoint:    "127.0.0.1:8080",
+				HeapProfilerEnabled: true,
+				MetricsEnabled:      true,
+				MetricsAddr:         test.addr,
+			})
+			err := cfg.Validate()
+			if test.wantConflict {
+				if err == nil || !strings.Contains(err.Error(), "overlaps the controller metrics listener") {
+					t.Fatalf("Validate() = %v, want profiler and metrics overlap error", err)
+				}
+			} else if err != nil {
+				t.Fatalf("Validate(): %v", err)
+			}
+		})
 	}
 }
 

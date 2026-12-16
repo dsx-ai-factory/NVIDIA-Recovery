@@ -101,6 +101,13 @@ app.kubernetes.io/component: watchdog
 {{- end }}
 
 {{- define "slurm-advisor-controller.validate" -}}
+{{- $profiler := .Values.heapProfiler | default dict -}}
+{{- $metrics := .Values.metrics.controller -}}
+{{- if and $profiler.enabled $metrics.enabled (eq (int $profiler.port) (int $metrics.port)) -}}
+{{- if has $metrics.bindAddress (list "" "0.0.0.0" "127.0.0.1" "[::]" "localhost") -}}
+{{- fail "heapProfiler.port overlaps the controller metrics listener; choose a different port" -}}
+{{- end -}}
+{{- end -}}
 {{- $tls := .Values.controller.gatewayTLS -}}
 {{- if and (not $tls.enabled) (or $tls.serverName $tls.caConfigMap.name) -}}
 {{- fail "controller.gatewayTLS.serverName and caConfigMap.name require controller.gatewayTLS.enabled=true" -}}

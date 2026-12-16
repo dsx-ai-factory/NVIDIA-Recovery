@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+{{- $profiler := .Values.heapProfiler | default dict -}}
 {{ include "slurm-advisor-controller.validate" . }}
 apiVersion: apps/v1
 kind: Deployment
@@ -157,6 +158,14 @@ spec:
             - name: SLURM_ADVISOR_SERVICE_ACCOUNT_TOKEN_PATH
               value: "/var/run/secrets/heimdall/service-account-token"
             {{- end }}
+            - name: SLURM_ADVISOR_HEAP_PROFILER_ENABLED
+              value: {{ $profiler.enabled | default false | quote }}
+            - name: SLURM_ADVISOR_HEAP_PROFILER_PORT
+              value: {{ $profiler.port | default 6060 | quote }}
+            {{- if $profiler.enabled }}
+            - name: SLURM_ADVISOR_HEAP_PROFILER_ENABLED_FILE
+              value: /var/run/config/heap-profiler/enabled
+            {{- end }}
             - name: SLURM_ADVISOR_METRICS_ENABLED
               value: {{ .Values.metrics.controller.enabled | quote }}
             - name: SLURM_ADVISOR_METRICS_ADDR
@@ -179,6 +188,11 @@ spec:
           resources:
             {{- toYaml .Values.controller.resources | nindent 12 }}
           volumeMounts:
+            {{- if $profiler.enabled }}
+            - name: heap-profiler
+              mountPath: /var/run/config/heap-profiler
+              readOnly: true
+            {{- end }}
             {{- if .Values.controller.gatewayTLS.caConfigMap.name }}
             - name: heimdall-tls-ca
               mountPath: /var/run/config/heimdall-tls
@@ -206,6 +220,11 @@ spec:
             {{- end }}
         {{- include "slurm-advisor-controller.sackdContainer" . | nindent 8 }}
       volumes:
+        {{- if $profiler.enabled }}
+        - name: heap-profiler
+          configMap:
+            name: {{ include "slurm-advisor-controller.fullname" . }}-heap-profiler
+        {{- end }}
         {{- if .Values.controller.gatewayTLS.caConfigMap.name }}
         - name: heimdall-tls-ca
           configMap:
