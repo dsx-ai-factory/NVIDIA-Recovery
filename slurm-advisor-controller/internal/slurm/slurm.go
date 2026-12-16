@@ -22,6 +22,7 @@ type Options struct {
 	AccountingWorkerPoolSize     int
 	AccountingTimeout            time.Duration
 	VersionedSqueueJSON          bool
+	StreamSqueueJSON             bool
 	EnableLogMetadata            bool
 	LogMetadataRefreshInterval   time.Duration
 	LogMetadataEnrichmentTimeout time.Duration
@@ -43,6 +44,7 @@ type slurmCluster struct {
 	accountingWorkerPoolSize int
 	accountingTimeout        time.Duration
 	versionedSqueueJSON      bool
+	streamSqueueJSON         bool
 	rwCommands               commandExecutor
 	roCommands               commandExecutor
 	logMetadata              *logMetadataEnricher
@@ -91,6 +93,7 @@ func newSlurmCluster(opts Options) *slurmCluster {
 		accountingWorkerPoolSize: accountingWorkerPoolSize,
 		accountingTimeout:        opts.AccountingTimeout,
 		versionedSqueueJSON:      opts.VersionedSqueueJSON,
+		streamSqueueJSON:         opts.StreamSqueueJSON,
 		rwCommands:               executor{dryRun: opts.DryRun},
 		roCommands:               executor{},
 	}
@@ -117,11 +120,7 @@ func (s *slurmCluster) ActiveJobs(ctx context.Context) ([]cluster.JobExecutionRe
 }
 
 func (s *slurmCluster) GetJobs(ctx context.Context) ([]cluster.JobExecutionRecord, error) {
-	output, err := s.execute(ctx, s.roCommands, "squeue", s.squeueJSONArg())
-	if err != nil {
-		return nil, err
-	}
-	observations, err := observedJobsWithSourceFromSqueue(output.stdout)
+	observations, err := s.squeueObservations(ctx)
 	if err != nil {
 		return nil, err
 	}

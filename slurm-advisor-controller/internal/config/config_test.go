@@ -499,6 +499,7 @@ func TestFromEnvLoadsEndpointAndDurations(t *testing.T) {
 		"SLURM_ADVISOR_METRICS_ENABLED":                    "false",
 		"SLURM_ADVISOR_METRICS_ADDR":                       "127.0.0.1:19090",
 		"SLURM_ADVISOR_VERSIONED_SQUEUE_JSON":              "true",
+		"SLURM_ADVISOR_STREAM_SQUEUE_JSON":                 "true",
 		"SLURM_ADVISOR_UPDATE_ELIGIBLE_TIME_AFTER_REQUEUE": "true",
 	}
 	setConfigEnv(t, values)
@@ -564,6 +565,9 @@ func TestFromEnvLoadsEndpointAndDurations(t *testing.T) {
 	}
 	if !cfg.VersionedSqueueJSON {
 		t.Fatal("VersionedSqueueJSON = false, want true")
+	}
+	if !cfg.StreamSqueueJSON {
+		t.Fatal("StreamSqueueJSON = false, want true when SLURM_ADVISOR_STREAM_SQUEUE_JSON=true")
 	}
 	if !cfg.UpdateEligibleTimeAfterRequeue {
 		t.Fatal("UpdateEligibleTimeAfterRequeue = false, want true")
