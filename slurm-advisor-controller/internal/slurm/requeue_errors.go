@@ -4,6 +4,7 @@
 package slurm
 
 import (
+	"context"
 	"strings"
 
 	"github.com/cockroachdb/errors"
@@ -37,6 +38,30 @@ func classifyRequeueError(err error) error {
 	} {
 		if strings.Contains(output, diagnostic) {
 			return errors.Join(cluster.ErrJobRequeuePermanent, cluster.ErrJobRequeueIneligible, err)
+		}
+	}
+	return err
+}
+
+func classifyPendingConstraintUpdateError(err error) error {
+	var commandErr *commandError
+	if !errors.As(err, &commandErr) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	// A transport failure may have lost the reply after applying the update.
+	// Treat only recognizable scheduler rejections as definitive.
+	output := strings.ToLower(string(commandErr.output.stdout) + "\n" + string(commandErr.output.stderr))
+	for _, diagnostic := range []string{
+		"job is no longer pending",
+		"job has already started",
+		"job has already finished",
+		"invalid job id specified",
+		"sluid is invalid",
+		"invalid node name",
+		"access/permission denied",
+	} {
+		if strings.Contains(output, diagnostic) {
+			return errors.Join(cluster.ErrPendingConstraintUpdateRejected, err)
 		}
 	}
 	return err

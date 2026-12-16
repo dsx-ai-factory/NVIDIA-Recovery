@@ -27,4 +27,10 @@ export interface V1AdviceRecommendation {
    * @type boolean | undefined
    */
   finalized?: boolean;
+  /**
+   * @description Effective attribution policy for restart advice, either blocking or non_blocking.
+   * An omitted value preserves legacy blocking behavior.
+   * @type string | undefined
+   */
+  attributionMode?: string;
 }

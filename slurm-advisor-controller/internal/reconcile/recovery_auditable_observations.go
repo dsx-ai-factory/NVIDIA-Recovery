@@ -33,6 +33,8 @@ const (
 type SchedulerActionName string
 
 const (
+	// SchedulerActionRequeue requeues a job without placing a hold.
+	SchedulerActionRequeue SchedulerActionName = "slurm.requeue"
 	// SchedulerActionRequeueHold requeues a job directly into hold.
 	SchedulerActionRequeueHold SchedulerActionName = "slurm.requeue_hold"
 	// SchedulerActionUpdateConstraints updates a job's node constraints.
@@ -95,6 +97,8 @@ type AdviceApplicationObservation struct {
 	Actions []SchedulerActionObservation
 	// RestartObservations explains staged restart steps established without a command.
 	RestartObservations []string
+	// RequestedExclusions identifies the nodes in the opportunistic update.
+	RequestedExclusions []string
 }
 
 // SchedulerActionObservation describes one Advice-driven scheduler command.
@@ -137,6 +141,8 @@ type AdviceTerminalStatusObservation struct {
 	RecoverySequenceID string
 	// SuccessorAttempt identifies the intended successor of a staged restart.
 	SuccessorAttempt *int32
+	// RequestedExclusions identifies the nodes covered by an opportunistic outcome.
+	RequestedExclusions []string
 	// Disposition identifies whether the generation converged or was abandoned.
 	Disposition pb.AdviceReconciliationDisposition
 	// Reason explains the terminal disposition.
@@ -239,14 +245,15 @@ func newAdviceApplicationObservation(advice *pb.Advice) AdviceApplicationObserva
 		correlationUUID = advice.GetHeimdallJobId()
 	}
 	return AdviceApplicationObservation{
-		OccurrenceID:     uuid.NewString(),
-		TargetAttempt:    advice.GetAttemptIndex(),
-		AdviceID:         advice.GetHeimdallJobId(),
-		Generation:       advice.GetGeneration(),
-		JobID:            advice.GetJobId(),
-		AttemptIndex:     advice.GetAttemptIndex(),
-		CorrelationUUID:  correlationUUID,
-		SuccessorAttempt: stagedRestartSuccessor(advice),
+		OccurrenceID:        uuid.NewString(),
+		TargetAttempt:       advice.GetAttemptIndex(),
+		AdviceID:            advice.GetHeimdallJobId(),
+		Generation:          advice.GetGeneration(),
+		JobID:               advice.GetJobId(),
+		AttemptIndex:        advice.GetAttemptIndex(),
+		CorrelationUUID:     correlationUUID,
+		SuccessorAttempt:    stagedRestartSuccessor(advice),
+		RequestedExclusions: requestedOpportunisticExclusions(advice),
 	}
 }
 

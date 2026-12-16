@@ -63,6 +63,8 @@ const (
 type SchedulerAction string
 
 const (
+	// ActionAdviceRequeue identifies a restart without a scheduler hold.
+	ActionAdviceRequeue     SchedulerAction = "advice_requeue"
 	ActionAdviceRequeueHold SchedulerAction = "advice_requeuehold"
 	ActionAdviceRelease     SchedulerAction = "advice_release"
 	ActionAdviceKill        SchedulerAction = "advice_kill"

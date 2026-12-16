@@ -189,6 +189,20 @@ func (mr *MockJobMutatorMockRecorder) JobRelease(ctx, jobID any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "JobRelease", reflect.TypeOf((*MockJobMutator)(nil).JobRelease), ctx, jobID)
 }
 
+// JobRequeue mocks base method.
+func (m *MockJobMutator) JobRequeue(ctx context.Context, jobID string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "JobRequeue", ctx, jobID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// JobRequeue indicates an expected call of JobRequeue.
+func (mr *MockJobMutatorMockRecorder) JobRequeue(ctx, jobID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "JobRequeue", reflect.TypeOf((*MockJobMutator)(nil).JobRequeue), ctx, jobID)
+}
+
 // JobRequeueHold mocks base method.
 func (m *MockJobMutator) JobRequeueHold(ctx context.Context, jobID string) error {
 	m.ctrl.T.Helper()
@@ -229,6 +243,20 @@ func (m *MockJobMutator) JobUpdateEligibleNow(ctx context.Context, jobID string)
 func (mr *MockJobMutatorMockRecorder) JobUpdateEligibleNow(ctx, jobID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "JobUpdateEligibleNow", reflect.TypeOf((*MockJobMutator)(nil).JobUpdateEligibleNow), ctx, jobID)
+}
+
+// JobUpdatePendingExclusions mocks base method.
+func (m *MockJobMutator) JobUpdatePendingExclusions(ctx context.Context, jobID string, exclusions []string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "JobUpdatePendingExclusions", ctx, jobID, exclusions)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// JobUpdatePendingExclusions indicates an expected call of JobUpdatePendingExclusions.
+func (mr *MockJobMutatorMockRecorder) JobUpdatePendingExclusions(ctx, jobID, exclusions any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "JobUpdatePendingExclusions", reflect.TypeOf((*MockJobMutator)(nil).JobUpdatePendingExclusions), ctx, jobID, exclusions)
 }
 
 // MockCluster is a mock of Cluster interface.
@@ -355,6 +383,20 @@ func (mr *MockClusterMockRecorder) JobRelease(ctx, jobID any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "JobRelease", reflect.TypeOf((*MockCluster)(nil).JobRelease), ctx, jobID)
 }
 
+// JobRequeue mocks base method.
+func (m *MockCluster) JobRequeue(ctx context.Context, jobID string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "JobRequeue", ctx, jobID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// JobRequeue indicates an expected call of JobRequeue.
+func (mr *MockClusterMockRecorder) JobRequeue(ctx, jobID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "JobRequeue", reflect.TypeOf((*MockCluster)(nil).JobRequeue), ctx, jobID)
+}
+
 // JobRequeueHold mocks base method.
 func (m *MockCluster) JobRequeueHold(ctx context.Context, jobID string) error {
 	m.ctrl.T.Helper()
@@ -395,4 +437,18 @@ func (m *MockCluster) JobUpdateEligibleNow(ctx context.Context, jobID string) er
 func (mr *MockClusterMockRecorder) JobUpdateEligibleNow(ctx, jobID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "JobUpdateEligibleNow", reflect.TypeOf((*MockCluster)(nil).JobUpdateEligibleNow), ctx, jobID)
+}
+
+// JobUpdatePendingExclusions mocks base method.
+func (m *MockCluster) JobUpdatePendingExclusions(ctx context.Context, jobID string, exclusions []string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "JobUpdatePendingExclusions", ctx, jobID, exclusions)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// JobUpdatePendingExclusions indicates an expected call of JobUpdatePendingExclusions.
+func (mr *MockClusterMockRecorder) JobUpdatePendingExclusions(ctx, jobID, exclusions any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "JobUpdatePendingExclusions", reflect.TypeOf((*MockCluster)(nil).JobUpdatePendingExclusions), ctx, jobID, exclusions)
 }

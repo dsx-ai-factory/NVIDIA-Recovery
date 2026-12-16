@@ -43,6 +43,8 @@ const (
 )
 
 type RecoveryConfig struct {
+	// AttributionMode is the workload's requested mode, if supplied.
+	AttributionMode                  *string
 	AutoResumeMode                   AutoResumeMode
 	MaxRequeueTimes                  *int32
 	RequeueOnCompletion              *bool

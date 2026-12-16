@@ -25,7 +25,7 @@ from recovery_libs.audit import (
     ProducerEvent,
     create_audit_buffer,
 )
-from recovery_libs.schema.aps_spec.spec import ApsSlurmJobSpec, AutoResumeModeEnum
+from recovery_libs.schema.aps_spec.spec import ApsSlurmJobSpec, AttributionMode, AutoResumeModeEnum
 from recovery_libs.schema.job_manager.job_identity import generate_heimdall_job_id
 from recovery_libs.schema.job_manager.kubernetes_identity import is_direct_kubernetes_observation
 from recovery_libs.schema.job_manager.models import (
@@ -1846,6 +1846,10 @@ def validate_service_config(config: dict[str, Any]) -> None:
         raise RuntimeError("'Service' section must exist in the config. ")
 
     service_config = config["service"]
+    try:
+        AttributionMode(service_config.get("default_attribution_mode", AttributionMode.BLOCKING))
+    except ValueError as error:
+        raise RuntimeError("default_attribution_mode must be blocking or non_blocking.") from error
     try:
         AuditTrailSettings.model_validate(service_config.get("audit_trail", {}))
     except ValidationError as error:

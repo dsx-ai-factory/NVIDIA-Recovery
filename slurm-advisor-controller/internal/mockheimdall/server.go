@@ -253,6 +253,7 @@ type DebugAdvice struct {
 	Generation        int64          `json:"generation"`
 	State             string         `json:"state"`
 	Finalized         *bool          `json:"finalized"`
+	AttributionMode   *string        `json:"attribution_mode"`
 	Inclusions        []string       `json:"inclusions"`
 	Exclusions        []string       `json:"exclusions"`
 	SchedulerMetadata map[string]any `json:"scheduler_metadata"`
@@ -320,6 +321,7 @@ func buildAdviceItem(fixture DebugAdvice) (*pb.Advice, error) {
 			State:           state,
 			NodeConstraints: constraints,
 			Finalized:       fixture.Finalized,
+			AttributionMode: fixture.AttributionMode,
 		},
 	}, nil
 }

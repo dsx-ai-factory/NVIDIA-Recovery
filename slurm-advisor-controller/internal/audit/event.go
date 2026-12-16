@@ -97,6 +97,8 @@ type AdviceSchedulerActionCompletedEvent struct {
 	AttemptIndex int32
 	// SuccessorAttempt identifies the intended successor of a staged restart.
 	SuccessorAttempt *int32
+	// RequestedExclusions identifies the nodes in the opportunistic update.
+	RequestedExclusions []string
 	// CorrelationUUID identifies the durable recovery sequence, or the Advice ID
 	// when recovery context is unavailable.
 	CorrelationUUID string
@@ -120,14 +122,15 @@ func (event AdviceSchedulerActionCompletedEvent) ToProducerEvent() ProducerEvent
 		AdviceSchedulerActionCompleted,
 		AdviceSchedulerActionCompletedPayload{
 			Generation: event.Generation, RecoverySequenceID: event.RecoverySequenceID, TraceID: event.TraceID, SpanID: event.SpanID,
-			AdviceID:         event.HeimdallJobID,
-			JobID:            event.JobID,
-			AttemptIndex:     event.AttemptIndex,
-			SuccessorAttempt: event.SuccessorAttempt,
-			CorrelationUUID:  event.CorrelationUUID,
-			Action:           event.Action,
-			Success:          event.Success,
-			Error:            event.Error,
+			AdviceID:            event.HeimdallJobID,
+			JobID:               event.JobID,
+			AttemptIndex:        event.AttemptIndex,
+			SuccessorAttempt:    event.SuccessorAttempt,
+			RequestedExclusions: slices.Clone(event.RequestedExclusions),
+			CorrelationUUID:     event.CorrelationUUID,
+			Action:              event.Action,
+			Success:             event.Success,
+			Error:               event.Error,
 		},
 		event.ProducedAt,
 		event.IdempotencyKey,
@@ -304,6 +307,8 @@ type AdviceReconciliationConvergedEvent struct {
 	RecoverySequenceID string
 	// SuccessorAttempt identifies the intended successor of a staged restart.
 	SuccessorAttempt *int32
+	// RequestedExclusions identifies the nodes covered by the opportunistic outcome.
+	RequestedExclusions []string
 	// Reason explains why fresh scheduler state proved convergence.
 	Reason string
 	// ProducedAt is when the terminal scheduler observation was made.
@@ -319,13 +324,14 @@ func (event AdviceReconciliationConvergedEvent) ToProducerEvent() ProducerEvent 
 		ProducerSlurmAdvisorController,
 		AdviceReconciliationConverged,
 		AdviceReconciliationConvergedPayload{
-			AdviceID:           event.HeimdallJobID,
-			JobID:              event.JobID,
-			AttemptIndex:       event.AttemptIndex,
-			Generation:         event.Generation,
-			RecoverySequenceID: event.RecoverySequenceID,
-			SuccessorAttempt:   event.SuccessorAttempt,
-			Reason:             event.Reason,
+			AdviceID:            event.HeimdallJobID,
+			JobID:               event.JobID,
+			AttemptIndex:        event.AttemptIndex,
+			Generation:          event.Generation,
+			RecoverySequenceID:  event.RecoverySequenceID,
+			SuccessorAttempt:    event.SuccessorAttempt,
+			RequestedExclusions: slices.Clone(event.RequestedExclusions),
+			Reason:              event.Reason,
 		},
 		event.ProducedAt,
 		event.IdempotencyKey,
@@ -346,6 +352,8 @@ type AdviceReconciliationAbandonedEvent struct {
 	RecoverySequenceID string
 	// SuccessorAttempt identifies the intended successor of a staged restart.
 	SuccessorAttempt *int32
+	// RequestedExclusions identifies the nodes in the abandoned recommendation.
+	RequestedExclusions []string
 	// Reason explains why the Advice generation can no longer converge.
 	Reason string
 	// ProducedAt is when the terminal scheduler or policy observation was made.
@@ -361,13 +369,14 @@ func (event AdviceReconciliationAbandonedEvent) ToProducerEvent() ProducerEvent 
 		ProducerSlurmAdvisorController,
 		AdviceReconciliationAbandoned,
 		AdviceReconciliationAbandonedPayload{
-			AdviceID:           event.HeimdallJobID,
-			JobID:              event.JobID,
-			AttemptIndex:       event.AttemptIndex,
-			Generation:         event.Generation,
-			RecoverySequenceID: event.RecoverySequenceID,
-			SuccessorAttempt:   event.SuccessorAttempt,
-			Reason:             event.Reason,
+			AdviceID:            event.HeimdallJobID,
+			JobID:               event.JobID,
+			AttemptIndex:        event.AttemptIndex,
+			Generation:          event.Generation,
+			RecoverySequenceID:  event.RecoverySequenceID,
+			SuccessorAttempt:    event.SuccessorAttempt,
+			RequestedExclusions: slices.Clone(event.RequestedExclusions),
+			Reason:              event.Reason,
 		},
 		event.ProducedAt,
 		event.IdempotencyKey,
@@ -460,6 +469,8 @@ type AdviceSchedulerActionCompletedPayload struct {
 	AttemptIndex int32 `json:"attempt_index"`
 	// SuccessorAttempt identifies the intended successor of a staged restart.
 	SuccessorAttempt *int32 `json:"successor_attempt,omitempty"`
+	// RequestedExclusions identifies the nodes in the opportunistic update.
+	RequestedExclusions []string `json:"requested_exclusions,omitempty"`
 	// CorrelationUUID identifies the durable recovery sequence, or the Advice ID
 	// when recovery context is unavailable.
 	CorrelationUUID string `json:"correlation_uuid,omitempty"`
@@ -570,6 +581,8 @@ type AdviceReconciliationConvergedPayload struct {
 	RecoverySequenceID string `json:"recovery_sequence_id,omitempty"`
 	// SuccessorAttempt identifies the intended successor of a staged restart.
 	SuccessorAttempt *int32 `json:"successor_attempt,omitempty"`
+	// RequestedExclusions identifies the nodes covered by the opportunistic outcome.
+	RequestedExclusions []string `json:"requested_exclusions,omitempty"`
 	// Reason is the stable machine-readable convergence reason.
 	Reason string `json:"reason"`
 }
@@ -588,6 +601,8 @@ type AdviceReconciliationAbandonedPayload struct {
 	RecoverySequenceID string `json:"recovery_sequence_id,omitempty"`
 	// SuccessorAttempt identifies the intended successor of a staged restart.
 	SuccessorAttempt *int32 `json:"successor_attempt,omitempty"`
+	// RequestedExclusions identifies the nodes in the abandoned recommendation.
+	RequestedExclusions []string `json:"requested_exclusions,omitempty"`
 	// Reason is the stable machine-readable abandonment reason.
 	Reason string `json:"reason"`
 }

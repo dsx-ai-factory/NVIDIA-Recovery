@@ -262,6 +262,22 @@ def _audit_event(event_type: str, payload: dict) -> AuditEventBase:
             id="advice reconciliation converged",
         ),
         pytest.param(
+            "advice_reconciliation_converged",
+            {"reason": "RESTARTED_WITHOUT_EXCLUSIONS"},
+            "Advice converged",
+            "Restart observed. The requested exclusions were not applied.",
+            AuditEventHumanSummaryGranularityClass.FINE,
+            id="restart converged without exclusions",
+        ),
+        pytest.param(
+            "advice_reconciliation_converged",
+            {"reason": "RESTARTED_EXCLUSIONS_UNCONFIRMED"},
+            "Advice converged",
+            "Restart observed. Application of the requested exclusions could not be confirmed.",
+            AuditEventHumanSummaryGranularityClass.FINE,
+            id="restart converged with unconfirmed exclusions",
+        ),
+        pytest.param(
             "advice_reconciliation_abandoned",
             {
                 "advice_id": "advice-1",

@@ -157,6 +157,40 @@ def test_other_terminal_outcomes_do_not_confirm_exclusions(connection, advice_ch
     assert outcomes(connection) == [ExclusionApplicationStatus.UNKNOWN]
 
 
+@pytest.mark.parametrize(
+    ("reason", "finalized", "expected"),
+    [
+        (AdviceReconciliationReason.DESIRED_STATE_OBSERVED, False, ExclusionApplicationStatus.UNKNOWN),
+        (AdviceReconciliationReason.DESIRED_STATE_OBSERVED, True, ExclusionApplicationStatus.APPLIED),
+        (AdviceReconciliationReason.RESTARTED_WITHOUT_EXCLUSIONS, True, ExclusionApplicationStatus.NOT_APPLIED),
+        (AdviceReconciliationReason.RESTARTED_EXCLUSIONS_UNCONFIRMED, True, ExclusionApplicationStatus.UNKNOWN),
+    ],
+)
+def test_non_blocking_restart_reports_exclusion_outcome_separately(connection, reason, finalized, expected):
+    """Restart success alone leaves the exclusions unknown and newer unrelated results untouched."""
+    recommended, unrelated = uuid.uuid4(), uuid.uuid4()
+    store_events(
+        connection,
+        [
+            attribution(job_anomaly_id=recommended),
+            attribution(job_anomaly_id=unrelated),
+        ],
+    )
+    advice = advice_record(
+        attribution_mode="non_blocking",
+        finalized=finalized,
+        fact_attribution={"anomaly_uuid": str(recommended)},
+    )
+    with connection.session() as session:
+        session.add(advice)
+        session.commit()
+    storage = MySQLStorage(connection)
+    report = status_record(advice, reason=reason.value)
+    storage.upsert_advice_reconciliation_status(report)
+    storage.upsert_advice_reconciliation_status(report)
+    assert outcomes(connection) == [expected, ExclusionApplicationStatus.UNKNOWN]
+
+
 def test_suppressed_new_anomaly_does_not_confirm_previous_anomaly(connection):
     """Select the latest anomaly before the safety-policy filter."""
     store_events(

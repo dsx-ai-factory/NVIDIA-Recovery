@@ -7,6 +7,7 @@ service:
   advice_management_enabled: false
   # ADI-trigger re-home: JM emits AttributionRequest to ADI once ARM is removed (default off until cutover).
   adi_attribution_request_emit_enabled: false
+  default_attribution_mode: blocking
   adi_straggler_emit_enabled: false
   recovery_notifications_enabled: false
   exclusion_node_stickiness_enabled: true

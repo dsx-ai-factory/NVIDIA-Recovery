@@ -175,6 +175,7 @@
         "advice_enabled": { "type": "boolean" },
         "advice_management_enabled": { "type": "boolean" },
         "adi_attribution_request_emit_enabled": { "type": "boolean" },
+        "default_attribution_mode": { "type": "string", "enum": ["blocking", "non_blocking"] },
         "adi_straggler_emit_enabled": { "type": "boolean" },
         "recovery_notifications_enabled": { "type": "boolean" },
         "exclusion_node_stickiness_enabled": { "type": "boolean" },

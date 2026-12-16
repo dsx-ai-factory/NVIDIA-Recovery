@@ -65,6 +65,10 @@ func (observer *Observer) ObserveAdviceSchedulerAction(
 	application reconcile.AdviceApplicationObservation,
 	action reconcile.SchedulerActionObservation,
 ) {
+	var requestedExclusions []string
+	if action.Action == reconcile.SchedulerActionUpdateConstraints {
+		requestedExclusions = application.RequestedExclusions
+	}
 	if action.Outcome != reconcile.SchedulerActionOutcomeSuccess &&
 		action.Outcome != reconcile.SchedulerActionOutcomeError {
 		return
@@ -74,12 +78,13 @@ func (observer *Observer) ObserveAdviceSchedulerAction(
 		producedAt = observer.now()
 	}
 	observer.add(audit.AdviceSchedulerActionCompletedEvent{
-		HeimdallJobID:    application.AdviceID,
-		JobID:            application.JobID,
-		AttemptIndex:     application.AttemptIndex,
-		SuccessorAttempt: application.SuccessorAttempt,
-		CorrelationUUID:  application.CorrelationUUID,
-		Generation:       application.Generation, RecoverySequenceID: application.RecoverySequenceID, TraceID: action.TraceID, SpanID: action.SpanID,
+		HeimdallJobID:       application.AdviceID,
+		JobID:               application.JobID,
+		AttemptIndex:        application.AttemptIndex,
+		SuccessorAttempt:    application.SuccessorAttempt,
+		RequestedExclusions: requestedExclusions,
+		CorrelationUUID:     application.CorrelationUUID,
+		Generation:          application.Generation, RecoverySequenceID: application.RecoverySequenceID, TraceID: action.TraceID, SpanID: action.SpanID,
 		Action:         string(action.Action),
 		Success:        action.Outcome == reconcile.SchedulerActionOutcomeSuccess,
 		Error:          errorString(action.Err),
@@ -236,27 +241,29 @@ func (observer *Observer) ObserveAdviceTerminalStatus(
 	switch observation.Disposition {
 	case pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_CONVERGED:
 		observer.add(audit.AdviceReconciliationConvergedEvent{
-			HeimdallJobID:      observation.AdviceID,
-			JobID:              observation.JobID,
-			AttemptIndex:       observation.AttemptIndex,
-			Generation:         observation.Generation,
-			RecoverySequenceID: observation.RecoverySequenceID,
-			SuccessorAttempt:   observation.SuccessorAttempt,
-			Reason:             reason,
-			ProducedAt:         producedAt,
-			IdempotencyKey:     observer.newID(),
+			HeimdallJobID:       observation.AdviceID,
+			JobID:               observation.JobID,
+			AttemptIndex:        observation.AttemptIndex,
+			Generation:          observation.Generation,
+			RecoverySequenceID:  observation.RecoverySequenceID,
+			SuccessorAttempt:    observation.SuccessorAttempt,
+			RequestedExclusions: observation.RequestedExclusions,
+			Reason:              reason,
+			ProducedAt:          producedAt,
+			IdempotencyKey:      observer.newID(),
 		})
 	case pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_ABANDONED:
 		observer.add(audit.AdviceReconciliationAbandonedEvent{
-			HeimdallJobID:      observation.AdviceID,
-			JobID:              observation.JobID,
-			AttemptIndex:       observation.AttemptIndex,
-			Generation:         observation.Generation,
-			RecoverySequenceID: observation.RecoverySequenceID,
-			SuccessorAttempt:   observation.SuccessorAttempt,
-			Reason:             reason,
-			ProducedAt:         producedAt,
-			IdempotencyKey:     observer.newID(),
+			HeimdallJobID:       observation.AdviceID,
+			JobID:               observation.JobID,
+			AttemptIndex:        observation.AttemptIndex,
+			Generation:          observation.Generation,
+			RecoverySequenceID:  observation.RecoverySequenceID,
+			SuccessorAttempt:    observation.SuccessorAttempt,
+			RequestedExclusions: observation.RequestedExclusions,
+			Reason:              reason,
+			ProducedAt:          producedAt,
+			IdempotencyKey:      observer.newID(),
 		})
 	}
 }

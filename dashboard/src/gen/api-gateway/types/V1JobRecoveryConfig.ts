@@ -56,4 +56,10 @@ export interface V1JobRecoveryConfig {
    * @type boolean | undefined
    */
   logFilePathsSharedAcrossAttempts?: boolean;
+  /**
+   * @description Explicit job-level attribution policy, either blocking or non_blocking.
+   * An omitted or empty value uses the service default.
+   * @type string | undefined
+   */
+  attributionMode?: string;
 }

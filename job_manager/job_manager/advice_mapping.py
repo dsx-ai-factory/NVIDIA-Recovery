@@ -6,6 +6,7 @@
 import uuid
 from datetime import UTC, datetime
 
+from recovery_libs.schema.aps_spec.spec import AttributionMode
 from recovery_libs.schema.job_manager.models import (
     Advice,
     AdviceRecommendation,
@@ -41,6 +42,7 @@ def storage_to_http_advice(record: AdviceRecord) -> Advice:
     advice_recommendation = AdviceRecommendation(
         state=advice_state,
         finalized=record.finalized,
+        attribution_mode=AttributionMode(record.attribution_mode) if record.attribution_mode is not None else None,
         node_constraints=node_constraints,
     )
     current_status = next(
@@ -109,6 +111,9 @@ def http_to_storage_advice(advice: Advice) -> AdviceRecord:
         attempt_index=advice.restart_count,
         advice_state=advice_state,
         finalized=advice.advice.finalized if advice.advice is not None else None,
+        attribution_mode=advice.advice.attribution_mode.value
+        if advice.advice and advice.advice.attribution_mode
+        else None,
         node_exclusions=node_exclusions,
         node_inclusions=node_inclusions,
         issues=advice.issues,

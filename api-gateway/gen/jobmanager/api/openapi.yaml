@@ -1616,6 +1616,7 @@ components:
         restartCount: 6
         advice:
           finalized: true
+          attributionMode: blocking
           nodeConstraints:
             exclusions:
             - exclusions
@@ -1761,6 +1762,7 @@ components:
         This model is compatible with the NVIDIA Recovery Advice CRD and matches the Go client schema.
       example:
         finalized: true
+        attributionMode: blocking
         nodeConstraints:
           exclusions:
           - exclusions
@@ -1775,6 +1777,8 @@ components:
         finalized:
           nullable: true
           type: boolean
+        attributionMode:
+          $ref: "#/components/schemas/AttributionMode"
         nodeConstraints:
           $ref: "#/components/schemas/NodeConstraints"
       title: AdviceRecommendation
@@ -1798,6 +1802,8 @@ components:
       - INVALID_RECOMMENDATION
       - UNSUPPORTED_RECOMMENDATION
       - ADVICE_REJECTED
+      - RESTARTED_WITHOUT_EXCLUSIONS
+      - RESTARTED_EXCLUSIONS_UNCONFIRMED
       title: AdviceReconciliationReason
       type: string
     AdviceReconciliationStatus:
@@ -1961,6 +1967,8 @@ components:
             environment (Optional[str]): The APS/NVIDIA Recovery environment that the job should be managed by, if not specified,
                 the job will be managed by the "prod" environment.
             auto_resume_mode (Optional[AutoResumeModeEnum]): The auto resume mode for the job.
+            attribution_mode (Optional[AttributionMode]): Recovery attribution policy for the job.
+                An omitted, null, or empty value inherits the Job Manager default.
             max_requeue_times (Optional[PositiveInt]): The max number of requeue that will happen to the job. Only
                 applicable when auto_resume_mode is set to REQUEUE. If not specified, the system wide max job attempt limit
                 will be used. Note that the max requeue times will be capped at the system wide limit too.
@@ -1983,30 +1991,6 @@ components:
                 eligible for execution when all dependencies are met.
             dag_action (Optional[DagActionEnum]): The action to take on this job after all its dag_dependencies are
                 satisfied. For example, RELEASE will release the job so it becomes eligible for scheduling.
-      example:
-        workflow_id: workflow_id
-        environment: environment
-        workflow_name: workflow_name
-        log_file_paths_shared_across_attempts: false
-        max_requeue_times: 2
-        anomaly_detection_config:
-          log_based_timeout_threshold_trainingloop: 9
-          log_based_timeout_enabled: true
-          log_based_timeout_threshold_pretraining: 7
-          log_based_crash_enabled: true
-        auto_resume_mode: singleton_dependency
-        requeue_on_completion: true
-        nvrx: nvrx
-        dag_action: release
-        dag_dependencies:
-        - trigger: completed
-          target:
-            name: name
-            type: name
-        - trigger: completed
-          target:
-            name: name
-            type: name
       properties:
         workflow_id:
           nullable: true
@@ -2019,6 +2003,8 @@ components:
           type: string
         auto_resume_mode:
           $ref: "#/components/schemas/AutoResumeModeEnum"
+        attribution_mode:
+          $ref: "#/components/schemas/ApsSlurmJobSpec_Input_attribution_mode"
         max_requeue_times:
           nullable: true
           type: integer
@@ -2053,6 +2039,8 @@ components:
             environment (Optional[str]): The APS/NVIDIA Recovery environment that the job should be managed by, if not specified,
                 the job will be managed by the "prod" environment.
             auto_resume_mode (Optional[AutoResumeModeEnum]): The auto resume mode for the job.
+            attribution_mode (Optional[AttributionMode]): Recovery attribution policy for the job.
+                An omitted, null, or empty value inherits the Job Manager default.
             max_requeue_times (Optional[PositiveInt]): The max number of requeue that will happen to the job. Only
                 applicable when auto_resume_mode is set to REQUEUE. If not specified, the system wide max job attempt limit
                 will be used. Note that the max requeue times will be capped at the system wide limit too.
@@ -2078,6 +2066,7 @@ components:
       example:
         workflow_id: workflow_id
         environment: environment
+        attribution_mode: blocking
         workflow_name: workflow_name
         log_file_paths_shared_across_attempts: false
         max_requeue_times: 2
@@ -2111,6 +2100,8 @@ components:
           type: string
         auto_resume_mode:
           $ref: "#/components/schemas/AutoResumeModeEnum"
+        attribution_mode:
+          $ref: "#/components/schemas/AttributionMode"
         max_requeue_times:
           nullable: true
           type: integer
@@ -2134,6 +2125,13 @@ components:
         dag_action:
           $ref: "#/components/schemas/DagActionEnum"
       title: ApsSlurmJobSpec
+    AttributionMode:
+      description: Whether an automatic restart waits for attribution before scheduling.
+      enum:
+      - blocking
+      - non_blocking
+      title: AttributionMode
+      type: string
     AutoResumeModeEnum:
       description: |-
         This enum class defines the auto resume mode for the job.
@@ -2655,6 +2653,7 @@ components:
           aps_spec:
             workflow_id: workflow_id
             environment: environment
+            attribution_mode: blocking
             workflow_name: workflow_name
             log_file_paths_shared_across_attempts: false
             max_requeue_times: 2
@@ -2750,6 +2749,7 @@ components:
           aps_spec:
             workflow_id: workflow_id
             environment: environment
+            attribution_mode: blocking
             workflow_name: workflow_name
             log_file_paths_shared_across_attempts: false
             max_requeue_times: 2
@@ -2947,6 +2947,7 @@ components:
           restartCount: 6
           advice:
             finalized: true
+            attributionMode: blocking
             nodeConstraints:
               exclusions:
               - exclusions
@@ -3037,6 +3038,7 @@ components:
           restartCount: 6
           advice:
             finalized: true
+            attributionMode: blocking
             nodeConstraints:
               exclusions:
               - exclusions
@@ -3491,7 +3493,7 @@ components:
       example:
         completedAt: 2000-01-23T04:56:07.000+00:00
         idempotencyKey: idempotencyKey
-        action: slurm.requeue_hold
+        action: slurm.requeue
         sequenceId: sequenceId
         operation: restart
         outcome: planned
@@ -3592,6 +3594,7 @@ components:
       type: string
     RecoverySchedulerAction:
       enum:
+      - slurm.requeue
       - slurm.requeue_hold
       - slurm.update_constraints
       - slurm.release
@@ -3834,6 +3837,7 @@ components:
         aps_spec:
           workflow_id: workflow_id
           environment: environment
+          attribution_mode: blocking
           workflow_name: workflow_name
           log_file_paths_shared_across_attempts: false
           max_requeue_times: 2
@@ -4143,6 +4147,13 @@ components:
       required:
       - id
       title: Workflow
+    ApsSlurmJobSpec_Input_attribution_mode:
+      anyOf:
+      - $ref: "#/components/schemas/AttributionMode"
+      - enum:
+        - ""
+        type: string
+      nullable: true
     Target:
       discriminator:
         mapping:

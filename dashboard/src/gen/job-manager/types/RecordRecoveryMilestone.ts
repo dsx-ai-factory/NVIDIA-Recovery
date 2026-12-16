@@ -19,7 +19,7 @@ export type RecordRecoveryMilestoneStatus200 = RecordRecoveryMilestoneResponse;
 export type RecordRecoveryMilestoneStatus422 = HTTPValidationError;
 
 /**
- * @example {"completedAt":"2000-01-23T04:56:07.000+00:00","idempotencyKey":"idempotencyKey","action":"slurm.requeue_hold","sequenceId":"sequenceId","operation":"restart","outcome":"planned","completesSequence":true}
+ * @example {"completedAt":"2000-01-23T04:56:07.000+00:00","idempotencyKey":"idempotencyKey","action":"slurm.requeue","sequenceId":"sequenceId","operation":"restart","outcome":"planned","completesSequence":true}
  * @type object
  */
 export type RecordRecoveryMilestoneBody = RecordRecoveryMilestoneRequest;

@@ -74,6 +74,9 @@ func TestJobMutationsUseValidatedWFCCommands(t *testing.T) {
 			if err := slurmCluster.JobRequeueHold(ctx, jobID); err != nil {
 				t.Fatalf("JobRequeueHold() failed: %v", err)
 			}
+			if err := slurmCluster.JobRequeue(ctx, jobID); err != nil {
+				t.Fatalf("JobRequeue() failed: %v", err)
+			}
 			if err := slurmCluster.JobUpdateEligibleNow(ctx, jobID); err != nil {
 				t.Fatalf("JobUpdateEligibleNow() failed: %v", err)
 			}
@@ -87,8 +90,61 @@ func TestJobMutationsUseValidatedWFCCommands(t *testing.T) {
 				{"scancel", "--ctld", "--signal=SIGTERM", test.jobID + ".0"},
 				{"scontrol", "update", "JobID=" + test.jobID, "NumNodes=4", "ReqNodeList=node1,node2", "ExcNodeList=node3,node4"},
 				{"scontrol", "requeuehold", test.jobID},
+				{"scontrol", "requeue", test.jobID},
 				{"scontrol", "update", "JobID=" + test.jobID, "EligibleTime=Now"},
 			})
+		})
+	}
+}
+
+func TestPendingExclusionUpdateTargetsArrayTaskByJobID(t *testing.T) {
+	observation := `{
+		"meta":{"slurm":{"release":"25.05.8"}},
+		"jobs":[{"job_id":4207,"array_job_id":4200,"array_task_id":0,"restart_cnt":1,
+			"comment":"{\"APS\":{\"attribution_mode\":\"non_blocking\"}}",
+			"state_reason":"Resources","job_state":["PENDING"]}]
+	}`
+	executor := &recordingExecutor{results: map[string][]byte{"squeue\x00--json": []byte(observation)}}
+	adapter := &slurmCluster{rwCommands: executor, roCommands: executor}
+	ctx := context.Background()
+	jobs, err := adapter.GetJobs(ctx)
+	if err != nil || len(jobs) != 1 {
+		t.Fatalf("GetJobs() = (%v, %v), want the observed array task", jobs, err)
+	}
+	job := jobs[0]
+	if job.JobID != "4200_0" || job.AttemptIndex != 1 || job.RecoveryConfig == nil ||
+		job.RecoveryConfig.AttributionMode == nil || *job.RecoveryConfig.AttributionMode != "non_blocking" {
+		t.Fatalf("job = %+v, want attributed array task 4200_0 attempt 1", job)
+	}
+	if err := adapter.JobUpdatePendingExclusions(ctx, job.JobID, []string{"c1"}); err != nil {
+		t.Fatal(err)
+	}
+	assertCommandArgs(t, executor.calls, [][]string{
+		{"squeue", "--json"},
+		{"scontrol", "update", "JobID=4200_0", "ExcNodeList=c1"},
+	})
+}
+
+func TestPendingExclusionUpdateDistinguishesRejectionAndLostResponse(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		stderr   string
+		cause    error
+		rejected bool
+	}{
+		{name: "started before update", stderr: "Job is no longer pending execution", rejected: true},
+		{name: "job disappeared before update", stderr: "Invalid job id specified", rejected: true},
+		{name: "transport disconnected", stderr: "Connection reset by peer"},
+		{name: "timed out with partial output", stderr: "Job is no longer pending execution", cause: context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			schedulerErr := &commandError{output: commandOutput{stderr: []byte(tc.stderr)}, err: errors.New("exit status 1")}
+			executor := &recordingExecutor{err: errors.Join(schedulerErr, tc.cause)}
+			adapter := &slurmCluster{rwCommands: executor}
+			err := adapter.JobUpdatePendingExclusions(context.Background(), "4200_0", []string{"c1"})
+			if !errors.Is(err, schedulerErr) || errors.Is(err, cluster.ErrPendingConstraintUpdateRejected) != tc.rejected {
+				t.Fatalf("error = %v, want rejection classification %t", err, tc.rejected)
+			}
 		})
 	}
 }

@@ -1256,6 +1256,40 @@ func TestJobClientSource_ListAdvice_Success(t *testing.T) {
 }
 
 func TestJobClientSource_UpdateAdviceReconciliationStatus(t *testing.T) {
+	for _, test := range []struct {
+		wireReason  string
+		reason      v1.AdviceReconciliationReason
+		disposition v1.AdviceReconciliationDisposition
+	}{
+		{
+			wireReason:  "ADVICE_REJECTED",
+			reason:      v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED,
+			disposition: v1.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_ABANDONED,
+		},
+		{
+			wireReason:  "RESTARTED_WITHOUT_EXCLUSIONS",
+			reason:      v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_RESTARTED_WITHOUT_EXCLUSIONS,
+			disposition: v1.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_CONVERGED,
+		},
+		{
+			wireReason:  "RESTARTED_EXCLUSIONS_UNCONFIRMED",
+			reason:      v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_RESTARTED_EXCLUSIONS_UNCONFIRMED,
+			disposition: v1.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_CONVERGED,
+		},
+	} {
+		t.Run(test.wireReason, func(t *testing.T) {
+			testUpdateAdviceReconciliationStatus(t, test.wireReason, test.reason, test.disposition)
+		})
+	}
+}
+
+func testUpdateAdviceReconciliationStatus(
+	t *testing.T,
+	wireReason string,
+	reason v1.AdviceReconciliationReason,
+	disposition v1.AdviceReconciliationDisposition,
+) {
+	t.Helper()
 	observedAt := time.Date(2026, time.September, 1, 12, 0, 0, 0, time.UTC)
 	jobManagerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPut {
@@ -1271,8 +1305,8 @@ func TestJobClientSource_UpdateAdviceReconciliationStatus(t *testing.T) {
 		if _, present := payload["controllerScope"]; present {
 			t.Error("controllerScope must not be sent")
 		}
-		if payload["reason"] != "ADVICE_REJECTED" {
-			t.Errorf("reason = %v, want ADVICE_REJECTED", payload["reason"])
+		if payload["reason"] != wireReason {
+			t.Errorf("reason = %v, want %s", payload["reason"], wireReason)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(payload)
@@ -1286,8 +1320,8 @@ func TestJobClientSource_UpdateAdviceReconciliationStatus(t *testing.T) {
 			HeimdallJobId: "advice-001",
 			Status: &v1.AdviceReconciliationStatus{
 				ObservedGeneration: 3,
-				Disposition:        v1.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_ABANDONED,
-				Reason:             v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED,
+				Disposition:        disposition,
+				Reason:             reason,
 				ObservedAt:         timestamppb.New(observedAt),
 				TransitionedAt:     timestamppb.New(observedAt),
 			},
@@ -1299,8 +1333,8 @@ func TestJobClientSource_UpdateAdviceReconciliationStatus(t *testing.T) {
 	if response.GetStatus().GetObservedGeneration() != 3 {
 		t.Fatalf("observed generation = %d, want 3", response.GetStatus().GetObservedGeneration())
 	}
-	if response.GetStatus().GetReason() != v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED {
-		t.Fatalf("reason = %v, want ADVICE_REJECTED", response.GetStatus().GetReason())
+	if response.GetStatus().GetReason() != reason || response.GetStatus().GetDisposition() != disposition {
+		t.Fatalf("status = %v, want reason %v and disposition %v", response.GetStatus(), reason, disposition)
 	}
 }
 
@@ -1387,6 +1421,18 @@ func TestJobClientSource_RecoveryErrors(t *testing.T) {
 }
 
 func TestJobClientSource_RecordRecoveryMilestone(t *testing.T) {
+	for wireAction, action := range map[string]v1.RecoverySchedulerAction{
+		"slurm.release": v1.RecoverySchedulerAction_RECOVERY_SCHEDULER_ACTION_SLURM_RELEASE,
+		"slurm.requeue": v1.RecoverySchedulerAction_RECOVERY_SCHEDULER_ACTION_SLURM_REQUEUE,
+	} {
+		t.Run(wireAction, func(t *testing.T) {
+			testRecordRecoveryMilestone(t, wireAction, action)
+		})
+	}
+}
+
+func testRecordRecoveryMilestone(t *testing.T, wireAction string, action v1.RecoverySchedulerAction) {
+	t.Helper()
 	completedAt := time.Date(2026, 8, 18, 1, 2, 4, 654321000, time.UTC)
 	jobManagerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/recovery/milestones" {
@@ -1396,7 +1442,7 @@ func TestJobClientSource_RecordRecoveryMilestone(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatalf("decode request: %v", err)
 		}
-		if body["action"] != "slurm.release" || body["outcome"] != "success" || body["idempotencyKey"] != "release-1234-3-1" || body["completesSequence"] != true {
+		if body["action"] != wireAction || body["outcome"] != "success" || body["idempotencyKey"] != "action-1234-3-1" || body["completesSequence"] != true {
 			t.Errorf("unexpected request body: %#v", body)
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -1408,9 +1454,9 @@ func TestJobClientSource_RecordRecoveryMilestone(t *testing.T) {
 	completesSequence := true
 	response, err := source.RecordRecoveryMilestone(context.Background(), &v1.RecordRecoveryMilestoneRequest{
 		SequenceId:        "0198b9cf-4ce7-72ad-bd18-9ba8938ee2eb",
-		IdempotencyKey:    "release-1234-3-1",
+		IdempotencyKey:    "action-1234-3-1",
 		Operation:         v1.RecoveryOperation_RECOVERY_OPERATION_RESTART,
-		Action:            v1.RecoverySchedulerAction_RECOVERY_SCHEDULER_ACTION_SLURM_RELEASE,
+		Action:            action,
 		Outcome:           v1.RecoverySchedulerActionOutcome_RECOVERY_SCHEDULER_ACTION_OUTCOME_SUCCESS,
 		CompletesSequence: &completesSequence,
 		CompletedAt:       timestamppb.New(completedAt),
@@ -1426,14 +1472,14 @@ func TestJobClientSource_RecordRecoveryMilestone(t *testing.T) {
 	}
 }
 
-func TestJobClientSource_ListAdvice_PreservesFinalizedPresence(t *testing.T) {
+func TestJobClientSource_ListAdvice_PreservesRestartRecommendationPresence(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"item_count":4,"advice":[
-			{"id":"waiting","jobId":"1","restartCount":0,"advice":{"state":"Restarted","finalized":false}},
-			{"id":"ready","jobId":"2","restartCount":0,"advice":{"state":"Restarted","finalized":true}},
+			{"id":"waiting","jobId":"1","restartCount":0,"advice":{"state":"Restarted","finalized":false,"attributionMode":"non_blocking"}},
+			{"id":"ready","jobId":"2","restartCount":0,"advice":{"state":"Restarted","finalized":true,"attributionMode":"blocking"}},
 			{"id":"legacy","jobId":"3","restartCount":0,"advice":{"state":"Restarted"}},
-			{"id":"null","jobId":"4","restartCount":0,"advice":{"state":"Restarted","finalized":null}}
+			{"id":"null","jobId":"4","restartCount":0,"advice":{"state":"Restarted","finalized":null,"attributionMode":null}}
 		]}`))
 	}))
 	defer server.Close()
@@ -1457,6 +1503,15 @@ func TestJobClientSource_ListAdvice_PreservesFinalizedPresence(t *testing.T) {
 	}
 	if items[3].GetAdvice().Finalized != nil {
 		t.Error("a null backend value should omit finalized")
+	}
+	if got := items[0].GetAdvice().GetAttributionMode(); got != "non_blocking" {
+		t.Errorf("waiting advice attribution mode = %q, want non_blocking", got)
+	}
+	if got := items[1].GetAdvice().GetAttributionMode(); got != "blocking" {
+		t.Errorf("ready advice attribution mode = %q, want blocking", got)
+	}
+	if items[2].GetAdvice().AttributionMode != nil || items[3].GetAdvice().AttributionMode != nil {
+		t.Error("legacy and null advice should omit attribution mode")
 	}
 }
 
@@ -2021,6 +2076,7 @@ func TestJobClientSource_CreateOrUpdateJob_WithRecoveryConfig(t *testing.T) {
 	maxRequeueTimes := int32(7)
 	requeueOnCompletion := false
 	sharedLogPaths := true
+	attributionMode := "non_blocking"
 	logBasedCrashEnabled := false
 	logBasedTimeoutEnabled := true
 	timeoutThreshold := int32(30)
@@ -2034,6 +2090,7 @@ func TestJobClientSource_CreateOrUpdateJob_WithRecoveryConfig(t *testing.T) {
 			AutoResumeMode:                   v1.JobRecoveryConfig_AUTO_RESUME_MODE_REQUEUE,
 			MaxRequeueTimes:                  &maxRequeueTimes,
 			RequeueOnCompletion:              &requeueOnCompletion,
+			AttributionMode:                  &attributionMode,
 			LogFilePathsSharedAcrossAttempts: &sharedLogPaths,
 			Environment:                      &environment,
 			AnomalyDetectionConfig: &v1.JobAnomalyDetectionConfig{
@@ -2070,6 +2127,9 @@ func TestJobClientSource_CreateOrUpdateJob_WithRecoveryConfig(t *testing.T) {
 	}
 	if got.RequeueOnCompletion == nil || *got.RequeueOnCompletion != false {
 		t.Fatalf("RequeueOnCompletion = %v, want false with presence", got.RequeueOnCompletion)
+	}
+	if got.GetAttributionMode() != attributionMode {
+		t.Fatalf("AttributionMode = %q, want %q", got.GetAttributionMode(), attributionMode)
 	}
 	if got.LogFilePathsSharedAcrossAttempts == nil || !*got.LogFilePathsSharedAcrossAttempts {
 		t.Fatalf(

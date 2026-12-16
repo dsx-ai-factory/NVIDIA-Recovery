@@ -369,6 +369,16 @@ func recoveryConfigToApsSpecInput(config *v1.JobRecoveryConfig) (jobmanagerBindi
 	if config.RequeueOnCompletion != nil {
 		apsSpec.SetRequeueOnCompletion(*config.RequeueOnCompletion)
 	}
+	switch mode := config.GetAttributionMode(); mode {
+	case "":
+	case string(jobmanagerBindings.ATTRIBUTIONMODE_BLOCKING), string(jobmanagerBindings.ATTRIBUTIONMODE_NON_BLOCKING):
+		attributionMode := jobmanagerBindings.AttributionMode(mode)
+		apsSpec.SetAttributionMode(jobmanagerBindings.ApsSlurmJobSpecInputAttributionMode{
+			AttributionMode: &attributionMode,
+		})
+	default:
+		return jobmanagerBindings.ApsSlurmJobSpecInput{}, status.Error(codes.InvalidArgument, "unsupported attribution_mode")
+	}
 	if config.LogFilePathsSharedAcrossAttempts != nil {
 		apsSpec.SetLogFilePathsSharedAcrossAttempts(*config.LogFilePathsSharedAcrossAttempts)
 	}
@@ -451,6 +461,10 @@ func apsSpecOutputToRecoveryConfig(apsSpec jobmanagerBindings.ApsSlurmJobSpecOut
 	}
 	if requeueOnCompletion, ok := apsSpec.GetRequeueOnCompletionOk(); ok && requeueOnCompletion != nil {
 		config.RequeueOnCompletion = requeueOnCompletion
+	}
+	if mode, ok := apsSpec.GetAttributionModeOk(); ok && mode != nil {
+		attributionMode := string(*mode)
+		config.AttributionMode = &attributionMode
 	}
 	if sharedPaths, ok := apsSpec.GetLogFilePathsSharedAcrossAttemptsOk(); ok && sharedPaths != nil {
 		config.LogFilePathsSharedAcrossAttempts = sharedPaths
@@ -899,6 +913,10 @@ func transformAdviceToProto(jmAdvice *jobmanager.AdviceOutput) (*v1.Advice, erro
 		}
 	}
 	pbRecommendation.Finalized = jmAdvice.Advice.Finalized.Get()
+	if mode, ok := jmAdvice.Advice.GetAttributionModeOk(); ok && mode != nil {
+		attributionMode := string(*mode)
+		pbRecommendation.AttributionMode = &attributionMode
+	}
 	pbAdvice.Advice = pbRecommendation
 
 	// Transform issues
@@ -1148,6 +1166,10 @@ func mapReconciliationReasonToProto(reason jobmanagerBindings.AdviceReconciliati
 		return v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_UNSUPPORTED_RECOMMENDATION
 	case jobmanagerBindings.ADVICERECONCILIATIONREASON_ADVICE_REJECTED:
 		return v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED
+	case jobmanagerBindings.ADVICERECONCILIATIONREASON_RESTARTED_WITHOUT_EXCLUSIONS:
+		return v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_RESTARTED_WITHOUT_EXCLUSIONS
+	case jobmanagerBindings.ADVICERECONCILIATIONREASON_RESTARTED_EXCLUSIONS_UNCONFIRMED:
+		return v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_RESTARTED_EXCLUSIONS_UNCONFIRMED
 	default:
 		return v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_UNSPECIFIED
 	}
@@ -1214,6 +1236,10 @@ func mapReconciliationReasonToJobManager(reason v1.AdviceReconciliationReason) j
 		return jobmanagerBindings.ADVICERECONCILIATIONREASON_UNSUPPORTED_RECOMMENDATION
 	case v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED:
 		return jobmanagerBindings.ADVICERECONCILIATIONREASON_ADVICE_REJECTED
+	case v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_RESTARTED_WITHOUT_EXCLUSIONS:
+		return jobmanagerBindings.ADVICERECONCILIATIONREASON_RESTARTED_WITHOUT_EXCLUSIONS
+	case v1.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_RESTARTED_EXCLUSIONS_UNCONFIRMED:
+		return jobmanagerBindings.ADVICERECONCILIATIONREASON_RESTARTED_EXCLUSIONS_UNCONFIRMED
 	default:
 		return ""
 	}
@@ -1223,6 +1249,8 @@ func recoverySchedulerActionToJobManager(action v1.RecoverySchedulerAction) (job
 	switch action {
 	case v1.RecoverySchedulerAction_RECOVERY_SCHEDULER_ACTION_SLURM_REQUEUE_HOLD:
 		return jobmanagerBindings.RECOVERYSCHEDULERACTION_SLURM_REQUEUE_HOLD, nil
+	case v1.RecoverySchedulerAction_RECOVERY_SCHEDULER_ACTION_SLURM_REQUEUE:
+		return jobmanagerBindings.RECOVERYSCHEDULERACTION_SLURM_REQUEUE, nil
 	case v1.RecoverySchedulerAction_RECOVERY_SCHEDULER_ACTION_SLURM_UPDATE_CONSTRAINTS:
 		return jobmanagerBindings.RECOVERYSCHEDULERACTION_SLURM_UPDATE_CONSTRAINTS, nil
 	case v1.RecoverySchedulerAction_RECOVERY_SCHEDULER_ACTION_SLURM_RELEASE:

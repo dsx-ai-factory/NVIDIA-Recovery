@@ -13,4 +13,5 @@ export const v1AdviceRecommendationSchema = z.object({
   state: v1AdviceStateSchema.optional().default('ADVICE_STATE_UNSPECIFIED').describe('Desired state action for the job.'),
   nodeConstraints: v1NodeConstraintsSchema.optional().describe('Node constraints for the job.'),
   finalized: z.boolean().optional().describe('Whether the Advisor has finished computing this recommendation. An omitted\nvalue preserves the legacy behavior of a finalized recommendation.'),
+  attributionMode: z.string().optional().describe('Effective attribution policy for restart advice, either blocking or non_blocking.\nAn omitted value preserves legacy blocking behavior.'),
 }).describe('AdviceRecommendation represents the recommended state and node constraints.')

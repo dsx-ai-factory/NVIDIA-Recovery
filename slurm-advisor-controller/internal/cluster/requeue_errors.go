@@ -14,3 +14,7 @@ var ErrJobRequeuePermanent = errors.New("job requeue permanently rejected")
 // ineligible for requeue or requeue is unavailable. Authorization failures and
 // missing targets are excluded.
 var ErrJobRequeueIneligible = errors.New("job is ineligible for requeue")
+
+// ErrPendingConstraintUpdateRejected indicates that the scheduler definitively
+// rejected a pending job's exclusion update.
+var ErrPendingConstraintUpdateRejected = errors.New("pending job constraint update rejected")

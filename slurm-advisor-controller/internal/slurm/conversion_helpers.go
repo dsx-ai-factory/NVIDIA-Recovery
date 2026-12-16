@@ -87,6 +87,9 @@ func recoveryConfigFromComment(comment string) *cluster.RecoveryConfig {
 	}
 
 	config := &cluster.RecoveryConfig{}
+	if mode, ok := optionalStringValue(spec, "attribution_mode"); ok {
+		config.AttributionMode = &mode
+	}
 	if environment, ok := optionalStringValue(spec, "environment"); ok {
 		config.Environment = &environment
 	}
@@ -129,7 +132,8 @@ func recoveryConfigFromComment(comment string) *cluster.RecoveryConfig {
 		}
 	}
 	config.DAGDependencies, config.DAGAction = dagPolicyFromSpec(spec)
-	if config.AutoResumeMode == cluster.AutoResumeModeUnset &&
+	if config.AttributionMode == nil &&
+		config.AutoResumeMode == cluster.AutoResumeModeUnset &&
 		config.MaxRequeueTimes == nil &&
 		config.RequeueOnCompletion == nil &&
 		config.LogFilePathsSharedAcrossAttempts == nil &&
