@@ -11,12 +11,12 @@ The deployed implementation in `nv-gha-runners/github-apps`, inspected at
 team. It checks PR authors and signed committers against trustees. Untrusted
 heads require a listed vetter and the **full current head SHA**.
 
-The deployed bot supports `trusted_bots`. The repository lists `dependabot[bot]`
-there so ready-for-review dependency updates can start CI automatically. The
-bot validates that the login belongs to a GitHub bot account and still requires
-verified signatures and trusted committers on every commit. The CODEOWNER roster
-continues to govern who can approve CI for other PRs. See
-[ADR 0064](../decisions/0064-run-ci-for-dependabot.md).
+The repository lists `dependabot[bot]` and `devin-ai-integration[bot]` in
+`trusted_bots` so their ready-for-review PRs can start CI automatically.
+Copy-pr-bot checks the configured GitHub bot identities and requires verified
+signatures and trusted committers. The CODEOWNER roster governs who can approve
+CI for other PRs. See [ADR 0064](../decisions/0064-run-ci-for-dependabot.md)
+and [ADR 0067](../decisions/0067-run-ci-for-devin.md).
 
 ## Maintaining access
 
