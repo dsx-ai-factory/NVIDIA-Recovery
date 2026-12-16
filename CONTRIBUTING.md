@@ -8,8 +8,9 @@ vulnerabilities privately through [NVIDIA Product Security](SECURITY.md).
 ## CI approval
 
 NVIDIA copy-pr-bot copies approved PR heads to `pull-request/*` branches for CI.
-Ready-for-review PRs from trusted maintainers and `dependabot[bot]` can run CI
-automatically when all commits have verified signatures and trusted committers.
+Ready-for-review PRs from trusted maintainers, `dependabot[bot]`, and
+`devin-ai-integration[bot]` can run CI automatically when all commits have
+verified signatures and trusted committers.
 For other PRs, a maintainer reviews the current diff and posts an approval
 comment with the full current head SHA.
 
