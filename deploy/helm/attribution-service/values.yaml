@@ -11,6 +11,9 @@ resources:
   requests:
     cpu: 100m
     memory: 256Mi
+  limits:
+    cpu: 200m
+    memory: 512Mi
 # Restrict the provider to amd64 until arm64 is qualified.
 nodeSelector:
   kubernetes.io/arch: amd64

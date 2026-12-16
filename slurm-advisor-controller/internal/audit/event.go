@@ -32,7 +32,7 @@ const (
 	AdviceSchedulerActionCompleted EventType = "advice_scheduler_action_completed"
 	// AdviceApplicationApplied records Advice that was applied successfully.
 	AdviceApplicationApplied EventType = "advice_application_applied"
-	// AdviceApplicationEvaluated records actions planned in observe mode.
+	// AdviceApplicationEvaluated records planned actions or observed restart progress.
 	AdviceApplicationEvaluated EventType = "advice_application_evaluated"
 	// AdviceApplicationFailed records an Advice application that failed.
 	AdviceApplicationFailed EventType = "advice_application_failed"
@@ -95,6 +95,8 @@ type AdviceSchedulerActionCompletedEvent struct {
 	JobID string
 	// AttemptIndex identifies the Advice's source attempt.
 	AttemptIndex int32
+	// SuccessorAttempt identifies the intended successor of a staged restart.
+	SuccessorAttempt *int32
 	// CorrelationUUID identifies the durable recovery sequence, or the Advice ID
 	// when recovery context is unavailable.
 	CorrelationUUID string
@@ -118,13 +120,14 @@ func (event AdviceSchedulerActionCompletedEvent) ToProducerEvent() ProducerEvent
 		AdviceSchedulerActionCompleted,
 		AdviceSchedulerActionCompletedPayload{
 			Generation: event.Generation, RecoverySequenceID: event.RecoverySequenceID, TraceID: event.TraceID, SpanID: event.SpanID,
-			AdviceID:        event.HeimdallJobID,
-			JobID:           event.JobID,
-			AttemptIndex:    event.AttemptIndex,
-			CorrelationUUID: event.CorrelationUUID,
-			Action:          event.Action,
-			Success:         event.Success,
-			Error:           event.Error,
+			AdviceID:         event.HeimdallJobID,
+			JobID:            event.JobID,
+			AttemptIndex:     event.AttemptIndex,
+			SuccessorAttempt: event.SuccessorAttempt,
+			CorrelationUUID:  event.CorrelationUUID,
+			Action:           event.Action,
+			Success:          event.Success,
+			Error:            event.Error,
 		},
 		event.ProducedAt,
 		event.IdempotencyKey,
@@ -178,7 +181,7 @@ func (event AdviceApplicationAppliedEvent) ToProducerEvent() ProducerEvent {
 	)
 }
 
-// AdviceApplicationEvaluatedEvent records actions planned in observe mode.
+// AdviceApplicationEvaluatedEvent records planned actions or observed restart progress.
 type AdviceApplicationEvaluatedEvent struct {
 	// Generation identifies the Advice generation captured during this operation.
 	Generation int64
@@ -201,10 +204,14 @@ type AdviceApplicationEvaluatedEvent struct {
 	// CorrelationUUID identifies the durable recovery sequence, or the Advice ID
 	// when recovery context is unavailable.
 	CorrelationUUID string
-	// Outcome describes the observe-mode evaluation result.
+	// Outcome describes the evaluation result.
 	Outcome string
 	// PlannedActions lists scheduler actions in evaluation order.
 	PlannedActions []string
+	// RestartObservations explains restart steps established without a command.
+	RestartObservations []string
+	// SuccessorAttempt identifies the intended successor of a staged restart.
+	SuccessorAttempt *int32
 	// ProducedAt is when the controller completed the evaluation.
 	ProducedAt time.Time
 	// IdempotencyKey identifies this producer event across delivery retries.
@@ -219,12 +226,14 @@ func (event AdviceApplicationEvaluatedEvent) ToProducerEvent() ProducerEvent {
 		AdviceApplicationEvaluated,
 		AdviceApplicationEvaluatedPayload{
 			Generation: event.Generation, RecoverySequenceID: event.RecoverySequenceID, TraceID: event.TraceID, SpanID: event.SpanID,
-			AdviceID:        event.HeimdallJobID,
-			JobID:           event.JobID,
-			AttemptIndex:    event.AttemptIndex,
-			CorrelationUUID: event.CorrelationUUID,
-			Outcome:         event.Outcome,
-			PlannedActions:  slices.Clone(event.PlannedActions),
+			AdviceID:            event.HeimdallJobID,
+			JobID:               event.JobID,
+			AttemptIndex:        event.AttemptIndex,
+			CorrelationUUID:     event.CorrelationUUID,
+			Outcome:             event.Outcome,
+			PlannedActions:      slices.Clone(event.PlannedActions),
+			RestartObservations: slices.Clone(event.RestartObservations),
+			SuccessorAttempt:    event.SuccessorAttempt,
 		},
 		event.ProducedAt,
 		event.IdempotencyKey,
@@ -291,6 +300,10 @@ type AdviceReconciliationConvergedEvent struct {
 	AttemptIndex int32
 	// Generation identifies the terminal Advice generation.
 	Generation int64
+	// RecoverySequenceID identifies the backend-owned sequence when available.
+	RecoverySequenceID string
+	// SuccessorAttempt identifies the intended successor of a staged restart.
+	SuccessorAttempt *int32
 	// Reason explains why fresh scheduler state proved convergence.
 	Reason string
 	// ProducedAt is when the terminal scheduler observation was made.
@@ -306,11 +319,13 @@ func (event AdviceReconciliationConvergedEvent) ToProducerEvent() ProducerEvent 
 		ProducerSlurmAdvisorController,
 		AdviceReconciliationConverged,
 		AdviceReconciliationConvergedPayload{
-			AdviceID:     event.HeimdallJobID,
-			JobID:        event.JobID,
-			AttemptIndex: event.AttemptIndex,
-			Generation:   event.Generation,
-			Reason:       event.Reason,
+			AdviceID:           event.HeimdallJobID,
+			JobID:              event.JobID,
+			AttemptIndex:       event.AttemptIndex,
+			Generation:         event.Generation,
+			RecoverySequenceID: event.RecoverySequenceID,
+			SuccessorAttempt:   event.SuccessorAttempt,
+			Reason:             event.Reason,
 		},
 		event.ProducedAt,
 		event.IdempotencyKey,
@@ -327,6 +342,10 @@ type AdviceReconciliationAbandonedEvent struct {
 	AttemptIndex int32
 	// Generation identifies the terminal Advice generation.
 	Generation int64
+	// RecoverySequenceID identifies the backend-owned sequence when available.
+	RecoverySequenceID string
+	// SuccessorAttempt identifies the intended successor of a staged restart.
+	SuccessorAttempt *int32
 	// Reason explains why the Advice generation can no longer converge.
 	Reason string
 	// ProducedAt is when the terminal scheduler or policy observation was made.
@@ -342,11 +361,13 @@ func (event AdviceReconciliationAbandonedEvent) ToProducerEvent() ProducerEvent 
 		ProducerSlurmAdvisorController,
 		AdviceReconciliationAbandoned,
 		AdviceReconciliationAbandonedPayload{
-			AdviceID:     event.HeimdallJobID,
-			JobID:        event.JobID,
-			AttemptIndex: event.AttemptIndex,
-			Generation:   event.Generation,
-			Reason:       event.Reason,
+			AdviceID:           event.HeimdallJobID,
+			JobID:              event.JobID,
+			AttemptIndex:       event.AttemptIndex,
+			Generation:         event.Generation,
+			RecoverySequenceID: event.RecoverySequenceID,
+			SuccessorAttempt:   event.SuccessorAttempt,
+			Reason:             event.Reason,
 		},
 		event.ProducedAt,
 		event.IdempotencyKey,
@@ -437,6 +458,8 @@ type AdviceSchedulerActionCompletedPayload struct {
 	JobID string `json:"job_id"`
 	// AttemptIndex identifies the Advice's source attempt.
 	AttemptIndex int32 `json:"attempt_index"`
+	// SuccessorAttempt identifies the intended successor of a staged restart.
+	SuccessorAttempt *int32 `json:"successor_attempt,omitempty"`
 	// CorrelationUUID identifies the durable recovery sequence, or the Advice ID
 	// when recovery context is unavailable.
 	CorrelationUUID string `json:"correlation_uuid,omitempty"`
@@ -473,7 +496,7 @@ type AdviceApplicationAppliedPayload struct {
 	CorrelationUUID string `json:"correlation_uuid,omitempty"`
 }
 
-// AdviceApplicationEvaluatedPayload describes actions planned in observe mode.
+// AdviceApplicationEvaluatedPayload describes planned actions or observed restart progress.
 type AdviceApplicationEvaluatedPayload struct {
 	// Generation identifies the Advice generation captured during this operation.
 	Generation int64 `json:"generation,omitempty"`
@@ -496,10 +519,14 @@ type AdviceApplicationEvaluatedPayload struct {
 	// CorrelationUUID identifies the durable recovery sequence, or the Advice ID
 	// when recovery context is unavailable.
 	CorrelationUUID string `json:"correlation_uuid,omitempty"`
-	// Outcome describes the observe-mode evaluation result.
+	// Outcome describes the evaluation result.
 	Outcome string `json:"outcome"`
 	// PlannedActions lists scheduler actions in evaluation order.
 	PlannedActions []string `json:"planned_actions"`
+	// RestartObservations explains restart steps established without a command.
+	RestartObservations []string `json:"restart_observations,omitempty"`
+	// SuccessorAttempt identifies the intended successor of a staged restart.
+	SuccessorAttempt *int32 `json:"successor_attempt,omitempty"`
 }
 
 // AdviceApplicationFailedPayload describes a failed Advice application.
@@ -539,6 +566,10 @@ type AdviceReconciliationConvergedPayload struct {
 	AttemptIndex int32 `json:"attempt_index"`
 	// Generation identifies the terminal Advice generation.
 	Generation int64 `json:"generation"`
+	// RecoverySequenceID identifies the backend-owned sequence when available.
+	RecoverySequenceID string `json:"recovery_sequence_id,omitempty"`
+	// SuccessorAttempt identifies the intended successor of a staged restart.
+	SuccessorAttempt *int32 `json:"successor_attempt,omitempty"`
 	// Reason is the stable machine-readable convergence reason.
 	Reason string `json:"reason"`
 }
@@ -553,6 +584,10 @@ type AdviceReconciliationAbandonedPayload struct {
 	AttemptIndex int32 `json:"attempt_index"`
 	// Generation identifies the terminal Advice generation.
 	Generation int64 `json:"generation"`
+	// RecoverySequenceID identifies the backend-owned sequence when available.
+	RecoverySequenceID string `json:"recovery_sequence_id,omitempty"`
+	// SuccessorAttempt identifies the intended successor of a staged restart.
+	SuccessorAttempt *int32 `json:"successor_attempt,omitempty"`
 	// Reason is the stable machine-readable abandonment reason.
 	Reason string `json:"reason"`
 }

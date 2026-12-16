@@ -38,6 +38,7 @@ from recovery_libs.storage.base import BaseStorage, RecoveryStorageException
 from recovery_libs.storage.dataclass import (
     AdviceRecord,
     DagDependency,
+    DagDependencyActionStatus,
     SlurmJobExecutionRecord,
     SlurmJobFinalStates,
     SlurmJobNonFinalStates,
@@ -78,6 +79,7 @@ def persist_advice_record(
     *,
     audit_reason: str | None = None,
     issue_merge: AdviceIssueMerge = AdviceIssueMerge.REPLACE,
+    finalize_restart: bool = False,
 ) -> UpsertAdviceResult:
     """Persist and audit Advice under its durable recovery trace context.
 
@@ -89,6 +91,7 @@ def persist_advice_record(
         issue_merge: How storage combines the record's Issues with the stored Issues
             while it holds the row lock. Internal writers that build the record from an
             earlier read must merge, so they keep Issues written by concurrent writers.
+        finalize_restart: Complete a provisional restart with a matched FAST result.
 
     Returns:
         The persisted record, whether it was created, and its prior value.
@@ -162,7 +165,8 @@ def persist_advice_record(
         attributes=attributes,
     ) as span:
         try:
-            result = storage.upsert_advice(advice_record, issue_merge=issue_merge)
+            upsert_options = {"finalize_restart": True} if finalize_restart else {}
+            result = storage.upsert_advice(advice_record, issue_merge=issue_merge, **upsert_options)
             audit_advice_upsert(
                 result,
                 audit_buffer,
@@ -602,6 +606,8 @@ def create_terminal_advice_for_job(
     audit_reason: str | None = None,
     status: SlurmJobExecutionStatus | None = None,
     anomaly_attribution: AnomalyAttributionResult | None = None,
+    finalized: bool | None = None,
+    finalize_restart: bool = False,
     exclusion_stickiness_enabled: bool = False,
     get_previous_attempt: GetPreviousAttemptStatus | None = None,
     on_advice_persisted: AdvicePersistedCallback | None = None,
@@ -609,9 +615,23 @@ def create_terminal_advice_for_job(
 ) -> JobTerminalAdvice | None:
     """Build and persist terminal advice, recording its cause once per job attempt.
 
+    ``finalized`` sets the incoming recommendation's field. Use ``False`` to
+    authorize a held restart while FAST attribution is pending, ``True`` for a
+    complete recommendation, or ``None`` to leave the field unspecified.
+
+    ``finalize_restart`` tells storage that the write carries a matching FAST
+    result. With ``finalized=None``, storage checks the current row under lock
+    and sets the field to ``True`` if a visible, unfinalized restart already
+    exists. If the result creates the Advice first, the field stays unset
+    and the controller uses legacy single-step reconciliation.
+
     The causal Issue is intentionally retained even for a scheduler-originated
     terminal decision: DAG descendants use it as durable provenance when they
     are cancelled because of this parent.
+
+    A staged restart write that leaves the generation unchanged returns
+    ``None`` and skips the post-persist callback. No new scheduler instruction
+    was issued, even if the upsert added evidence to the existing revision.
     """
     try:
         existing_advice = _read_existing_advice_for_terminal_event(
@@ -630,6 +650,7 @@ def create_terminal_advice_for_job(
             exclusion_stickiness_enabled=exclusion_stickiness_enabled,
             get_previous_attempt=get_previous_attempt,
         )
+        advice_payload.advice.finalized = finalized
         # Stamp scheduler=slurm so the controller treats JM-authored advice as owned
         # even before it registers the job. TODO(multi-scheduler): derive per-job / drop
         # once ordering is fixed -- see TD-20260706-advice-scheduler-metadata-hardcoded-slurm.
@@ -667,7 +688,7 @@ def create_terminal_advice_for_job(
                     advice_payload.id,
                     extra={"advice_id": advice_payload.id, "error": str(error)},
                 )
-        upsert_result = persist_advice_record(
+        persisted, _, old_record = persist_advice_record(
             storage,
             audit_buffer,
             http_to_storage_advice(advice_payload),
@@ -675,9 +696,16 @@ def create_terminal_advice_for_job(
             # The payload's Issues come from an unlocked read. Keep Issues that a
             # concurrent watcher event committed after that read.
             issue_merge=AdviceIssueMerge.UNION,
+            finalize_restart=finalize_restart,
         )
+        if (
+            old_record is not None
+            and (finalized is False or old_record.restart_provisional_generation is not None)
+            and persisted.generation == old_record.generation
+        ):
+            return None
         if on_advice_persisted is not None:
-            on_advice_persisted(upsert_result[0], terminal_advice.value)
+            on_advice_persisted(persisted, terminal_advice.value)
         return terminal_advice
     except Exception as error:
         logger.exception(
@@ -697,20 +725,27 @@ def maybe_persist_requeue_terminal_advice(
     on_persisted: TerminalAdviceCallback | None = None,
     on_advice_persisted: AdvicePersistedCallback | None = None,
     allow_explicit_dag_abort: bool = False,
+    provisional_restart: bool = False,
+    effective_final_state: str | None = None,
     on_advice_ready: AdviceReadyCallback | None = None,
 ) -> None:
-    """Write USER_CANCELED or MAX_REQUEUE_REACHED Advice from observed job state.
+    """Apply cancellation, retry limits, and provisional restart to a committed attempt.
 
     ``allow_explicit_dag_abort`` preserves cancellation/stop intent for a DAG
     parent that may be referenced by a child registered after this observation.
     """
     status = storage_to_http_job_status(job_record)
-    existing_record = _read_terminated_advice(
-        storage,
-        job_id=status.job_id,
-        job_attempt_index=status.job_attempt_index,
-    )
-    if existing_record is not None:
+    observed_failure = effective_final_state == SlurmJobFinalStates.FAILED.value
+    if effective_final_state is not None:
+        status.state = effective_final_state
+    if observed_failure:
+        # Slurm may report failure during COMPLETING while the public job view
+        # still carries the scheduler-neutral nonfinal state.
+        # Preserve failure provenance in Advice if sacct later reports the source
+        # attempt as REQUEUED before the missing-anomaly fallback runs.
+        status.scheduler_metadata = {**(status.scheduler_metadata or {}), "slurm_state": status.state}
+    existing_record = storage.read_advice_by_job(job_id=status.job_id, attempt_index=status.job_attempt_index)
+    if existing_record is not None and existing_record.advice_state == AdviceState.TERMINATED.value:
         if on_advice_persisted is not None:
             on_advice_persisted(existing_record, None)
         return
@@ -739,6 +774,38 @@ def maybe_persist_requeue_terminal_advice(
     if not is_requeue_managed:
         return
 
+    if (
+        existing_record is not None
+        and existing_record.advice_state == AdviceState.RESTARTED.value
+        and (provisional_restart or existing_record.finalized is not None)
+    ):
+        # The existing decision already applied those limits to N. Observing
+        # N as REQUEUED must not count its failure again for that same decision.
+        return
+
+    if provisional_restart:
+        if status.state == SlurmJobFinalStates.REQUEUED.value:
+            return
+        latest = storage.read_job_record(job_id=job_record.job_id)
+        if (
+            latest is None
+            or latest.job_attempt_index != job_record.job_attempt_index
+            or latest.attribution_request_emitted
+        ):
+            # A previously claimed request cannot be dispatched again. Leave
+            # its result to the existing attribution-first path.
+            return
+        if status.job_attempt_index == 0 and job_record.aps_spec and job_record.aps_spec.dag_dependencies:
+            _, blocked = storage.read_dag_dependencies(
+                dependent_job_id=job_record.job_id,
+                action_statuses=[
+                    state.value for state in DagDependencyActionStatus if state != DagDependencyActionStatus.SUCCESSFUL
+                ],
+                limit=1,
+            )
+            if blocked or (not observed_failure and status.state not in ("RUNNING", "COMPLETING", "COMPLETED")):
+                return
+
     requeue_limit_reached, requeue_reason = check_max_requeue_reached(
         status,
         system_requeue_config=system_requeue_config,
@@ -758,6 +825,19 @@ def maybe_persist_requeue_terminal_advice(
         )
         if written is not None and on_persisted is not None:
             on_persisted(job_record, written)
+    elif provisional_restart:
+        create_terminal_advice_for_job(
+            storage,
+            audit_buffer=audit_buffer,
+            job_id=job_record.job_id,
+            job_attempt_index=job_record.job_attempt_index,
+            terminal_advice=JobTerminalAdvice.JOB_RELEASED,
+            audit_reason="RESTART_AUTHORIZED_WAITING_FOR_FAST_ATTRIBUTION",
+            status=status,
+            finalized=False,
+            on_advice_persisted=on_advice_persisted,
+            on_advice_ready=on_advice_ready,
+        )
 
 
 def maybe_persist_job_released_terminal_advice_from_attribution(
@@ -769,6 +849,7 @@ def maybe_persist_job_released_terminal_advice_from_attribution(
     get_previous_attempt: GetPreviousAttemptStatus,
     system_requeue_config: SystemRequeueConfig,
     get_jobs: GetJobsBatch,
+    recovery_sequence_id: str | None = None,
     on_persisted: TerminalAdviceCallback | None = None,
     on_advice_persisted: AdvicePersistedCallback | None = None,
     on_advice_ready: AdviceReadyCallback | None = None,
@@ -799,12 +880,8 @@ def maybe_persist_job_released_terminal_advice_from_attribution(
     # cancel, requeue limit, DAG-parent termination). Terminated Advice is
     # sticky, so writing JOB_RELEASED (Restarted) would only be rejected by
     # storage; skip it, matching the requeue path.
-    existing_record = _read_terminated_advice(
-        storage,
-        job_id=attribution.job_id,
-        job_attempt_index=attribution.job_attempt_index,
-    )
-    if existing_record is not None:
+    existing_record = storage.read_advice_by_job(job_id=attribution.job_id, attempt_index=attribution.job_attempt_index)
+    if existing_record is not None and existing_record.advice_state == AdviceState.TERMINATED.value:
         logger.info(
             "Skipping attribution-driven terminal advice: attempt already has Terminated advice",
             extra={"job_id": attribution.job_id, "job_attempt_index": attribution.job_attempt_index},
@@ -813,12 +890,45 @@ def maybe_persist_job_released_terminal_advice_from_attribution(
             on_advice_persisted(existing_record, None)
         return
 
-    status = storage_to_http_job_status(job_record)
-    requeue_limit_reached, requeue_reason = check_max_requeue_reached(
-        status,
-        system_requeue_config=system_requeue_config,
-        get_jobs=get_jobs,
+    # The direct ADI request is claimed once per source attempt. It may
+    # process more than one anomaly, so match against the stored attempt
+    # rather than only the trigger that originally authorized the restart.
+    matches_request = bool(
+        job_record.attribution_request_emitted
+        and any(
+            str(anomaly.uuid or "") == str(attribution.anomaly_uuid or "")
+            and anomaly.anomaly_type == attribution.anomaly_type
+            for anomaly in job_record.anomalies or []
+        )
+        and (
+            recovery_sequence_id is None
+            or existing_record is None
+            or existing_record.recovery_sequence_id is None
+            or str(existing_record.recovery_sequence_id) == recovery_sequence_id
+        )
     )
+    provisional = existing_record is not None and existing_record.finalized is False
+    if provisional:
+        if not matches_request:
+            return
+        # The authorization was already evaluated before requeue. Late state
+        # changes such as REQUEUED are evidence of execution of that decision.
+        requeue_limit_reached = False
+        requeue_reason = (
+            "FAST_ATTRIBUTION_FINALIZED"
+            if any(attribution.node_attributions.values()) or any(attribution.global_attributions.values())
+            else "FAST_ATTRIBUTION_FINALIZED_WITH_EMPTY_RESULT"
+        )
+    else:
+        if existing_record is not None and existing_record.finalized is True:
+            return
+        requeue_limit_reached, requeue_reason = check_max_requeue_reached(
+            storage_to_http_job_status(job_record),
+            system_requeue_config=system_requeue_config,
+            get_jobs=get_jobs,
+        )
+
+    status = storage_to_http_job_status(job_record)
     terminal_advice = JobTerminalAdvice.MAX_REQUEUE_REACHED if requeue_limit_reached else JobTerminalAdvice.JOB_RELEASED
     written = create_terminal_advice_for_job(
         storage,
@@ -829,6 +939,7 @@ def maybe_persist_job_released_terminal_advice_from_attribution(
         audit_reason=requeue_reason,
         status=status,
         anomaly_attribution=attribution,
+        finalize_restart=matches_request and terminal_advice is JobTerminalAdvice.JOB_RELEASED,
         exclusion_stickiness_enabled=exclusion_stickiness_enabled,
         get_previous_attempt=get_previous_attempt,
         on_advice_persisted=on_advice_persisted,

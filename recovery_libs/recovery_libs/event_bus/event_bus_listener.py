@@ -4,6 +4,7 @@
 import time
 from queue import Full, Queue
 from threading import Thread
+from typing import cast
 
 import pika
 from pika.exceptions import (
@@ -96,13 +97,12 @@ class EventBusListener:
                         vhost=self.config.vhost,
                     )
                 # https://pika.readthedocs.io/en/stable/examples/blocking_consumer_generator.html
-                for message in self.channel.consume(self.config.queue_name, inactivity_timeout=1):
+                for method, properties, body in self.channel.consume(self.config.queue_name, inactivity_timeout=1):
                     if self._is_interrupted:
                         logger.info("Interrupted, exiting RMQ thread")
                         break
-                    if not all(message):
-                        continue  # we get (None, None, None) when the inactivity timeout is reached
-                    method, properties, body = message
+                    if method is None or properties is None or not body:
+                        continue  # Pika yields (None, None, None) on inactivity timeout.
                     self.callback_func(method, properties, body)  # needs to ack the message
 
                 self.channel.cancel()
@@ -149,7 +149,8 @@ class EventBusListener:
             )
             self.errors_counter.inc()
         finally:
-            self.channel.basic_ack(method.delivery_tag)
+            # The broker supplies an integer tag on every decoded delivery.
+            self.channel.basic_ack(cast(int, method.delivery_tag))
 
     def start_consuming(self) -> None:
         self.consumer_thread.start()

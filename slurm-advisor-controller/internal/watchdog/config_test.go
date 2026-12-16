@@ -46,6 +46,9 @@ func TestWatchdogConfigDefaultsDoNotRequireHeimdallEndpoint(t *testing.T) {
 	if cfg.VersionedSqueueJSON {
 		t.Fatal("VersionedSqueueJSON = true, want false")
 	}
+	if cfg.StreamSqueueJSON {
+		t.Fatal("StreamSqueueJSON = true, want false: streaming is opt-in")
+	}
 	if cfg.LogLevel != "info" {
 		t.Fatalf("LogLevel = %q, want info", cfg.LogLevel)
 	}
@@ -76,6 +79,7 @@ func TestWatchdogConfigLoadsDedicatedEnvironment(t *testing.T) {
 		"SLURM_WATCHDOG_ENVIRONMENT_PATTERN":           "customer/*",
 		"SLURM_WATCHDOG_PARTITION_ALLOWLIST":           "gpu, debug, gpu",
 		"SLURM_WATCHDOG_VERSIONED_SQUEUE_JSON":         "true",
+		"SLURM_WATCHDOG_STREAM_SQUEUE_JSON":            "true",
 		"SLURM_WATCHDOG_LOG_LEVEL":                     " DEBUG ",
 		"SLURM_WATCHDOG_METRICS_ENABLED":               "false",
 		"SLURM_WATCHDOG_METRICS_ADDR":                  "127.0.0.1:19091",
@@ -111,6 +115,9 @@ func TestWatchdogConfigLoadsDedicatedEnvironment(t *testing.T) {
 	}
 	if cfg.EnvironmentPattern != "customer/*" {
 		t.Fatalf("EnvironmentPattern = %q, want customer/*", cfg.EnvironmentPattern)
+	}
+	if !cfg.StreamSqueueJSON {
+		t.Fatal("StreamSqueueJSON = false, want true when SLURM_WATCHDOG_STREAM_SQUEUE_JSON=true")
 	}
 	if !cfg.VersionedSqueueJSON || cfg.LogLevel != "debug" || cfg.MetricsEnabled || cfg.MetricsAddr != "127.0.0.1:19091" {
 		t.Fatalf("other config = versioned:%t log:%q metrics:%t addr:%q",
@@ -300,6 +307,7 @@ func clearWatchdogEnv(t *testing.T) {
 		"SLURM_WATCHDOG_PARTITION_ALLOWLIST",
 		"SLURM_WATCHDOG_USER_ALLOWLIST",
 		"SLURM_WATCHDOG_VERSIONED_SQUEUE_JSON",
+		"SLURM_WATCHDOG_STREAM_SQUEUE_JSON",
 		"SLURM_WATCHDOG_LOG_LEVEL",
 		"SLURM_WATCHDOG_METRICS_ENABLED",
 		"SLURM_WATCHDOG_METRICS_ADDR",

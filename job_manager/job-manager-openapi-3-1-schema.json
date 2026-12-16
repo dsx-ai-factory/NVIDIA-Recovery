@@ -2087,6 +2087,18 @@
                             }
                         ]
                     },
+                    "finalized": {
+                        "anyOf": [
+                            {
+                                "type": "boolean"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Finalized",
+                        "description": "Whether the recommendation is complete. Omission preserves legacy finalized behavior."
+                    },
                     "nodeConstraints": {
                         "anyOf": [
                             {

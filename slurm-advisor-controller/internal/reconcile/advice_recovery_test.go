@@ -15,6 +15,136 @@ import (
 	"go.uber.org/mock/gomock"
 )
 
+func TestStagedRestartWaitsForFinalizedAdvice(t *testing.T) {
+	ctx := context.Background()
+	mutator := newMockJobMutator(t)
+	client := &fakeControllerClient{}
+	controller := Controller{ActionExecutor: mutator, HeimdallClient: client}
+	advice := newAdvice(t, adviceFixture{
+		adviceID: "restart", jobID: "123", attemptIndex: 2,
+		state: adviceState(pb.AdviceState_ADVICE_STATE_RESTARTED),
+	})
+	finalized := false
+	advice.Generation = 1
+	advice.Advice.Finalized = &finalized
+	source := cluster.JobExecutionRecord{JobID: "123", AttemptIndex: 2, State: cluster.JobStateRunning}
+	successor := cluster.JobExecutionRecord{JobID: "123", AttemptIndex: 3, State: cluster.JobStatePending, Held: true}
+	reconcile := func(job cluster.JobExecutionRecord, wantErr error) {
+		t.Helper()
+		if _, err := reconcileAdviceFixture(&controller, ctx, advice, job, cluster.JobModeAct, nil); !errors.Is(err, wantErr) {
+			t.Fatalf("reconcile generation %d, attempt %d: %v, want %v", advice.Generation, job.AttemptIndex, err, wantErr)
+		}
+	}
+
+	mutator.EXPECT().JobRequeueHold(gomock.Any(), source.JobID).Return(nil)
+	reconcile(source, nil)
+	reconcile(successor, nil)
+	if len(client.statusUpdates) != 0 {
+		t.Fatalf("provisional restart recorded terminal status: %v", client.statusUpdates)
+	}
+
+	finalized = true
+	advice.Generation = 2
+	advice.Advice.NodeConstraints = &pb.NodeConstraints{Exclusions: []string{"node-1"}}
+	unavailable := errors.New("temporary scheduler failure")
+	mutator.EXPECT().JobNodeUpdate(gomock.Any(), successor.JobID, []string{"node-1"}, nil, 0).Return(unavailable)
+	reconcile(successor, unavailable)
+	gomock.InOrder(
+		mutator.EXPECT().JobNodeUpdate(gomock.Any(), successor.JobID, []string{"node-1"}, nil, 0).Return(nil),
+		mutator.EXPECT().JobRelease(gomock.Any(), successor.JobID).Return(nil),
+	)
+	reconcile(successor, nil)
+	if len(client.statusUpdates) != 0 {
+		t.Fatalf("command success recorded as observed convergence: %v", client.statusUpdates)
+	}
+
+	successor.Held = false
+	successor.State = cluster.JobStateRunning
+	successor.NodeConstraints.Exclusions = []string{"node-1"}
+	reconcile(successor, nil)
+	if len(client.statusUpdates) != 1 {
+		t.Fatalf("status updates = %v, want one", client.statusUpdates)
+	}
+	status := client.statusUpdates[0].Status
+	if status.GetObservedGeneration() != 2 || status.GetDisposition() != pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_CONVERGED {
+		t.Fatalf("status = %v, want generation 2 converged", status)
+	}
+}
+
+func TestFinalizedRestartFirstObservation(t *testing.T) {
+	for _, fenced := range []bool{false, true} {
+		name := "permits requeue before successor"
+		if fenced {
+			name = "rejected provisional requeue cannot be revived"
+		}
+		t.Run(name, func(t *testing.T) {
+			mutator := newMockJobMutator(t)
+			controller := Controller{ActionExecutor: mutator}
+			advice := newAdvice(t, adviceFixture{
+				adviceID: "restart", jobID: "123", attemptIndex: 2,
+				state: adviceState(pb.AdviceState_ADVICE_STATE_RESTARTED),
+			})
+			finalized := true
+			advice.Generation = 2
+			advice.Advice.Finalized = &finalized
+			if fenced {
+				advice.ReconciliationStatus = &pb.AdviceReconciliationStatus{
+					ObservedGeneration: 2,
+					Disposition:        pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_PENDING,
+					Reason:             pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED,
+				}
+			} else {
+				mutator.EXPECT().JobRequeueHold(gomock.Any(), "123").Return(nil)
+			}
+
+			source := cluster.JobExecutionRecord{JobID: "123", AttemptIndex: 2, State: cluster.JobStateFailed}
+			result, err := reconcileAdviceFixture(&controller, context.Background(), advice, source, cluster.JobModeAct, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fenced {
+				if len(result.TerminalOutcomes) != 1 ||
+					result.TerminalOutcomes[0].Reason != pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED {
+					t.Fatalf("outcomes = %v, want abandonment with original reason", result.TerminalOutcomes)
+				}
+				return
+			}
+			if len(result.TerminalOutcomes) != 0 {
+				t.Fatalf("outcomes = %v, want a wait for the exact successor", result.TerminalOutcomes)
+			}
+
+			successor := cluster.JobExecutionRecord{JobID: "123", AttemptIndex: 3, State: cluster.JobStatePending, Held: true}
+			mutator.EXPECT().JobRelease(gomock.Any(), successor.JobID).Return(nil)
+			if _, err := reconcileAdviceFixture(&controller, context.Background(), advice, successor, cluster.JobModeAct, nil); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestFinalizedRestartCanFinishObservedSuccessorAfterProvisionalExpiry(t *testing.T) {
+	mutator := newMockJobMutator(t)
+	controller := Controller{ActionExecutor: mutator}
+	advice := newAdvice(t, adviceFixture{
+		adviceID: "restart", jobID: "123", attemptIndex: 2,
+		state: adviceState(pb.AdviceState_ADVICE_STATE_RESTARTED),
+	})
+	finalized := true
+	advice.Generation = 2
+	advice.Advice.Finalized = &finalized
+	advice.ReconciliationStatus = &pb.AdviceReconciliationStatus{
+		ObservedGeneration: 2,
+		Disposition:        pb.AdviceReconciliationDisposition_ADVICE_RECONCILIATION_DISPOSITION_PENDING,
+		Reason:             pb.AdviceReconciliationReason_ADVICE_RECONCILIATION_REASON_ADVICE_EXPIRED,
+	}
+	successor := cluster.JobExecutionRecord{JobID: "123", AttemptIndex: 3, State: cluster.JobStatePending, Held: true}
+	mutator.EXPECT().JobRelease(gomock.Any(), successor.JobID).Return(nil)
+	result, err := reconcileAdviceFixture(&controller, context.Background(), advice, successor, cluster.JobModeAct, nil)
+	if err != nil || len(result.TerminalOutcomes) != 0 {
+		t.Fatalf("reconcile = (%v, %v), want release followed by scheduler observation", result.TerminalOutcomes, err)
+	}
+}
+
 // A published failure must wait for policy-bearing Advice even after it leaves
 // discovery. Restart Advice rediscovers it; termination leaves the failure final.
 func TestControllerWaitsForDelayedRecoveryAdvice(t *testing.T) {

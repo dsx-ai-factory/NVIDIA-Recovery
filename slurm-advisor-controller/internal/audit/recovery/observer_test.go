@@ -51,6 +51,32 @@ func TestObserverEmitsPlannedAdviceApplication(t *testing.T) {
 	}
 }
 
+func TestObserverAuditsWaitForFASTOnce(t *testing.T) {
+	t.Parallel()
+	sink := &recordingSink{}
+	observer := NewObserver(sink)
+	successor := int32(3)
+	observation := reconcile.AdviceApplicationObservation{
+		AdviceID: "advice-123", JobID: "123", AttemptIndex: 2, Generation: 1,
+		Outcome:             reconcile.AdviceApplicationOutcomeApplied,
+		SuccessorAttempt:    &successor,
+		RecoverySequenceID:  "sequence-123",
+		RestartObservations: []string{"requeue_already_observed", "waiting_for_fast_attribution"},
+	}
+	observer.ObserveAdviceApplication(observation)
+	observer.ObserveAdviceApplication(observation)
+
+	if len(sink.events) != 1 || sink.events[0].EventType != audit.AdviceApplicationEvaluated {
+		t.Fatalf("events = %v, want one staged recovery evaluation", sink.events)
+	}
+	payload := sink.events[0].Payload.(audit.AdviceApplicationEvaluatedPayload)
+	if payload.Generation != 1 || payload.RecoverySequenceID != "sequence-123" ||
+		payload.SuccessorAttempt == nil || *payload.SuccessorAttempt != 3 || payload.Outcome != "observed" ||
+		cmp.Diff(observation.RestartObservations, payload.RestartObservations) != "" {
+		t.Fatalf("payload = %+v, want correlated FAST-wait observation", payload)
+	}
+}
+
 func TestObserverEmitsChangedPlannedEvaluations(t *testing.T) {
 	t.Parallel()
 	baseline := reconcile.AdviceApplicationObservation{

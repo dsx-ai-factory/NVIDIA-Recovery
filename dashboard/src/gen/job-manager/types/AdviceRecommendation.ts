@@ -9,7 +9,7 @@ import type { NodeConstraints } from './NodeConstraints'
  * @description Represents the recommendation portion of advice.
  *
  * This model is compatible with the NVIDIA Recovery Advice CRD and matches the Go client schema.
- * @example {"nodeConstraints":{"exclusions":["exclusions","exclusions"],"inclusions":["inclusions","inclusions"]},"state":"Restarted"}
+ * @example {"finalized":true,"nodeConstraints":{"exclusions":["exclusions","exclusions"],"inclusions":["inclusions","inclusions"]},"state":"Restarted"}
  * @type object
  */
 export interface AdviceRecommendation {
@@ -20,6 +20,7 @@ export interface AdviceRecommendation {
    * @type string | undefined
    */
   state?: AdviceStateKey;
+  finalized?: boolean | null;
   /**
    * @description Contains scheduling constraints for a job.
    *

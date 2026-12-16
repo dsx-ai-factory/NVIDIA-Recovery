@@ -1,5 +1,6 @@
-> External contributions are welcome. Non-maintainer CI requires a CODEOWNER
-> maintainer to comment `/ok to test <full-current-head-sha>`.
+> External contributions are welcome. If your PR requires manual CI approval,
+> a CODEOWNER maintainer must comment `/ok to test <full-current-head-sha>`.
+> See the [CI approval guide](https://github.com/dsx-ai-factory/NVIDIA-Recovery/blob/main/CONTRIBUTING.md#ci-approval) for eligibility.
 
 ## Summary
 

@@ -220,6 +220,21 @@ def _audit_event(event_type: str, payload: dict) -> AuditEventBase:
             id="advice application evaluated",
         ),
         pytest.param(
+            "advice_application_evaluated",
+            {
+                "advice_id": "advice-1",
+                "job_id": "12345",
+                "attempt_index": 2,
+                "outcome": "observed",
+                "planned_actions": [],
+                "restart_observations": ["requeue_already_observed", "waiting_for_fast_attribution"],
+            },
+            "Advice evaluated",
+            "Requeue already observed. Waiting for FAST attribution",
+            AuditEventHumanSummaryGranularityClass.COARSE,
+            id="advice waiting for attribution",
+        ),
+        pytest.param(
             "advice_application_failed",
             {
                 "advice_id": "advice-1",

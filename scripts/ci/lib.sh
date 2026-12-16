@@ -99,7 +99,8 @@ ci_go_packages() {
     printf '%s\n' \
         "api-gateway" \
         "advice-operator" \
-        "slurm-advisor-controller"
+        "slurm-advisor-controller" \
+        "kubernetes-job-controller"
 }
 
 ci_go_package_dir() {
@@ -107,6 +108,7 @@ ci_go_package_dir() {
         api-gateway) echo "api-gateway" ;;
         advice-operator) echo "advice-operator" ;;
         slurm-advisor-controller) echo "slurm-advisor-controller" ;;
+        kubernetes-job-controller) echo "kubernetes-job-controller" ;;
         workload-map) echo "tests/workload_map" ;;
         *)
             echo "unsupported Go package: $1" >&2
