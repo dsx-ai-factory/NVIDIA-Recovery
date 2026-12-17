@@ -17,10 +17,15 @@ Pipeline under test (identical to ``test_golden_message.py``):
       -> ``AnomalyProcessor._sanitize_attribution_result``            (Policy side)
 """
 
+import json
+from unittest.mock import MagicMock, patch
+
 import golden_fixtures
 import pytest
 from anomaly_detection_isolator.anomaly_processor import AnomalyProcessor
 from anomaly_detection_isolator.result_builder import build_attribution_result
+from attribution_adapter.fact_client import FACTClient
+from nvidia_attribution_client.models.attribution_response_v2 import AttributionResponseV2
 from recovery_libs.schema.event_type import EventType
 from recovery_libs.storage.node_events import ErrorAttributionType, ExclusionType
 
@@ -56,46 +61,56 @@ _FACT_RESPONSE = golden_fixtures._v2_case(
 )
 
 
-# A running job with no node-bound symptom. Its straggler digest flags a rank on "node2".
+# NVIDIA Attribution v2 body for a running job with no node-bound symptom. Its straggler digest flags a rank on
+# "node2".
 _STRAGGLER_SYMPTOM = "Straggler (Megatron Pattern)"
-_STRAGGLER_FACT_RESPONSE = golden_fixtures._v2_case(
-    "Pass",
-    "Not Applicable",
-    {
-        "running without error": [
-            {
-                "type": "ResourcelessSource",
-                "status": "bad",
-                "source": {
-                    "observation_id": 1,
-                    "source": "slurm_info",
-                    "pos": None,
-                    "line": "",
-                    "rule": "r",
-                    "time": None,
-                },
-            }
-        ]
-    },
-)
-_STRAGGLER_FACT_RESPONSE.collectors = {
-    "megatron_straggler": {
-        "node2": {
-            "pattern": "Megatron Pattern",
-            "rank_scores": [{"rank": 5, "score": 213.46}],
-            "sources": [
-                {
-                    "observation_id": 1,
-                    "source": "applog",
-                    "pos": 1,
-                    "line": "^^^^ Bottom 2 Ranks with lowest  Etpt(TF): 213.46/5/node2, 287.92/1/node1,",
-                    "rule": "r",
-                    "time": "2026-01-01T00:30:00Z",
-                }
-            ],
-        }
-    }
+_SLURM_INFO_SRC = {
+    "observation_id": 1,
+    "source": "slurm_info",
+    "pos": None,
+    "line": "",
+    "rule": "r",
+    "time": None,
 }
+_STRAGGLER_V2_BODY = {
+    "model_type": "AttributionResponseV2",
+    "verdict": {
+        "attribution_outcome": "Pass",
+        "terminal_states": ["Pass"],
+        "detail": "Not Applicable",
+        "root_symptom": {"symptom": "running without error", "source": _SLURM_INFO_SRC},
+    },
+    "symptoms": {
+        "running without error": [{"type": "ResourcelessSource", "status": "bad", "source": _SLURM_INFO_SRC}],
+    },
+    "observation_context": [1],
+    "collectors": {
+        "megatron_straggler": {
+            "node2": {
+                "pattern": "Megatron Pattern",
+                "rank_scores": [{"rank": 5, "score": 213.46}],
+                "sources": [
+                    {
+                        "observation_id": 1,
+                        "source": "applog",
+                        "pos": 1,
+                        "line": "^^^^ Bottom 2 Ranks with lowest  Etpt(TF): 213.46/5/node2, 287.92/1/node1,",
+                        "rule": "r",
+                        "time": "2026-01-01T00:30:00Z",
+                    }
+                ],
+            }
+        }
+    },
+}
+
+
+def _get_attribution(body: dict) -> AttributionResponseV2:
+    """Decode ``body`` as the adapter does, through ``FACTClient.get_attribution``."""
+    settings = MagicMock(fact_url="http://fact.test", fact_http_timeout_seconds=30)
+    with patch("attribution_adapter.fact_client.requests.get") as mock_get:
+        mock_get.return_value = MagicMock(ok=True, status_code=200, text=json.dumps(body))
+        return FACTClient(settings).get_attribution("att-1")
 
 
 def _run_pipeline(
@@ -201,13 +216,13 @@ def test_straggler_node_exclusion_follows_the_symptom_lists(isolated, non_isolat
     """A straggler node from NVIDIA Attribution's collector digest is excluded by the same symptom-driven policy."""
     settings = golden_fixtures.capture_settings_with(isolated=isolated, non_isolated=non_isolated)
 
-    exclusions = _run_pipeline(settings, _STRAGGLER_FACT_RESPONSE, EventType.STRAGGLER.value)
+    exclusions = _run_pipeline(settings, _get_attribution(_STRAGGLER_V2_BODY), EventType.STRAGGLER.value)
 
     assert exclusions == {"node2": expected}
 
 
 def test_straggler_digest_excludes_no_node_for_a_crash():
     """The straggler digest names a node only for a STRAGGLER anomaly."""
-    exclusions = _run_pipeline(golden_fixtures.capture_settings(), _STRAGGLER_FACT_RESPONSE)
+    exclusions = _run_pipeline(golden_fixtures.capture_settings(), _get_attribution(_STRAGGLER_V2_BODY))
 
     assert exclusions == {}
