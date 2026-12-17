@@ -497,10 +497,14 @@ def post_jobs(
             # legacy producers.
             if job.heimdall_job_id not in (None, generate_heimdall_job_id(job.job_id, job.job_attempt_index)):
                 raise RecoveryStorageInputValidationError("Kubernetes attempt UUID does not match job identity")
-            # Discovery reports evidence only. Neither an implicit nor a
-            # supplied policy may enable recovery for it; unknown fields stay
-            # unset instead of receiving legacy placeholders.
-            job.aps_spec = None
+            # Discovery reports evidence only. A supplied policy never enables
+            # recovery for it; unknown fields stay unset instead of receiving
+            # legacy placeholders. Only an explicit true in this Job Manager's
+            # own configuration opts discovered attempts into restart Advice.
+            restart_advice = job_manager.config["service"].get("kubernetes_discovery_restart_advice_enabled")  # type: ignore[union-attr]
+            job.aps_spec = (
+                ApsSlurmJobSpec(auto_resume_mode=AutoResumeModeEnum.REQUEUE) if restart_advice is True else None
+            )
             # Discovery publishes complete node snapshots, but Gateway omits an
             # empty list. Treat the omission as removal of every node rather
             # than as a partial update that preserves stored nodes.
@@ -1889,6 +1893,26 @@ def validate_service_config(config: dict[str, Any]) -> None:
             "'anomaly_queue_delivery_retry_delay_secs' must be greater than 0 when Advice management is enabled "
             "so transiently blocked attribution results can be retried safely."
         )
+
+    # Restart Advice for a discovered attempt is written only by Advice
+    # management, held until FAST attribution finalizes it. Without any of
+    # these settings, the setting either does nothing or leaves a held restart
+    # unfinalized forever.
+    if service_config.get("kubernetes_discovery_restart_advice_enabled") is True:
+        missing = [
+            name
+            for name in (
+                "advice_management_enabled",
+                "adi_attribution_request_emit_enabled",
+                "adi_kubernetes_rank_estimate_enabled",
+            )
+            if service_config.get(name) is not True
+        ]
+        if missing:
+            raise RuntimeError(
+                f"'kubernetes_discovery_restart_advice_enabled' requires {', '.join(repr(name) for name in missing)}: "
+                "restart Advice for discovered Kubernetes attempts is finalized only by attribution."
+            )
 
     if (
         (system_max_requeue_times := service_config.get("system_max_requeue_times"))

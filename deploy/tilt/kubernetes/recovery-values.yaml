@@ -1,0 +1,74 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Development-only overlay for the opt-in recovery stack of the direct
+# Kubernetes Kind profile. Applied after scripts/ci/e2e/values/stack-local.yaml
+# and deploy/tilt/services/attribution/stack-values.yaml. It reads Pod and node
+# logs from this profile's Loki in recovery-dev and enables restart Advice for
+# discovered Kubernetes attempts. Nothing in this profile applies that Advice.
+
+global:
+  log_query:
+    providers:
+      loki:
+        application:
+          url: http://loki-gateway.recovery-dev.svc.cluster.local
+        system:
+          url: http://loki-gateway.recovery-dev.svc.cluster.local
+        queries:
+          watcher:
+            # Enrolled Pod stdout collected by alloy-values.yaml.
+            query_prefix: '{appName="kubernetes-app-log"}'
+          attribution:
+            # Enrolled Pod stdout, in the same placeholder syntax as the Slurm
+            # attribution overlay's template.
+            application: >-
+              {{appName='kubernetes-app-log', job_id='{}'}}
+            # Node syslog collected by alloy-node-syslog-values.yaml. The
+            # epilogue template stays as the Slurm attribution overlay sets it.
+            system: "{component='journal'}"
+
+job-manager:
+  service_config:
+    # Accept the attribution adapter's rank estimate for discovered attempts
+    # and give them a requeue spec, so FAST attribution can finalize restart
+    # Advice. Both default to false. Discovery publishes no GPU count, so the
+    # adapter assigns fact_default_ranks_per_node (8) contiguous ranks to each
+    # allocated node in order.
+    adi_kubernetes_rank_estimate_enabled: true
+    kubernetes_discovery_restart_advice_enabled: true
+
+watcher:
+  config:
+    # No-output hang detection (HANGNOOUTPUT) is disabled for Kubernetes
+    # workloads pending qualification of current-attempt source membership and
+    # stale-source rejection: its timers bucket by job and Pod-UID file identity
+    # and are not yet shown to discard a previous attempt's or a replaced Pod's
+    # silence.
+    anomaly_workflows:
+      noprogress:
+        enabled: false
+    datasources:
+      log_query_policy:
+        # Collector labels carry the job ID but no attempt or file name, and
+        # Watcher drops records without a file identity. Keep job_id and use
+        # the Pod UID as the record's file identity. Watcher then stamps the
+        # attempt from Job Manager's latest attempt whose execution window
+        # contains the source timestamp, and Job Manager binds by that explicit
+        # attempt. Its own time-window fallback applies only when Watcher
+        # could not resolve one; discovered attempts have no log paths.
+        label_remapping_enabled: true
+        label_remapping:
+          simple:
+            job_id: job_id
+          composite:
+            - attribute: log.file.name
+              template: "{pod_uid}"
+              labels: [pod_uid]
+            - attribute: log.file.path
+              template: "{pod_uid}"
+              labels: [pod_uid]
+
+# The dashboard is not part of this profile.
+dashboard:
+  enabled: false

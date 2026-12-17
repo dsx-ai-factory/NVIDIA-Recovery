@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Applied by recovery.Tiltfile only with ATTRIBUTION_BUILD_PLATFORM=linux/arm64.
+# arm64 attribution is unqualified: this lifts the charts' amd64 node selector
+# for local functional testing on arm64 hosts only. amd64 remains the default
+# and authoritative platform.
+attribution-adapter:
+  nodeSelector:
+    kubernetes.io/arch: null
+
+attribution-service:
+  nodeSelector:
+    kubernetes.io/arch: null

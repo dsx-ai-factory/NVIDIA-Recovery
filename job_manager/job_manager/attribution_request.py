@@ -60,6 +60,7 @@ def emit_attribution_request_if_needed(
     enabled: bool,
     straggler_enabled: bool,
     recovery_context_provider: Callable[[], Context | None] | None = None,
+    kubernetes_rank_estimate_enabled: bool = False,
 ) -> bool:
     """Emit a AttributionRequest event to ADI for an anomalous attempt, exactly once.
 
@@ -69,6 +70,12 @@ def emit_attribution_request_if_needed(
     anomaly, claim lost, or publish failed). The claim is taken before publishing so a
     retry cannot double-emit; a publish failure after a won claim is surfaced via a
     dedicated metric rather than retried, to keep at-most-once semantics.
+
+    Direct Kubernetes observations are skipped unless
+    ``kubernetes_rank_estimate_enabled`` accepts the attribution adapter's
+    rank estimate in place of a qualified rank mapping. With no GPU count
+    published, the adapter assigns ``fact_default_ranks_per_node`` contiguous
+    ranks to each allocated node.
     """
     if not enabled or publisher is None:
         return False
@@ -79,7 +86,7 @@ def emit_attribution_request_if_needed(
             "no ADI-processable anomaly."
         )
         return False
-    if is_direct_kubernetes_observation(record.scheduler_metadata):
+    if not kubernetes_rank_estimate_enabled and is_direct_kubernetes_observation(record.scheduler_metadata):
         # Kubernetes node membership carries no qualified global-rank mapping,
         # so rank-sensitive attribution would mislead. Skip before the claim:
         # the anomaly stays recorded and attribution can run once qualified.

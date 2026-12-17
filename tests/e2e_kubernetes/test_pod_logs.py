@@ -9,19 +9,16 @@ import subprocess
 import time
 from datetime import datetime
 from urllib.parse import urlencode
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
-
-JOB_ID_LABEL = "recovery.nvidia.com/job-id"
+from e2e_harness.kubernetes import JOB_ID_LABEL, OwnedCluster
 
 
 @pytest.fixture
-def kubectl() -> list[str]:
-    """Scope commands to the test wrapper's owned Kind cluster."""
-    context = os.environ["LAUNCHER_KUBERNETES_JOBSET_CONTEXT"]
-    namespace = os.environ.get("LAUNCHER_KUBERNETES_JOBSET_NAMESPACE", "recovery-dev")
-    return ["kubectl", "--context", context, "-n", namespace, "--request-timeout=15s"]
+def kubectl(owned_cluster: OwnedCluster) -> list[str]:
+    """Scope commands to the test wrapper's verified owned Kind cluster and workload namespace."""
+    return owned_cluster.argv(namespace=os.environ.get("LAUNCHER_KUBERNETES_JOBSET_NAMESPACE", "recovery-dev"))
 
 
 def worker(line: str) -> dict:
@@ -55,6 +52,44 @@ def test_enrolled_pod_stdout_reaches_loki(kubectl: list[str]) -> None:
         assert_pod_log(kubectl, pod_name, job_id, marker, line)
     finally:
         subprocess.run([*kubectl, "delete", "pod", pod_name, "--ignore-not-found", "--wait=false"], check=True)
+
+
+@pytest.mark.recovery_stack
+def test_jobset_enrollment_reaches_loki(kubectl: list[str]) -> None:
+    """Follow the UUID from workload CREATE admission through the Pod and Loki."""
+    name = f"admission-log-{uuid4().hex[:12]}"
+    marker = f"enrollment-smoke-{uuid4()}"
+    jobset = {
+        "apiVersion": "jobset.x-k8s.io/v1alpha2",
+        "kind": "JobSet",
+        "metadata": {"name": name, "labels": {"recovery.nvidia.com/enabled": "true"}},
+        "spec": {
+            "replicatedJobs": [
+                {"name": "workers", "replicas": 1, "template": {"spec": {"template": {"spec": worker(marker)}}}}
+            ]
+        },
+    }
+    admitted = json.loads(
+        subprocess.check_output([*kubectl, "create", "-f", "-", "-o", "json"], input=json.dumps(jobset), text=True)
+    )
+    try:
+        job_id = admitted["metadata"].get("labels", {}).get(JOB_ID_LABEL)
+        assert job_id, "enrollment did not stamp the JobSet job ID"
+        assert str(UUID(job_id)) == job_id
+        template = admitted["spec"]["replicatedJobs"][0]["template"]["spec"]["template"]
+        assert template["metadata"]["labels"][JOB_ID_LABEL] == job_id
+        selector = f"jobset.sigs.k8s.io/jobset-name={name}"
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            pods = json.loads(subprocess.check_output([*kubectl, "get", "pods", "-l", selector, "-o", "json"]))
+            if pods["items"]:
+                assert len(pods["items"]) == 1
+                assert_pod_log(kubectl, pods["items"][0]["metadata"]["name"], job_id, marker, marker)
+                return
+            time.sleep(1)
+        pytest.fail(f"JobSet {name} did not create a worker Pod")
+    finally:
+        subprocess.run([*kubectl, "delete", "jobset", name, "--ignore-not-found", "--wait=false"], check=True)
 
 
 def assert_pod_log(kubectl: list[str], pod_name: str, job_id: str, marker: str, line: str) -> None:

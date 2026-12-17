@@ -699,6 +699,7 @@ class JobManager:
             enabled=attribution_enabled,
             straggler_enabled=self.config["service"].get("adi_straggler_emit_enabled", False),
             recovery_context_provider=lambda: self._recovery_context_for_attribution(record),
+            kubernetes_rank_estimate_enabled=self._is_kubernetes_rank_estimate_enabled(),
         )
         return application_intention_result
 
@@ -728,6 +729,7 @@ class JobManager:
             allow_explicit_dag_abort=self._is_dag_support_enabled(),
             provisional_restart=True,
             effective_final_state=effective_final,
+            kubernetes_restart_advice_enabled=self._is_kubernetes_restart_advice_enabled(),
         )
 
     def _recovery_context_for_attribution(self, record: SlurmJobExecutionRecord) -> Context | None:
@@ -928,6 +930,23 @@ class JobManager:
     def _is_advice_management_enabled(self) -> bool:
         """Return whether JM advice management (terminal advice persistence) is enabled."""
         return self.config["service"].get("advice_management_enabled", False)
+
+    def _is_kubernetes_rank_estimate_enabled(self) -> bool:
+        """Whether attribution may use the adapter's rank estimate for discovered Kubernetes attempts."""
+        return self.config["service"].get("adi_kubernetes_rank_estimate_enabled") is True
+
+    def _is_kubernetes_restart_advice_enabled(self) -> bool:
+        """Whether new restart decisions may be made for discovered Kubernetes attempts.
+
+        Callers read this when they decide, not from the stored job: a requeue
+        spec stored while the setting was on stays stored after it is turned
+        off. Both settings are required because only attribution finalizes the
+        held restart.
+        """
+        return (
+            self.config["service"].get("kubernetes_discovery_restart_advice_enabled") is True
+            and self._is_kubernetes_rank_estimate_enabled()
+        )
 
     def _is_exclusion_node_stickiness_enabled(self) -> bool:
         return self.config["service"].get("exclusion_node_stickiness_enabled", True)
@@ -1243,6 +1262,7 @@ class JobManager:
                             on_persisted=self._maybe_send_recovery_notification,
                             on_advice_persisted=self.propagate_terminated_advice_for_dag_dependents,
                             on_advice_ready=self._begin_sequence_for_advice,
+                            kubernetes_restart_advice_enabled=self._is_kubernetes_restart_advice_enabled(),
                         )
 
                     span.set_status(StatusCode.OK)
@@ -1727,6 +1747,7 @@ class JobManager:
                 on_persisted=self._maybe_send_recovery_notification,
                 on_advice_persisted=self.propagate_terminated_advice_for_dag_dependents,
                 on_advice_ready=self._begin_sequence_for_advice,
+                kubernetes_restart_advice_enabled=self._is_kubernetes_restart_advice_enabled(),
             )
 
     def _register_dag_dependencies(

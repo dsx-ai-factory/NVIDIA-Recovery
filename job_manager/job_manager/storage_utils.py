@@ -10,12 +10,13 @@ from typing import Any
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 from pydantic import ValidationError
-from recovery_libs.advice import build_terminal_advice, check_max_requeue_reached, ensure_slurm_scheduler_metadata
+from recovery_libs.advice import build_terminal_advice, check_max_requeue_reached, ensure_advice_scheduler_metadata
 from recovery_libs.audit import AuditBuffer, ProducerEvent
 from recovery_libs.schema.anomaly_isolator.attribution import AnomalyAttributionResult
 from recovery_libs.schema.aps_spec.spec import AutoResumeModeEnum
 from recovery_libs.schema.event_type import EventType
 from recovery_libs.schema.job_manager.job_identity import generate_heimdall_job_id
+from recovery_libs.schema.job_manager.kubernetes_identity import is_direct_kubernetes_observation
 from recovery_libs.schema.job_manager.models import (
     Advice,
     AdviceRecommendation,
@@ -652,9 +653,10 @@ def create_terminal_advice_for_job(
         )
         advice_payload.advice.finalized = finalized
         # Stamp scheduler=slurm so the controller treats JM-authored advice as owned
-        # even before it registers the job. TODO(multi-scheduler): derive per-job / drop
-        # once ordering is fixed -- see TD-20260706-advice-scheduler-metadata-hardcoded-slurm.
-        advice_payload.scheduler_metadata = ensure_slurm_scheduler_metadata(advice_payload.scheduler_metadata)
+        # even before it registers the job; discovered Kubernetes attempts keep their
+        # own scheduler. TODO(multi-scheduler): derive per-job / drop once ordering is
+        # fixed -- see TD-20260706-advice-scheduler-metadata-hardcoded-slurm.
+        advice_payload.scheduler_metadata = ensure_advice_scheduler_metadata(advice_payload.scheduler_metadata)
         if advice_payload.advice and advice_payload.advice.state == AdviceState.TERMINATED:
             terminal_reason_issue = Issue(
                 issue_type=terminal_advice.value,
@@ -728,11 +730,17 @@ def maybe_persist_requeue_terminal_advice(
     provisional_restart: bool = False,
     effective_final_state: str | None = None,
     on_advice_ready: AdviceReadyCallback | None = None,
+    kubernetes_restart_advice_enabled: bool = False,
 ) -> None:
     """Apply cancellation, retry limits, and provisional restart to a committed attempt.
 
     ``allow_explicit_dag_abort`` preserves cancellation/stop intent for a DAG
     parent that may be referenced by a child registered after this observation.
+
+    A discovered Kubernetes attempt is requeue-managed only while
+    ``kubernetes_restart_advice_enabled`` holds now. Its stored requeue spec
+    outlives turning the setting off, because a later upsert leaves the field
+    unset rather than clearing it.
     """
     status = storage_to_http_job_status(job_record)
     observed_failure = effective_final_state == SlurmJobFinalStates.FAILED.value
@@ -752,7 +760,7 @@ def maybe_persist_requeue_terminal_advice(
 
     is_requeue_managed = bool(
         job_record.aps_spec and job_record.aps_spec.auto_resume_mode == AutoResumeModeEnum.REQUEUE
-    )
+    ) and (kubernetes_restart_advice_enabled or not is_direct_kubernetes_observation(job_record.scheduler_metadata))
     is_explicit_abort = status.state == SlurmJobFinalStates.CANCELLED.value or (
         allow_explicit_dag_abort and status.state == SlurmJobFinalStates.STOPPED.value
     )
@@ -853,10 +861,13 @@ def maybe_persist_job_released_terminal_advice_from_attribution(
     on_persisted: TerminalAdviceCallback | None = None,
     on_advice_persisted: AdvicePersistedCallback | None = None,
     on_advice_ready: AdviceReadyCallback | None = None,
+    kubernetes_restart_advice_enabled: bool = False,
 ) -> None:
     """Write requeue terminal advice when attribution results are persisted.
 
-    Attempts that already hold Terminated Advice are left unchanged.
+    Attempts that already hold Terminated Advice are left unchanged. For a
+    discovered Kubernetes attempt, a result only finalizes a restart that was
+    already authorized unless ``kubernetes_restart_advice_enabled`` holds now.
     """
     if attribution.attribution_type == ErrorAttributionType.SLOW:
         logger.info("Anomaly attribution is produced with slow signals, skipping terminal advice persistence.")
@@ -908,6 +919,12 @@ def maybe_persist_job_released_terminal_advice_from_attribution(
         )
     )
     provisional = existing_record is not None and existing_record.finalized is False
+    if (
+        not provisional
+        and not kubernetes_restart_advice_enabled
+        and is_direct_kubernetes_observation(job_record.scheduler_metadata)
+    ):
+        return
     if provisional:
         if not matches_request:
             return
@@ -984,7 +1001,9 @@ def persist_dag_release_advice(
             advice=AdviceRecommendation(state=AdviceState.RELEASED, node_constraints=None),
         )
 
-    advice.scheduler_metadata = ensure_slurm_scheduler_metadata(advice.scheduler_metadata)
+    advice.scheduler_metadata = ensure_advice_scheduler_metadata(
+        advice.scheduler_metadata, job_metadata=job_record.scheduler_metadata
+    )
     if on_advice_ready is not None:
         try:
             recovery_context = on_advice_ready(advice)

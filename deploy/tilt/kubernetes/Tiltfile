@@ -54,3 +54,9 @@ k8s_resource(
     resource_deps=['jobset', 'mock-advice-gateway'],
     labels=['advice'],
 )
+
+# Opt-in enrollment, discovery, and recovery backend for the attribution
+# scenario. The default profile stays limited to workloads, logs, and the
+# Advice Operator mock.
+if os.environ.get('KUBERNETES_DEV_RECOVERY_STACK', '') != '':
+    include('./recovery.Tiltfile')
