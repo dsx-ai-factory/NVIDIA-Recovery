@@ -103,22 +103,37 @@ Watcher and attribution at this profile's Loki: Pod stdout for application
 logs, and node syslog for system logs. They also turn on two Job Manager
 settings that default to off:
 
-- `adi_kubernetes_rank_estimate_enabled` accepts the attribution adapter's
-  rank estimate for discovered attempts. Discovery publishes no GPU count, so
-  the adapter assigns `fact_default_ranks_per_node` (8) contiguous ranks to each
-  allocated node.
+- `adi_kubernetes_rank_estimate_enabled` explicitly enables attribution
+  requests for discovered attempts; it is off by default for this first
+  increment. Discovery publishes no GPU count, so the attribution adapter
+  always assigns `fact_default_ranks_per_node` (8) contiguous ranks to each
+  allocated node. Node-named signals, such as the node syslog Xid this E2E
+  injects, attribute from the log stream's node and do not depend on ranks.
+  Rank-named application signals can map to the wrong node when a node has
+  other than 8 GPUs, or when the allocated-node order differs from the
+  launcher's rank order.
 - `kubernetes_discovery_restart_advice_enabled` gives discovered attempts a
   requeue spec, so attribution can finalize restart Advice. Job Manager
   refuses to start with it unless Advice management, attribution request
   emission, and the rank estimate are also on.
 
-With both settings off, the default, discovered Kubernetes attempts still keep
-`scheduler=kubernetes` on any Advice Job Manager writes for them; Slurm
-ownership is stamped only on other attempts. With
-`kubernetes_discovery_restart_advice_enabled` on, discovered attempts that end
-are counted by Job Manager's `unexpected_early_stopp_requeue_jobs` gauge, like
-other requeue-managed attempts, because nothing restarts them. Use it only in
-this development stack.
+With both settings off, the default, the lifecycle recommendations Job
+Manager writes for discovered Kubernetes attempts, such as terminate or release
+Advice, keep `scheduler=kubernetes`, where Job Manager previously stamped
+`scheduler=slurm`. This is a behavior change with default settings. Lifecycle
+recommendations for other attempts are still stamped `scheduler=slurm`, and
+hidden issue-only Advice records still copy the attempt's scheduler metadata
+unchanged. With `kubernetes_discovery_restart_advice_enabled` on, discovered
+attempts that end can be counted by Job Manager's
+`unexpected_early_stopp_requeue_jobs` gauge, like other requeue-managed
+attempts, because nothing restarts them.
+
+`kubernetes_discovery_restart_advice_enabled` is off by default and intended
+for development and test stacks until a Kubernetes restart consumer and
+enrolled-policy checks exist; Job Manager does not enforce that. With it on,
+restart decisions neither evaluate the workload's enrolled restart budget nor
+verify its enrollment, so a workload with a zero restart budget or unverified
+enrollment can still receive restart Advice.
 
 Let held restarts finalize before turning these settings off. Turning them
 off stops new restart decisions, and a restart already held can still be

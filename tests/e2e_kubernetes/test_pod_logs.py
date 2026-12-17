@@ -5,38 +5,67 @@
 
 import json
 import os
-import subprocess
 import time
-from datetime import datetime
-from urllib.parse import urlencode
-from uuid import UUID, uuid4
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import uuid4
 
 import pytest
-from e2e_harness.kubernetes import JOB_ID_LABEL, OwnedCluster
+from e2e_harness.checks import job_state, single_node
+from e2e_harness.kubernetes import JOB_ID_LABEL, OwnedCluster, container_log_output, created_pod, ready_pod, rfc3339_ns
+from e2e_harness.kubernetes_recovery import enrolled, recovery_job_id
+from e2e_harness.recovery_client import LogsApi, RecoveryClient
+from recovery_libs.testing.launch.jobs import JobSpec, JobState
+from recovery_libs.testing.scenario import Check, Evidence, Run, Scenario, eventually
+from recovery_libs.testing.scenario_plugin import scenario
+
+NAMESPACE = os.environ.get("LAUNCHER_KUBERNETES_JOBSET_NAMESPACE", "recovery-dev")
+IMAGE = os.environ.get("KUBERNETES_SMOKE_IMAGE", "busybox:1.37.0")
 
 
-@pytest.fixture
-def kubectl(owned_cluster: OwnedCluster) -> list[str]:
-    """Scope commands to the test wrapper's verified owned Kind cluster and workload namespace."""
-    return owned_cluster.argv(namespace=os.environ.get("LAUNCHER_KUBERNETES_JOBSET_NAMESPACE", "recovery-dev"))
-
-
-def worker(line: str) -> dict:
+def worker_command(line: str) -> list[str]:
     """Emit one line and stay alive while the collector discovers the Pod."""
-    return {
-        "restartPolicy": "Never",
-        "containers": [
-            {
-                "name": "worker",
-                "image": os.environ.get("KUBERNETES_SMOKE_IMAGE", "busybox:1.37.0"),
-                "command": ["sh", "-c", 'echo "$1"; sleep 300', "log-smoke", line],
-            }
-        ],
-    }
+    return ["sh", "-c", 'echo "$1"; sleep 300', "log-smoke", line]
 
 
-def test_enrolled_pod_stdout_reaches_loki(kubectl: list[str]) -> None:
-    """Collect a labeled Pod's stdout without accepting identity from the body."""
+def runtime_line(output: str, line: str) -> tuple[int, str] | None:
+    """The source time and body of a container log that is exactly one timestamped `line` and its newline."""
+    timestamp, _, body = output.partition(" ")
+    return (rfc3339_ns(timestamp), body) if body == line + "\n" else None
+
+
+def in_loki(logs: LogsApi, *, job_id: str, marker: str, source_ns: int, body: str, pod: dict[str, Any]) -> Evidence:
+    """Loki holds the runtime's exact body at its exact source time, only under the Pod's own identity.
+
+    The query covers the source time's whole second, from the runtime clock alone: Loki returns entries at or after
+    `start` and before `end`. The raw response is compared because `decode_log_response` keeps only microseconds of
+    a Loki timestamp.
+    """
+    second = datetime.fromtimestamp(source_ns // 10**9, UTC)
+    response = logs.query(
+        labels={"appName": "kubernetes-app-log", "job_id": job_id},
+        contains=marker,
+        start=second.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        end=(second + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    ).json()
+    identities = [
+        {key: stream["stream"].get(key) for key in ("pod_uid", "container", "node_name")}
+        for stream in response["data"]["result"]
+        for entry in stream["values"]
+        if entry[:2] == [str(source_ns), body]
+    ]
+    expected = {"pod_uid": pod["metadata"]["uid"], "container": "worker", "node_name": pod["spec"]["nodeName"]}
+    return Evidence(
+        bool(identities) and all(identity == expected for identity in identities),
+        f"Loki entries at {source_ns} ns with the runtime body: {identities}; expected {expected}",
+    )
+
+
+def test_enrolled_pod_stdout_reaches_loki(owned_cluster: OwnedCluster, collected_logs: LogsApi) -> None:
+    """Collect a labeled Pod's stdout without accepting identity from the body.
+
+    The launcher cannot label a bare Pod, so this test creates one through the harness.
+    """
     job_id = str(uuid4())
     pod_name = f"log-smoke-{job_id}"
     marker = f"collector-smoke-{job_id}"
@@ -45,82 +74,75 @@ def test_enrolled_pod_stdout_reaches_loki(kubectl: list[str]) -> None:
         "apiVersion": "v1",
         "kind": "Pod",
         "metadata": {"name": pod_name, "labels": {JOB_ID_LABEL: job_id}},
-        "spec": worker(line),
+        "spec": {
+            "restartPolicy": "Never",
+            "containers": [{"name": "worker", "image": IMAGE, "command": worker_command(line)}],
+        },
     }
-    subprocess.run([*kubectl, "create", "-f", "-"], input=json.dumps(pod), text=True, check=True)
-    try:
-        assert_pod_log(kubectl, pod_name, job_id, marker, line)
-    finally:
-        subprocess.run([*kubectl, "delete", "pod", pod_name, "--ignore-not-found", "--wait=false"], check=True)
+    with created_pod(owned_cluster, pod, namespace=NAMESPACE):
+        observed = ready_pod(owned_cluster, namespace=NAMESPACE, name=pod_name)
+        assert observed["metadata"]["labels"][JOB_ID_LABEL] == job_id
+        output = container_log_output(owned_cluster, namespace=NAMESPACE, pod=pod_name, container="worker")
+        runtime = runtime_line(output, line)
+        assert runtime, f"runtime log is not exactly one line {line!r}: {output!r}"
+        source_ns, body = runtime
+        deadline = time.monotonic() + 60
+        while True:
+            evidence = in_loki(
+                collected_logs, job_id=job_id, marker=marker, source_ns=source_ns, body=body, pod=observed
+            )
+            if evidence.observed:
+                return
+            if time.monotonic() >= deadline:
+                raise AssertionError(evidence.summary)
+            time.sleep(1)
+
+
+def worker_ready(run: Run[RecoveryClient]) -> Evidence:
+    """The single worker Pod in the launcher's snapshot reports the Ready condition, as the bare-Pod test waits for."""
+    (pod,) = run.job.metadata["pods"]
+    ready = [c.get("status") for c in pod.get("status", {}).get("conditions", []) if c.get("type") == "Ready"]
+    return Evidence(ready == ["True"], f"Pod {pod['metadata']['name']} Ready condition: {ready}")
+
+
+def stdout_collected(cluster: OwnedCluster, marker: str) -> Check[RecoveryClient]:
+    """The JobSet's single worker Pod carries the admission job ID, and its one stdout line reached Loki exactly."""
+
+    def check(run: Run[RecoveryClient]) -> Evidence:
+        job_id = recovery_job_id(run.job) or ""
+        (pod,) = run.job.metadata["pods"]
+        labeled = pod["metadata"].get("labels", {}).get(JOB_ID_LABEL)
+        output = container_log_output(cluster, namespace=NAMESPACE, pod=pod["metadata"]["name"], container="worker")
+        runtime = runtime_line(output, marker)
+        if labeled != job_id or runtime is None:
+            return Evidence(False, f"Pod job ID {labeled} (expected {job_id}); runtime log {output!r}")
+        source_ns, body = runtime
+        return in_loki(
+            run.services.logs,
+            job_id=job_id,
+            marker=marker,
+            source_ns=source_ns,
+            body=body,
+            pod=pod,
+        )
+
+    return check
 
 
 @pytest.mark.recovery_stack
-def test_jobset_enrollment_reaches_loki(kubectl: list[str]) -> None:
-    """Follow the UUID from workload CREATE admission through the Pod and Loki."""
-    name = f"admission-log-{uuid4().hex[:12]}"
+@scenario
+def test_jobset_enrollment_reaches_loki(owned_cluster: OwnedCluster) -> Scenario[RecoveryClient]:
+    """Follow the UUID from enrollment admission through the Pod and Loki."""
     marker = f"enrollment-smoke-{uuid4()}"
-    jobset = {
-        "apiVersion": "jobset.x-k8s.io/v1alpha2",
-        "kind": "JobSet",
-        "metadata": {"name": name, "labels": {"recovery.nvidia.com/enabled": "true"}},
-        "spec": {
-            "replicatedJobs": [
-                {"name": "workers", "replicas": 1, "template": {"spec": {"template": {"spec": worker(marker)}}}}
-            ]
-        },
-    }
-    admitted = json.loads(
-        subprocess.check_output([*kubectl, "create", "-f", "-", "-o", "json"], input=json.dumps(jobset), text=True)
+    return Scenario(
+        name="Kubernetes enrollment reaches Loki",
+        job=JobSpec(
+            name="admission-log",
+            workload={"image": IMAGE, "command": worker_command(marker), "recovery_enrollment": True},
+        ),
+        stages=(
+            eventually("running on one node", job_state(JobState.RUNNING), single_node(), worker_ready, within=120),
+            eventually("enrolled at admission", enrolled, within=5),
+            eventually("stdout collected under the Pod's identity", stdout_collected(owned_cluster, marker), within=60),
+        ),
     )
-    try:
-        job_id = admitted["metadata"].get("labels", {}).get(JOB_ID_LABEL)
-        assert job_id, "enrollment did not stamp the JobSet job ID"
-        assert str(UUID(job_id)) == job_id
-        template = admitted["spec"]["replicatedJobs"][0]["template"]["spec"]["template"]
-        assert template["metadata"]["labels"][JOB_ID_LABEL] == job_id
-        selector = f"jobset.sigs.k8s.io/jobset-name={name}"
-        deadline = time.monotonic() + 120
-        while time.monotonic() < deadline:
-            pods = json.loads(subprocess.check_output([*kubectl, "get", "pods", "-l", selector, "-o", "json"]))
-            if pods["items"]:
-                assert len(pods["items"]) == 1
-                assert_pod_log(kubectl, pods["items"][0]["metadata"]["name"], job_id, marker, marker)
-                return
-            time.sleep(1)
-        pytest.fail(f"JobSet {name} did not create a worker Pod")
-    finally:
-        subprocess.run([*kubectl, "delete", "jobset", name, "--ignore-not-found", "--wait=false"], check=True)
-
-
-def assert_pod_log(kubectl: list[str], pod_name: str, job_id: str, marker: str, line: str) -> None:
-    """Compare the runtime log record and Pod identity with the Loki result."""
-    subprocess.run(
-        [*kubectl, "wait", "--for=condition=Ready", f"pod/{pod_name}", "--timeout=120s"],
-        check=True,
-    )
-    observed = json.loads(subprocess.check_output([*kubectl, "get", "pod", pod_name, "-o", "json"]))
-    assert observed["metadata"]["labels"][JOB_ID_LABEL] == job_id
-    log = subprocess.check_output([*kubectl, "logs", "--timestamps", pod_name], text=True)
-    timestamp, body = log.split(" ", 1)
-    assert body == line + "\n"
-    seconds, _, fraction = timestamp.rstrip("Z").partition(".")
-    source_ns = int(datetime.fromisoformat(seconds + "+00:00").timestamp()) * 10**9
-    source_ns += int(fraction.ljust(9, "0"))
-    query = urlencode(
-        {
-            "query": f'{{appName="kubernetes-app-log",job_id="{job_id}"}} |= "{marker}"',
-            "start": source_ns,
-        }
-    )
-    endpoint = "/api/v1/namespaces/recovery-dev/services/loki-gateway:http/proxy/loki/api/v1/query_range"
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline:
-        result = json.loads(subprocess.check_output([*kubectl, "get", "--raw", f"{endpoint}?{query}"]))
-        for stream in result["data"]["result"]:
-            if any(entry[:2] == [str(source_ns), body] for entry in stream["values"]):
-                assert stream["stream"]["pod_uid"] == observed["metadata"]["uid"]
-                assert stream["stream"]["container"] == "worker"
-                assert stream["stream"]["node_name"] == observed["spec"]["nodeName"]
-                return
-        time.sleep(1)
-    raise AssertionError(f"Loki did not return {marker!r} with source timestamp {timestamp}")

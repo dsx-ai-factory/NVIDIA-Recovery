@@ -14,7 +14,6 @@ from __future__ import annotations
 import os
 import uuid
 from collections.abc import Mapping
-from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -22,10 +21,11 @@ from e2e_harness import audit
 from e2e_harness.checks import audit_trail, hardware_attribution, job_state, single_node, watcher_anomaly
 from e2e_harness.faults import inject_kubernetes_node_syslog, release_kubernetes_workload
 from e2e_harness.kubernetes import JOB_ID_LABEL, REPOSITORY, OwnedCluster
+from e2e_harness.kubernetes_recovery import as_recovery_job, enrolled, recovery_job_id
 from e2e_harness.log_backend import decode_log_response
 from e2e_harness.recovery_client import RecoveryApiError, RecoveryClient
 from recovery_libs.schema.watcher.model import Event
-from recovery_libs.testing.launch.jobs import Job, JobSpec, JobState
+from recovery_libs.testing.launch.jobs import JobSpec, JobState
 from recovery_libs.testing.scenario import Check, Evidence, Run, Scenario, act, eventually
 from recovery_libs.testing.scenario_plugin import scenario
 
@@ -37,23 +37,6 @@ NAMESPACE = os.environ.get("LAUNCHER_KUBERNETES_JOBSET_NAMESPACE", "recovery-dev
 
 # The injected node fault is visible to every attempt on that node, so no other scenario may run beside it.
 pytestmark = [pytest.mark.recovery_stack, pytest.mark.exclusive]
-
-
-def recovery_job_id(job: Job) -> str | None:
-    """The job ID that enrollment admission stamped on the JobSet."""
-    return job.metadata.get("workload", {}).get("metadata", {}).get("labels", {}).get(JOB_ID_LABEL)
-
-
-def as_recovery_job(check: Check[RecoveryClient]) -> Check[RecoveryClient]:
-    """Run a shared Recovery check against the admission job ID instead of the launcher's object handle."""
-
-    def adapted(run: Run[RecoveryClient]) -> Evidence:
-        job_id = recovery_job_id(run.job)
-        if not job_id:
-            return Evidence(False, f"JobSet {run.job.name} carries no {JOB_ID_LABEL}")
-        return check(replace(run, jobs={**run.jobs, run.role: replace(run.job, job_id=job_id)}))
-
-    return adapted
 
 
 def worker_node(run: Run[RecoveryClient]) -> str:
@@ -76,15 +59,6 @@ def attempt_status(run: Run[RecoveryClient]) -> dict | None:
         if error.status_code == 404:
             return None
         raise
-
-
-def enrolled(run: Run[RecoveryClient]) -> Evidence:
-    """Admission stamped one canonical job UUID on the JobSet and its Pod template."""
-    job_id = recovery_job_id(run.job)
-    template = run.job.metadata["workload"]["spec"]["replicatedJobs"][0]["template"]["spec"]["template"]
-    template_id = template.get("metadata", {}).get("labels", {}).get(JOB_ID_LABEL)
-    canonical = job_id is not None and str(uuid.UUID(job_id)) == job_id
-    return Evidence(canonical and template_id == job_id, f"JobSet job ID {job_id}, Pod template job ID {template_id}")
 
 
 def discovered(run: Run[RecoveryClient]) -> Evidence:

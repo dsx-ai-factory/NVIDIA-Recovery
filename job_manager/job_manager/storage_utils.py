@@ -652,10 +652,11 @@ def create_terminal_advice_for_job(
             get_previous_attempt=get_previous_attempt,
         )
         advice_payload.advice.finalized = finalized
-        # Stamp scheduler=slurm so the controller treats JM-authored advice as owned
-        # even before it registers the job; discovered Kubernetes attempts keep their
-        # own scheduler. TODO(multi-scheduler): derive per-job / drop once ordering is
-        # fixed -- see TD-20260706-advice-scheduler-metadata-hardcoded-slurm.
+        # Name the owning scheduler so its controller treats JM-authored Advice as
+        # owned even before it registers the job. Ownership comes from the
+        # attempt's own scheduler metadata: attempts that discovery published
+        # directly, with a workload UID, keep scheduler=kubernetes, and other
+        # attempts are stamped scheduler=slurm.
         advice_payload.scheduler_metadata = ensure_advice_scheduler_metadata(advice_payload.scheduler_metadata)
         if advice_payload.advice and advice_payload.advice.state == AdviceState.TERMINATED:
             terminal_reason_issue = Issue(
