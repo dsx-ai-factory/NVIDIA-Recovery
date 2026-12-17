@@ -8,6 +8,35 @@
 # recovery-dev and Pod and node logs come from that namespace's Loki. The stack
 # stops at Advice: nothing here applies Advice to a workload.
 
+# When KUBERNETES_DEV_RECOVERY_STACK includes this file, refuse an unowned
+# cluster before it registers anything, including under a direct `tilt up`; a
+# failed Tiltfile load applies nothing, including ./Tiltfile's resources. Its
+# allow_k8s_contexts matches only a context name, and Tilt itself allows any
+# cluster it detects as Kind. owned-cluster.sh checks the ownership record
+# against the profile's own kubeconfig, but Tilt deploys through its own
+# kubeconfig, which it hands to local() as KUBECONFIG (possibly as a copy). So
+# also require Tilt's context to be the owned one, and the cluster identity
+# read through Tilt's kubeconfig to match the record.
+local(
+    ['bash', '-c', '\n'.join([
+        'source "$1" && require_owned_cluster || exit 1',
+        'expected="$(cat "$owned_state/owned")"',
+        'observed=""',
+        'if [[ "$2" == "$owned_context" ]]; then',
+        '  observed="$(kubectl --context "$2" --request-timeout=30s \\',
+        "    get namespace kube-system -o jsonpath='{.metadata.uid}')\" || observed=''",
+        'fi',
+        'if [[ "$2" != "$owned_context" || -z "$observed" || "$observed" != "$expected" ]]; then',
+        '  echo "Tilt does not target the owned cluster: KUBECONFIG=${KUBECONFIG:-<unset>}," \\',
+        '    "context ${2:-<none>} (want $owned_context), kube-system UID ${observed:-<unreadable>}" \\',
+        '    "(want $expected). Run deploy/tilt/kubernetes/dev.sh up." >&2',
+        '  exit 1',
+        'fi',
+    ]), 'owned-cluster', os.path.abspath('owned-cluster.sh'), k8s_context()],
+    quiet=True,
+    echo_off=True,
+)
+
 repo = '../../..'
 release = 'nvidia-recovery'
 namespace = 'nvidia-recovery'

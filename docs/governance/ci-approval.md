@@ -126,8 +126,12 @@ administrator verification. Credential cleanup and rotation are deferred.
 Runner isolation and environment controls cannot be established by YAML alone.
 
 The optional Kubernetes recovery E2E is also manual. It rejects any ref other
-than `main` or a copy-pr-bot `pull-request/<n>` branch, so it runs only heads
-already approved for CI. It builds Attribution from the public source and
+than `main` or a copy-pr-bot `pull-request/<n>` branch. That ref check only
+guards against accidental dispatch from another branch; it is not the approval
+boundary. The required boundary is the administrator checklist item above that
+protects `pull-request/*` so only copy-pr-bot can write those branches. That
+protection is not verified here, and until it is configured the ref check gives
+no approval guarantee. The lane builds Attribution from the public source and
 receives only the optional `BITNAMI_OCI_REGISTRY_MIRROR`, with no deploy key or
 environment.
 

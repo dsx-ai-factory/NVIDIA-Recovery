@@ -15,12 +15,15 @@ from typing import Any
 import pytest
 from e2e_harness.advice_operator import AdviceOperatorServices
 from e2e_harness.kubernetes import ClusterNotOwned, OwnedCluster, owned_cluster_from_environment
-from e2e_harness.recovery_client import RecoveryClient, ServiceUrls, open_recovery_client
+from e2e_harness.recovery_client import LogsApi, RecoveryClient, ServiceUrls, open_recovery_client, traced_http
 from recovery_libs.testing.kubernetes import port_forward
 from recovery_libs.testing.launch.jobs import Job, JobSpec
 from recovery_libs.testing.launch.kubernetes import KubectlJobSetClient
 from recovery_libs.testing.launch.launcher import Launcher, launcher_named
 from recovery_libs.testing.stack_lock import stack_access as hold_stack
+
+LOG_SERVICE = ("recovery-dev", "loki-gateway", 80)
+"""The namespace, Service, and port of the profile's Loki, which every profile deploys."""
 
 pytest_plugins = [
     "recovery_libs.testing.launch.pytest_plugin",
@@ -142,7 +145,7 @@ def recovery_services(owned_cluster: OwnedCluster) -> Iterator[RecoveryClient]:
         "job_manager": ("nvidia-recovery", "job-manager", 8080),
         "notifications": ("nvidia-recovery", "nvidia-recovery-notifications", 8080),
         "gateway": ("nvidia-recovery", "nvidia-recovery-api-gateway", 8080),
-        "logs": ("recovery-dev", "loki-gateway", 80),
+        "logs": LOG_SERVICE,
     }
     with ExitStack() as stack:
         urls = {
@@ -154,6 +157,17 @@ def recovery_services(owned_cluster: OwnedCluster) -> Iterator[RecoveryClient]:
         # No Slurm Advisor Controller runs in this profile and these scenarios never read it.
         with open_recovery_client(ServiceUrls(**urls, controller="http://127.0.0.1:9"), log_backend="loki") as client:
             yield client
+
+
+@pytest.fixture
+def collected_logs(owned_cluster: OwnedCluster) -> Iterator[LogsApi]:
+    """Read the profile's Loki through a loopback port-forward, for tests that need no recovery stack."""
+    namespace, service, port = LOG_SERVICE
+    with (
+        port_forward(namespace=namespace, service=service, port=port, kubeconfig=str(owned_cluster.kubeconfig)) as url,
+        traced_http(url, timeout=30.0) as http,
+    ):
+        yield LogsApi(http, backend="loki")
 
 
 @pytest.fixture

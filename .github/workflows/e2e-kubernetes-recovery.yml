@@ -3,10 +3,15 @@ name: Kubernetes recovery E2E
 # Opt-in, informational lane for the direct Kubernetes recovery stack
 # (deploy/tilt/kubernetes with KUBERNETES_DEV_RECOVERY_STACK). It is never a
 # required check and no other workflow calls it. Dispatch it manually from main
-# or from a copy-pr-bot mirror branch (pull-request/<number>), which carries only
-# heads that a maintainer or a trusted-bot rule already approved for CI. It uses
-# no private provider credentials; only the optional chart mirror the other E2E
-# lanes use. The attribution source is fetched from its public HTTPS URL.
+# or from a copy-pr-bot mirror branch (pull-request/<number>). The ref check
+# below only guards against accidental dispatch from another branch. The
+# required approval boundary is branch protection that lets only copy-pr-bot
+# write pull-request/*, an administrator checklist item in
+# docs/governance/ci-approval.md that is not verified there. Until it is
+# configured, the ref check gives no approval guarantee.
+# It uses no private provider credentials; only the optional chart mirror the
+# other E2E lanes use. The attribution source is fetched from its public HTTPS
+# URL.
 #
 # workflow_dispatch can dispatch this workflow only after this file exists on
 # the default branch. Draft pull requests are not mirrored to
@@ -130,12 +135,19 @@ jobs:
       - name: Tear down Kind cluster
         # dev.sh deletes only the cluster whose recorded identity matches, and
         # fails on an ownership conflict or a failed delete. A cluster that was
-        # never created is a successful no-op.
+        # never created is a successful no-op; a failed cluster listing fails.
         if: always()
         run: |
-          if [[ ! -e "deploy/tilt/tmp/$KUBERNETES_DEV_CLUSTER/owned" ]] &&
-            ! kind get clusters | grep -Fxq "$KUBERNETES_DEV_CLUSTER"; then
-            echo "Cluster $KUBERNETES_DEV_CLUSTER was never created; nothing to tear down"
-            exit 0
+          if [[ ! -e "deploy/tilt/tmp/$KUBERNETES_DEV_CLUSTER/owned" ]]; then
+            # Only a successful listing can show the cluster is absent; a
+            # failed one must not read as "never created".
+            if ! clusters="$(kind get clusters)"; then
+              echo "Could not list Kind clusters; cannot confirm $KUBERNETES_DEV_CLUSTER is absent" >&2
+              exit 1
+            fi
+            if ! grep -Fxq "$KUBERNETES_DEV_CLUSTER" <<<"$clusters"; then
+              echo "Cluster $KUBERNETES_DEV_CLUSTER was never created; nothing to tear down"
+              exit 0
+            fi
           fi
           make dev-k8s-down

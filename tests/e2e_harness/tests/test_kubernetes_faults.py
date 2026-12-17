@@ -23,7 +23,7 @@ class InjectorCluster:
     def kubectl(self, *args: str, **_: Any) -> subprocess.CompletedProcess[str]:
         """Succeed for creation, fail the readiness wait, and raise `cleanup_error` for deletion."""
         if args[0] == "wait":
-            raise subprocess.CalledProcessError(1, ["kubectl", *args], stderr="pod never succeeded")
+            raise RuntimeError("kubectl wait failed: pod never succeeded")
         if args[0] == "delete":
             raise self.cleanup_error
         return subprocess.CompletedProcess(["kubectl", *args], 0, "", "")
@@ -43,9 +43,8 @@ def test_injector_cleanup_failure_is_a_note_on_the_original_error(cleanup_error:
     )
     run: Any = SimpleNamespace(job=SimpleNamespace(nodes=("worker-1",)))
 
-    with pytest.raises(subprocess.CalledProcessError) as raised:
+    with pytest.raises(RuntimeError, match="kubectl wait failed: pod never succeeded") as raised:
         action(run)
 
     # The original failure propagates unchanged, and the cleanup failure is reported on it.
-    assert raised.value.stderr == "pod never succeeded"
     assert getattr(raised.value, "__notes__", None)
