@@ -1080,6 +1080,53 @@ class TestJobManager(unittest.TestCase):
                     self.assertEqual(advice_at_dispatch, [])
                     storage.upsert_advice.assert_not_called()
 
+    def test_discovered_attempt_holds_restart_only_with_kubernetes_settings(self):
+        """A Watcher crash on a discovered attempt holds Kubernetes-owned restart Advice before attribution.
+
+        The record's requeue spec was stored while the settings were on. Turning them off must stop new
+        decisions for an anomaly that arrives before rediscovery, and the rank-estimate setting alone controls
+        whether attribution is requested.
+        """
+        self._config["service"]["advice_management_enabled"] = True
+        self._config["service"]["adi_attribution_request_emit_enabled"] = True
+        storage = self._job_manager.storage
+        storage.read_application_intention.return_value = None
+        storage.upsert_advice.side_effect = lambda advice, **_: (advice, True, None)
+        storage.read_job_records.return_value = ([], 0)
+        storage.claim_attribution_request_emission.return_value = True
+        publisher = self._job_manager.adi_attribution_request_publisher.publish_message
+
+        for restart_advice, rank_estimate in ((True, True), (False, True), (False, False), (True, False)):
+            with self.subTest(restart_advice=restart_advice, rank_estimate=rank_estimate):
+                self._config["service"]["kubernetes_discovery_restart_advice_enabled"] = restart_advice
+                self._config["service"]["adi_kubernetes_rank_estimate_enabled"] = rank_estimate
+                record = create_example_slurm_job_record(state="RUNNING", auto_resume_mode=AutoResumeModeEnum.REQUEUE)
+                record.scheduler_metadata = {"scheduler": "kubernetes", "workload_uid": "object-uid"}
+                watcher_event = create_example_anomaly(EventType.CRASH)
+                anomaly = JobAnomaly(
+                    anomaly_type=EventType.CRASH,
+                    timestamp=datetime.now(UTC),
+                    uuid=watcher_event.attributes.uuid,
+                    original_watcher_anomaly_event=watcher_event.model_dump_json(),
+                )
+                record.anomalies = [anomaly]
+                storage.read_job_record.return_value = record
+                storage.update_job_record.return_value = UpdateJobResult(updated_record=record, old_record=record)
+                storage.upsert_advice.reset_mock()
+                publisher.reset_mock()
+
+                self._job_manager.persist_job_anomaly(record, anomaly)
+
+                held = [call.args[0] for call in storage.upsert_advice.call_args_list]
+                if restart_advice and rank_estimate:
+                    self.assertEqual(len(held), 1)
+                    self.assertEqual(held[0].advice_state, AdviceState.RESTARTED.value)
+                    self.assertIs(held[0].finalized, False)
+                    self.assertEqual(held[0].scheduler_metadata["scheduler"], "kubernetes")
+                else:
+                    self.assertEqual(held, [])
+                self.assertEqual(publisher.called, rank_estimate)
+
     def test_attribution_emission_reconciles_application_cancellation_first(self):
         """A pending application cancellation prevents a restart sequence from starting."""
         record = create_example_slurm_job_record(state="FAILED")

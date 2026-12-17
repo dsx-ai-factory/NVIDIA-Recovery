@@ -41,6 +41,24 @@ service_config:
   advice_management_enabled: true
   adi_attribution_request_emit_enabled: true
   adi_straggler_emit_enabled: false
+  # Direct Kubernetes attempts have no qualified global-rank mapping. Keep
+  # attribution off for them unless the attribution adapter's estimate is
+  # acceptable: with no GPU count published, it assigns
+  # fact_default_ranks_per_node (8) contiguous ranks to each allocated node.
+  adi_kubernetes_rank_estimate_enabled: false
+  # Discovered Kubernetes attempts are evidence only. Enabling this gives them
+  # a requeue spec so Job Manager writes restart Advice for them. Restart
+  # Advice is written by Advice management and finalized only through FAST
+  # attribution, so this also needs advice_management_enabled,
+  # adi_attribution_request_emit_enabled, and
+  # adi_kubernetes_rank_estimate_enabled; Job Manager refuses to start without
+  # them. Turning it off stops new restart decisions for stored attempts; an
+  # already held restart can still be finalized. Let held restarts finalize
+  # before turning these settings off: if Job Manager stops after holding a
+  # restart but before claiming its attribution request, and the settings are
+  # then turned off, that hold is never finalized. Nothing applies that Advice
+  # to a Kubernetes workload yet; use only in development and test stacks.
+  kubernetes_discovery_restart_advice_enabled: false
   recovery_notifications_enabled: true
   exclusion_node_stickiness_enabled: true
   job_end_event_generation_enabled: true

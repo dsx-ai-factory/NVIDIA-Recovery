@@ -176,6 +176,8 @@
         "advice_management_enabled": { "type": "boolean" },
         "adi_attribution_request_emit_enabled": { "type": "boolean" },
         "adi_straggler_emit_enabled": { "type": "boolean" },
+        "adi_kubernetes_rank_estimate_enabled": { "type": "boolean" },
+        "kubernetes_discovery_restart_advice_enabled": { "type": "boolean" },
         "recovery_notifications_enabled": { "type": "boolean" },
         "exclusion_node_stickiness_enabled": { "type": "boolean" },
         "job_end_event_generation_enabled": { "type": "boolean" },

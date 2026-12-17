@@ -32,7 +32,7 @@ def _terminal_record(anomalies=None):
     return record
 
 
-def _emit(record, *, storage=None, publisher="unset", enabled=True, straggler_enabled=False):
+def _emit(record, *, storage=None, publisher="unset", enabled=True, straggler_enabled=False, **options):
     storage = storage or MagicMock()
     publisher = MagicMock() if publisher == "unset" else publisher
     result = emit_attribution_request_if_needed(
@@ -42,6 +42,7 @@ def _emit(record, *, storage=None, publisher="unset", enabled=True, straggler_en
         routing_key=ROUTING_KEY,
         enabled=enabled,
         straggler_enabled=straggler_enabled,
+        **options,
     )
     return result, storage, publisher
 
@@ -77,6 +78,18 @@ class TestEmitAttributionRequest(unittest.TestCase):
         self.assertFalse(result)
         storage.claim_attribution_request_emission.assert_not_called()
         publisher.publish_message.assert_not_called()
+
+    def test_direct_kubernetes_observation_emits_when_rank_estimate_is_accepted(self):
+        record = _terminal_record()
+        record.scheduler_metadata = {"scheduler": "kubernetes", "workload_uid": "workload"}
+        storage = MagicMock()
+        storage.claim_attribution_request_emission.return_value = True
+        result, storage, publisher = _emit(record, storage=storage, kubernetes_rank_estimate_enabled=True)
+        self.assertTrue(result)
+        storage.claim_attribution_request_emission.assert_called_once_with("job-1", 0)
+        event = AttributionRequest.model_validate_json(publisher.publish_message.call_args.kwargs["message"])
+        self.assertEqual((event.job_id, event.job_attempt_index), ("job-1", 0))
+        self.assertEqual(event.allocated_nodes, ["node-1", "node-2"])
 
     def test_no_anomaly_is_noop(self):
         result, storage, _ = _emit(_terminal_record(anomalies=[]))

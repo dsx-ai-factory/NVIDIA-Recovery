@@ -84,6 +84,8 @@ class TestHttpService(unittest.TestCase):
         }
         with patch("job_manager.main.job_manager") as manager:
             self._use_real_job_upsert_boundary(manager)
+            # Default configuration: restart Advice for discovery is not enabled.
+            manager.config = {"service": {}}
             manager.storage.upsert_job_record.side_effect = lambda record, **_: (record, True, None)
             response = self._client.post(
                 "/jobs",
@@ -112,6 +114,34 @@ class TestHttpService(unittest.TestCase):
         manager.audit_buffer.add.assert_called_once()
         manager._generate_crash_event.assert_not_called()
         manager._maybe_emit_attribution_request.assert_not_called()
+
+    def test_configured_kubernetes_restart_advice_replaces_any_supplied_policy(self):
+        """Only Job Manager configuration opts discovery into restart Advice, with a fixed policy."""
+        job_id = "7e913d4d-98fa-4468-937d-15a7a925155e"
+        with patch("job_manager.main.job_manager") as manager:
+            self._use_real_job_upsert_boundary(manager)
+            manager.config = {"service": {"kubernetes_discovery_restart_advice_enabled": True}}
+            manager.storage.upsert_job_record.side_effect = lambda record, **_: (record, True, None)
+            response = self._client.post(
+                "/jobs",
+                json={
+                    "job_id": job_id,
+                    "job_attempt_index": 0,
+                    "workflow_id": job_id,
+                    "state": "RUNNING",
+                    "scheduler_metadata": {"scheduler": "kubernetes", "workload_uid": "workload-uid"},
+                    "aps_spec": {
+                        "auto_resume_mode": "singleton_dependency",
+                        "anomaly_detection_config": {"log_based_crash_enabled": False},
+                    },
+                },
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        result = SlurmJobExecutionStatus.model_validate(response.json())
+        assert result.aps_spec is not None
+        self.assertEqual(result.aps_spec.auto_resume_mode, AutoResumeModeEnum.REQUEUE)
+        anomaly_config = result.aps_spec.anomaly_detection_config
+        self.assertTrue(anomaly_config is None or anomaly_config.log_based_crash_enabled)
 
     def test_kubernetes_registration_reconciles_a_saved_cancellation(self):
         job_id = "7e913d4d-98fa-4468-937d-15a7a925155e"

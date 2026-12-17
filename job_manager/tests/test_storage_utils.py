@@ -1894,10 +1894,17 @@ def test_persist_dag_release_advice_rejects_lifecycle_advice_replacement():
         ({}, {"scheduler": "slurm"}),
         # Existing keys must be preserved alongside the stamp.
         ({"partition": "gpu"}, {"partition": "gpu", "scheduler": "slurm"}),
+        # A scheduler claim without discovered workload identity keeps the Slurm stamp.
+        ({"scheduler": "kubernetes"}, {"scheduler": "slurm"}),
+        # A discovered Kubernetes attempt keeps its scheduler so Slurm never owns it.
+        (
+            {"scheduler": "kubernetes", "workload_uid": "object-uid", "job_kind": "JobSet"},
+            {"scheduler": "kubernetes", "workload_uid": "object-uid", "job_kind": "JobSet"},
+        ),
     ],
 )
-def test_create_terminal_advice_stamps_slurm_scheduler_metadata(job_scheduler_metadata, expected):
-    """JM-authored advice must carry scheduler=slurm for controller ownership."""
+def test_create_terminal_advice_scheduler_metadata(job_scheduler_metadata, expected):
+    """JM-authored advice names its owning scheduler; Slurm unless discovery published the attempt."""
     storage = MagicMock()
     storage.read_advice_by_job.return_value = None
     job_record = create_example_slurm_job_record(
@@ -2174,3 +2181,131 @@ def test_advice_operation_change_replaces_inherited_recovery_context():
     assert advice.recovery_sequence_id != old_sequence
     assert span.context.trace_id == int("22222222222222222222222222222222", 16)
     assert span.attributes["recovery.operation"] == "terminate"
+
+
+KUBERNETES_METADATA = {"scheduler": "kubernetes", "workload_uid": "object-uid", "job_kind": "JobSet"}
+
+
+def _discovered_attempt(**fields):
+    """A discovered Kubernetes attempt whose requeue spec was stored while restart Advice was enabled."""
+    job = create_example_slurm_job_record(job_id="job-1", auto_resume_mode=AutoResumeModeEnum.REQUEUE, **fields)
+    job.scheduler_metadata = dict(KUBERNETES_METADATA)
+    job.attribution_request_emitted = True
+    job.anomalies = [JobAnomaly(anomaly_type=EventType.CRASH, timestamp=datetime.now(UTC), uuid=str(uuid.uuid4()))]
+    return job
+
+
+def _attribution_for(job):
+    attribution = create_example_anoamly_attribution_result(node_count=0)
+    attribution.job_id = job.job_id
+    attribution.job_attempt_index = job.job_attempt_index
+    attribution.anomaly_uuid = job.anomalies[0].uuid
+    attribution.node_attributions = {}
+    return attribution
+
+
+ATTRIBUTION_OPTIONS = {
+    "exclusion_stickiness_enabled": False,
+    "get_previous_attempt": lambda *_: None,
+    "system_requeue_config": SystemRequeueConfig(max_requeue_times=5),
+    "get_jobs": lambda **_: [],
+}
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_kubernetes_held_restart_finalizes_after_settings_change(enabled):
+    """A restart authorized while the settings were on is finalized even if they are now off."""
+    storage = MagicMock()
+    job = _discovered_attempt(state="RUNNING")
+    held = create_example_advice_record(job_id=job.job_id, attempt_index=job.job_attempt_index)
+    held.scheduler_metadata = dict(KUBERNETES_METADATA)
+    held.finalized = False
+    held.restart_provisional_generation = 1
+    storage.read_job_record.return_value = job
+    storage.read_advice_by_job.return_value = held
+    storage.upsert_advice.side_effect = lambda record, **_: UpsertAdviceResult(record, False, held)
+
+    maybe_persist_job_released_terminal_advice_from_attribution(
+        storage,
+        _attribution_for(job),
+        audit_buffer=NoOpAuditBuffer(),
+        kubernetes_restart_advice_enabled=enabled,
+        **ATTRIBUTION_OPTIONS,
+    )
+
+    storage.upsert_advice.assert_called_once()
+    record = storage.upsert_advice.call_args.args[0]
+    assert storage.upsert_advice.call_args.kwargs["finalize_restart"] is True
+    assert record.advice_state == AdviceState.RESTARTED.value
+    assert record.scheduler_metadata["scheduler"] == "kubernetes"
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_kubernetes_attribution_writes_new_restart_only_while_enabled(enabled):
+    """A stored requeue spec cannot start a new restart decision after the settings are turned off."""
+    storage = MagicMock()
+    job = _discovered_attempt(state="RUNNING")
+    storage.read_job_record.return_value = job
+    storage.read_advice_by_job.return_value = None
+    storage.upsert_advice.side_effect = lambda record, **_: UpsertAdviceResult(record, True, None)
+
+    maybe_persist_job_released_terminal_advice_from_attribution(
+        storage,
+        _attribution_for(job),
+        audit_buffer=NoOpAuditBuffer(),
+        kubernetes_restart_advice_enabled=enabled,
+        **ATTRIBUTION_OPTIONS,
+    )
+
+    assert storage.upsert_advice.called is enabled
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_kubernetes_held_restart_is_authorized_only_while_enabled(enabled):
+    """An anomaly that arrives before rediscovery clears nothing; the decision reads the current settings."""
+    storage = MagicMock()
+    job = _discovered_attempt(state="RUNNING")
+    job.attribution_request_emitted = False
+    storage.read_job_record.return_value = job
+    storage.read_advice_by_job.return_value = None
+    storage.upsert_advice.side_effect = lambda record, **_: UpsertAdviceResult(record, True, None)
+
+    maybe_persist_requeue_terminal_advice(
+        storage,
+        job,
+        audit_buffer=NoOpAuditBuffer(),
+        system_requeue_config=SystemRequeueConfig(max_requeue_times=5),
+        get_jobs=lambda **_: [],
+        provisional_restart=True,
+        kubernetes_restart_advice_enabled=enabled,
+    )
+
+    assert storage.upsert_advice.called is enabled
+    if enabled:
+        record = storage.upsert_advice.call_args.args[0]
+        assert (record.advice_state, record.finalized) == (AdviceState.RESTARTED.value, False)
+        assert record.scheduler_metadata["scheduler"] == "kubernetes"
+
+
+def test_persist_dag_release_advice_takes_ownership_from_the_job_record():
+    """Stale Kubernetes Advice metadata on a Slurm job cannot move the Advice to another scheduler."""
+    storage = MagicMock()
+    storage.read_advice_by_job.return_value = http_to_storage_advice(
+        Advice(
+            id=str(uuid.uuid4()),
+            visible=False,
+            job_id="job-1",
+            restart_count=0,
+            scheduler_metadata={**KUBERNETES_METADATA, "environment": "prod"},
+            advice=AdviceRecommendation(state=AdviceState.RELEASED),
+        )
+    )
+    storage.upsert_advice.side_effect = lambda advice, **_: (advice, False, storage.read_advice_by_job.return_value)
+    job = create_example_slurm_job_record(job_id="job-1", attempt_index=0)
+    job.scheduler_metadata = {"scheduler": "slurm"}
+
+    persist_dag_release_advice(storage, job, audit_buffer=MagicMock())
+
+    record = storage.upsert_advice.call_args.args[0]
+    assert record.scheduler_metadata["scheduler"] == "slurm"
+    assert record.scheduler_metadata["environment"] == "prod"
