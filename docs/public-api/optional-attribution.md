@@ -79,6 +79,28 @@ Check provider `/v2/healthz` and adapter `/healthz` separately, then send a
 representative request through the [Adapter API](attribution-adapter.md).
 Healthy Pods alone are not attribution evidence.
 
+## Straggler recovery
+
+Straggler recovery is disabled by default. Watcher's `straggler` workflow
+detects sustained throughput drops, but Job Manager sends a `STRAGGLER` anomaly
+to ADI only when straggler emission is enabled:
+
+```yaml
+job-manager:
+  service_config:
+    adi_straggler_emit_enabled: true
+```
+
+For a `STRAGGLER` request, the Adapter returns a `Node` finding for each node in
+the provider's straggler digests, with the symptom `Straggler (<pattern>)`. See
+the [Adapter API](attribution-adapter.md). ADI applies the same symptom lists as
+for other findings. The chart's default lists do not match a straggler symptom,
+so an unmatched straggler symptom defaults to a temporary node exclusion. To
+change that, add a matching entry such as `Straggler (` to
+`anomaly-detection-isolator.fact.isolated_errors_env` for a confirmed exclusion,
+or to `fact.non_isolated_errors_env` for no exclusion. The `_env` lists add to
+the chart defaults instead of replacing them.
+
 ## Explicit degraded OFF mode
 
 To build without provider source, select OFF explicitly:
