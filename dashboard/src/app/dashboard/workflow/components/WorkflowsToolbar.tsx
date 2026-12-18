@@ -17,7 +17,7 @@ import {
 import { Filter, Refresh } from "@nvidia/react-gui-icons/icons";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import type { GetJobsJobNameMatchKey } from "~/gen/job-manager/types";
+import type { GetJobsJobNameMatchEnumKey } from "~/gen/job-manager/types";
 import type { WorkflowColumn } from "./Columns";
 import { EditColumnsMenu } from "./EditColumnsMenu";
 import { StateFilterSubmenu, TextFilterSubmenu } from "./Filters";
@@ -42,7 +42,7 @@ export function WorkflowsToolbar({
   state: WorkflowsTableState;
   totalCount: number | undefined;
   query?: string;
-  jobNameMatch: GetJobsJobNameMatchKey;
+  jobNameMatch: GetJobsJobNameMatchEnumKey;
   isFetching: boolean;
   onRefresh: () => void;
 }) {

@@ -38,6 +38,7 @@ export default defineConfig([
           path: "types",
         },
         syntaxType: "interface",
+        operations: "export",
         resolver: {
           name(name) {
             // Kubb's synthesized inline-body name for
@@ -138,6 +139,7 @@ export default defineConfig([
           path: "types",
         },
         syntaxType: "interface",
+        operations: "export",
       }),
       pluginZod({
         printer: {
@@ -204,6 +206,7 @@ export default defineConfig([
           path: "types",
         },
         syntaxType: "interface",
+        operations: "export",
       }),
       pluginZod(),
       pluginAxios({

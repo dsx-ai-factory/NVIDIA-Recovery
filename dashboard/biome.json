@@ -15,6 +15,7 @@
       "!build",
       "!src/gen",
       "!src/generated",
+      "!kubb-lock.json",
       "!src/lib/kui-plugin"
     ]
   },

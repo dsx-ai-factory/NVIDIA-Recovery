@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Flex } from "@nvidia/foundations-react-core";
-import type { GetJobsJobNameMatchKey } from "~/gen/job-manager/types";
+import type { GetJobsJobNameMatchEnumKey } from "~/gen/job-manager/types";
 
 import { isJobGroupsEnabled } from "~/utils/config";
 import { PageLayout } from "../components/PageLayout";
@@ -13,7 +13,7 @@ export default async function WorkflowPage(props: {
     query?: string;
     page?: string;
     sortBy?: string;
-    jobNameMatch?: GetJobsJobNameMatchKey;
+    jobNameMatch?: GetJobsJobNameMatchEnumKey;
     jobId?: string;
     jobGroupId?: string;
     state?: string;
