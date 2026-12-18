@@ -48,6 +48,10 @@ type ControllerSnapshot struct {
 	// SeenJobCount records how many local seen-job entries contributed keys to
 	// this snapshot for observability.
 	SeenJobCount int
+
+	// Restart Advice for an older attempt can act on its current successor,
+	// so a failed upsert defers all Advice for the same scheduler job ID.
+	failedJobUpserts map[string]struct{}
 }
 
 func newControllerSnapshot(observedAt time.Time) ControllerSnapshot {

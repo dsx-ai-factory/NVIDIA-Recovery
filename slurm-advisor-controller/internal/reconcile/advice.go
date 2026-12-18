@@ -65,6 +65,8 @@ const (
 	AdviceSkipAdviceRejected      AdviceSkipReason = "advice_rejected"
 	AdviceSkipEmptyRecommendation AdviceSkipReason = "empty_recommendation"
 	AdviceSkipIgnoredJob          AdviceSkipReason = "ignored_job"
+	// AdviceSkipJobUpsertFailed defers Advice until its job publishes successfully.
+	AdviceSkipJobUpsertFailed AdviceSkipReason = "job_upsert_failed"
 )
 
 func (c *Controller) reconcileAdvice(ctx context.Context, snapshot ControllerSnapshot, observation *SyncObservation) (AdviceSyncResult, error) {
@@ -116,6 +118,9 @@ func (c *Controller) reconcileAdviceItem(ctx context.Context, snapshot Controlle
 		defer func() { c.finishAdviceApplication(application, result, err, mode) }()
 		if reason, ok := c.ownershipSkip(advice); ok {
 			return skippedAdviceResult(advice, reason)
+		}
+		if _, failed := snapshot.failedJobUpserts[advice.GetJobId()]; failed {
+			return skippedAdviceResult(advice, AdviceSkipJobUpsertFailed)
 		}
 		if adviceIsStale(advice, snapshot.ObservedAt, c.Options.AdviceMaxAge) {
 			return terminalAdviceResult(advice, AdviceSkipStaleAdvice,
