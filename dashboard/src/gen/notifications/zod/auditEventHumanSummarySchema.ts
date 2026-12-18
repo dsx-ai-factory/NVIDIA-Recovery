@@ -6,10 +6,23 @@ import * as z from 'zod'
 import { auditEventHumanSummaryGranularityClassSchema } from './auditEventHumanSummaryGranularityClassSchema'
 
 /**
+ * AuditEventHumanSummary
  * Human-readable descriptions of the audit event.
  */
 export const auditEventHumanSummarySchema = z.object({
-  title: z.string().describe('Event title -- should be similar to the audit event type.'),
-  description: z.string().describe('Concise description of the event.'),
-  granularity: auditEventHumanSummaryGranularityClassSchema.describe('Granularity used to group events in human-facing views.'),
-}).describe('Human-readable descriptions of the audit event.')
+  /**
+   * Title
+   * Event title -- should be similar to the audit event type.
+   */
+  title: z.string(),
+  /**
+   * Description
+   * Concise description of the event.
+   */
+  description: z.string(),
+  /**
+   * AuditEventHumanSummaryGranularityClass
+   * Granularity used to group events in human-facing views.
+   */
+  granularity: auditEventHumanSummaryGranularityClassSchema,
+})

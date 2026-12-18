@@ -9,7 +9,16 @@ import { jobDagDependencyTriggerConditionSchema } from './jobDagDependencyTrigge
  * JobDagDependency identifies one parent gate for a DAG child.
  */
 export const v1JobDagDependencySchema = z.object({
-  jobId: z.string().optional().describe('Scheduler job ID of the parent.'),
-  jobName: z.string().optional().describe('Workflow-scoped job name of the parent.'),
-  trigger: jobDagDependencyTriggerConditionSchema.optional().default('TRIGGER_CONDITION_UNSPECIFIED').describe('Condition that satisfies this dependency.'),
-}).describe('JobDagDependency identifies one parent gate for a DAG child.')
+  /**
+   * Scheduler job ID of the parent.
+   */
+  jobId: z.string().optional(),
+  /**
+   * Workflow-scoped job name of the parent.
+   */
+  jobName: z.string().optional(),
+  /**
+   * Condition that satisfies this dependency.
+   */
+  trigger: jobDagDependencyTriggerConditionSchema.optional().default('TRIGGER_CONDITION_UNSPECIFIED'),
+})

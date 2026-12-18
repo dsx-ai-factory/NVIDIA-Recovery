@@ -7,4 +7,4 @@ export const auditEventLevel = {
   operational: 'operational',
 } as const;
 
-export type AuditEventLevelKey = (typeof auditEventLevel)[keyof typeof auditEventLevel];
+export type AuditEventLevelKey = (typeof auditEventLevel)[keyof typeof auditEventLevel]

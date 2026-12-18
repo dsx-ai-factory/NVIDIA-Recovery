@@ -26,70 +26,134 @@ import { successfullyFinishedSchema } from './successfullyFinishedSchema'
 import { userSchema } from './userSchema'
 
 /**
+ * TemplateData
  * A template_id and the data associated with it.
  */
 export const templateDataSchema = z.discriminatedUnion('template_id', [
   jobReprSchema.extend({
-    template_id: z.enum(['/partials/JobRepr']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/partials/JobRepr']).default('/partials/JobRepr'),
   }),
   jobNameSchema.extend({
-    template_id: z.enum(['/partials/JobName']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/partials/JobName']).default('/partials/JobName'),
   }),
   userSchema.extend({
-    template_id: z.enum(['/partials/User']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/partials/User']).default('/partials/User'),
   }),
   jobExecutionErrorSchema.extend({
-    template_id: z.enum(['/partials/JobExecutionError']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/partials/JobExecutionError']).default('/partials/JobExecutionError'),
   }),
   nodeEventSchema.extend({
-    template_id: z.enum(['/partials/NodeEvent']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/partials/NodeEvent']).default('/partials/NodeEvent'),
   }),
   globalEventSchema.extend({
-    template_id: z.enum(['/partials/GlobalEvent']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/partials/GlobalEvent']).default('/partials/GlobalEvent'),
   }),
   errorAttributionSchema.extend({
-    template_id: z.enum(['/partials/ErrorAttribution']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/partials/ErrorAttribution']).default('/partials/ErrorAttribution'),
   }),
   reachedMaxRequeueTimeSchema.extend({
-    template_id: z.enum(['/templates/ReachedMaxRequeueTime']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/templates/ReachedMaxRequeueTime']).default('/templates/ReachedMaxRequeueTime'),
   }),
   invalidJobConfigSchema.extend({
-    template_id: z.enum(['/templates/InvalidJobConfig']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/templates/InvalidJobConfig']).default('/templates/InvalidJobConfig'),
   }),
   jobStoppedSchema.extend({
-    template_id: z.enum(['/templates/JobStopped']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/templates/JobStopped']).default('/templates/JobStopped'),
   }),
   jobRequeuedSchema.extend({
-    template_id: z.enum(['/templates/JobRequeued']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/templates/JobRequeued']).default('/templates/JobRequeued'),
   }),
   successfullyFinishedSchema.extend({
-    template_id: z.enum(['/templates/SuccessfullyFinished']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/templates/SuccessfullyFinished']).default('/templates/SuccessfullyFinished'),
   }),
   gpuThroughputDroppedSchema.extend({
-    template_id: z.enum(['/templates/GpuThroughputDropped']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/templates/GpuThroughputDropped']).default('/templates/GpuThroughputDropped'),
   }),
   badNodesIsolatedSchema.extend({
-    template_id: z.enum(['/templates/BadNodesIsolated']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/templates/BadNodesIsolated']).default('/templates/BadNodesIsolated'),
   }),
   anomalyAttributionResultSchema.extend({
-    template_id: z.enum(['/templates/AnomalyAttributionResult']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/templates/AnomalyAttributionResult']).default('/templates/AnomalyAttributionResult'),
   }),
   releasedJobSchema.extend({
-    template_id: z.enum(['/templates/ReleasedJob']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/templates/ReleasedJob']).default('/templates/ReleasedJob'),
   }),
   noMoreReleasingJobsSchema.extend({
-    template_id: z.enum(['/templates/NoMoreReleasingJobs']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/templates/NoMoreReleasingJobs']).default('/templates/NoMoreReleasingJobs'),
   }),
   manualJobStoppedSchema.extend({
-    template_id: z.enum(['/templates/ManualJobStopped']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/templates/ManualJobStopped']).default('/templates/ManualJobStopped'),
   }),
   manualJobRequeuedSchema.extend({
-    template_id: z.enum(['/templates/ManualJobRequeued']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/templates/ManualJobRequeued']).default('/templates/ManualJobRequeued'),
   }),
   manualJobPausedSchema.extend({
-    template_id: z.enum(['/templates/ManualJobPaused']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/templates/ManualJobPaused']).default('/templates/ManualJobPaused'),
   }),
   manualJobStartedSchema.extend({
-    template_id: z.enum(['/templates/ManualJobStarted']),
+    /**
+     * Template Id
+     */
+    template_id: z.enum(['/templates/ManualJobStarted']).default('/templates/ManualJobStarted'),
   }),
-]).describe('A template_id and the data associated with it.')
+])

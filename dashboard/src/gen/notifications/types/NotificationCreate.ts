@@ -7,32 +7,30 @@ import type { TemplateData } from './TemplateData'
 
 /**
  * @description Payload for creating a schema.
- * @type object
  */
 export interface NotificationCreate {
   /**
    * @description The recipient of the notification.
-   * @type string
    */
   recipient: string;
   /**
    * @description The job id associated with the notification (if applicable.)
    */
-  job_id?: string | (null | null);
+  job_id?: string | null;
   /**
    * @description The title of the notification.
    */
-  title?: string | (null | null);
+  title?: string | null;
   /**
    * @description The notification's message body.
    */
-  message?: string | (null | null);
+  message?: string | null;
   /**
    * @description The template id and data used to generate this notification.
    */
-  template_data?: TemplateData | (null | null);
+  template_data?: TemplateData | null;
   /**
    * @description The type of notification.
    */
-  type?: NotificationTypeKey | (null | null);
+  type?: NotificationTypeKey | null;
 }

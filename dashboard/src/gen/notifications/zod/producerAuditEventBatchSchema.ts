@@ -6,8 +6,12 @@ import * as z from 'zod'
 import { producerAuditEventSchema } from './producerAuditEventSchema'
 
 /**
+ * ProducerAuditEventBatch
  * A batch of audit events to ingest.
  */
 export const producerAuditEventBatchSchema = z.object({
+  /**
+   * Items
+   */
   items: z.array(producerAuditEventSchema),
-}).describe('A batch of audit events to ingest.')
+})

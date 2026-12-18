@@ -9,4 +9,4 @@ export const v1AdviceState = {
   ADVICE_STATE_RELEASED: 'ADVICE_STATE_RELEASED',
 } as const;
 
-export type V1AdviceStateKey = (typeof v1AdviceState)[keyof typeof v1AdviceState];
+export type V1AdviceStateKey = (typeof v1AdviceState)[keyof typeof v1AdviceState]

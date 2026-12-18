@@ -5,10 +5,17 @@
 import * as z from 'zod'
 
 /**
+ * JobName
  * A representation of the job name.
  * The default template just shows the job name, but it can be overridden to show more interesting representations.
  */
 export const jobNameSchema = z.object({
+  /**
+   * Template Id
+   */
   template_id: z.enum(['/partials/JobName']).optional().default('/partials/JobName'),
+  /**
+   * Job Name
+   */
   job_name: z.string(),
-}).describe('A representation of the job name.\n\nThe default template just shows the job name, but it can be overridden to show more interesting representations.')
+})

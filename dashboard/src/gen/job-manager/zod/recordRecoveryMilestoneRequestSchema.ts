@@ -7,12 +7,37 @@ import { recoveryOperationSchema } from './recoveryOperationSchema'
 import { recoverySchedulerActionOutcomeSchema } from './recoverySchedulerActionOutcomeSchema'
 import { recoverySchedulerActionSchema } from './recoverySchedulerActionSchema'
 
+/**
+ * RecordRecoveryMilestoneRequest
+ * @example {"completedAt":"2000-01-23T04:56:07.000+00:00","idempotencyKey":"idempotencyKey","action":"slurm.requeue_hold","sequenceId":"sequenceId","operation":"restart","outcome":"planned","completesSequence":true}
+ */
 export const recordRecoveryMilestoneRequestSchema = z.object({
+  /**
+   * Sequenceid
+   */
   sequenceId: z.string().min(1).max(64),
+  /**
+   * Idempotencykey
+   */
   idempotencyKey: z.string().min(1).max(128),
+  /**
+   * RecoveryOperation
+   */
   operation: recoveryOperationSchema,
+  /**
+   * RecoverySchedulerAction
+   */
   action: recoverySchedulerActionSchema,
+  /**
+   * RecoverySchedulerActionOutcome
+   */
   outcome: recoverySchedulerActionOutcomeSchema,
+  /**
+   * Completessequence
+   */
   completesSequence: z.boolean(),
+  /**
+   * Completedat
+   */
   completedAt: z.iso.datetime(),
-}).meta({ examples: [{"completedAt":"2000-01-23T04:56:07.000+00:00","idempotencyKey":"idempotencyKey","action":"slurm.requeue_hold","sequenceId":"sequenceId","operation":"restart","outcome":"planned","completesSequence":true}] })
+})

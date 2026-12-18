@@ -5,12 +5,28 @@
 import * as z from 'zod'
 
 /**
+ * NodeEvent
  * A representation of a node attribution event.
  */
 export const nodeEventSchema = z.object({
+  /**
+   * Template Id
+   */
   template_id: z.enum(['/partials/NodeEvent']).optional().default('/partials/NodeEvent'),
+  /**
+   * Node
+   */
   node: z.string(),
+  /**
+   * Exclusion Type
+   */
   exclusion_type: z.string(),
+  /**
+   * Error Attribution
+   */
   error_attribution: z.string(),
+  /**
+   * Error Attribution Sources
+   */
   error_attribution_sources: z.array(z.string()),
-}).describe('A representation of a node attribution event.')
+})

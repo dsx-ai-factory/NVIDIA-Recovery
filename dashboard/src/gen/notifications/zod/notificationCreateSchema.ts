@@ -7,13 +7,36 @@ import { notificationTypeSchema } from './notificationTypeSchema'
 import { templateDataSchema } from './templateDataSchema'
 
 /**
+ * NotificationCreate
  * Payload for creating a schema.
  */
 export const notificationCreateSchema = z.object({
-  recipient: z.string().describe('The recipient of the notification.'),
-  job_id: z.union([z.string(), z.null().nullable()]).optional().describe('The job id associated with the notification (if applicable.)'),
-  title: z.union([z.string(), z.null().nullable()]).optional().describe('The title of the notification.'),
-  message: z.union([z.string(), z.null().nullable()]).optional().describe('The notification\'s message body.'),
-  template_data: z.union([templateDataSchema, z.null().nullable()]).optional().describe('The template id and data used to generate this notification.'),
-  type: z.union([notificationTypeSchema, z.null().nullable()]).optional().describe('The type of notification.'),
-}).describe('Payload for creating a schema.')
+  /**
+   * Recipient
+   * The recipient of the notification.
+   */
+  recipient: z.string(),
+  /**
+   * Job Id
+   * The job id associated with the notification (if applicable.)
+   */
+  job_id: z.union([z.string(), z.null().nullable()]).optional(),
+  /**
+   * Title
+   * The title of the notification.
+   */
+  title: z.union([z.string(), z.null().nullable()]).optional(),
+  /**
+   * Message
+   * The notification's message body.
+   */
+  message: z.union([z.string(), z.null().nullable()]).optional(),
+  /**
+   * The template id and data used to generate this notification.
+   */
+  template_data: z.union([templateDataSchema, z.null().nullable()]).optional(),
+  /**
+   * The type of notification.
+   */
+  type: z.union([notificationTypeSchema, z.null().nullable()]).optional(),
+})

@@ -5,9 +5,17 @@
 import * as z from 'zod'
 
 /**
+ * JobCheckpointInfo
  * Data structure that represents a job checkpoint event.
+ * @example {"uuid":"uuid","timestamp":"2000-01-23T04:56:07.000+00:00"}
  */
 export const jobCheckpointInfoSchema = z.object({
+  /**
+   * Timestamp
+   */
   timestamp: z.iso.datetime(),
+  /**
+   * Uuid
+   */
   uuid: z.string(),
-}).describe('Data structure that represents a job checkpoint event.').meta({ examples: [{"uuid":"uuid","timestamp":"2000-01-23T04:56:07.000+00:00"}] })
+})

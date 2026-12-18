@@ -6,5 +6,8 @@ import * as z from 'zod'
 import { v1ApplicationIntentionSchema } from './v1ApplicationIntentionSchema'
 
 export const v1CreateApplicationIntentionResponseSchema = z.object({
-  applicationIntention: v1ApplicationIntentionSchema.optional().describe('Durable application request accepted by Job Manager.'),
+  /**
+   * Durable application request accepted by Job Manager.
+   */
+  applicationIntention: v1ApplicationIntentionSchema.optional(),
 })

@@ -6,11 +6,10 @@ import type { AuditEventPartialSuccess } from './AuditEventPartialSuccess'
 
 /**
  * @description Result of accepting an audit-event batch.
- * @type object
  */
 export interface AuditEventIngestionResponse {
   /**
    * @description Present only when the server rejected some events.
    */
-  partial_success?: AuditEventPartialSuccess | (null | null);
+  partial_success?: AuditEventPartialSuccess | null;
 }

@@ -4,7 +4,6 @@
 
 /**
  * @description Notify user that the job config is not compatible with NVIDIA Recovery's requirements.
- *
  * Examples:
  *     >>> message = InvalidJobConfig(
  *     ...     job_id="456",
@@ -18,15 +17,12 @@
  *     ... Reason: Invalid job log file name.
  *     ... '''
  *     >>> assert_equal(message.render_message(), expected_message)
- *
  *     >>> expected_title = "Invalid configuration for job 456"
  *     >>> assert_equal(message.render_title(), expected_title)
- * @type object
  */
 export interface InvalidJobConfig {
   /**
    * @default '/templates/InvalidJobConfig'
-   * @type string | undefined
    */
   template_id?: '/templates/InvalidJobConfig';
   job_id: string;

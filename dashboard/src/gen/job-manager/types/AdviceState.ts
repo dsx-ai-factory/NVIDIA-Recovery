@@ -8,4 +8,4 @@ export const adviceState = {
   Released: 'Released',
 } as const;
 
-export type AdviceStateKey = (typeof adviceState)[keyof typeof adviceState];
+export type AdviceStateKey = (typeof adviceState)[keyof typeof adviceState]

@@ -4,4 +4,7 @@
 
 import * as z from 'zod'
 
+/**
+ * RecoveryOperation
+ */
 export const recoveryOperationSchema = z.enum(['restart', 'terminate', 'dag_release'])

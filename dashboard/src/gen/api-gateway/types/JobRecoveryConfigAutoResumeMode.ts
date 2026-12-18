@@ -8,4 +8,4 @@ export const jobRecoveryConfigAutoResumeMode = {
   AUTO_RESUME_MODE_SINGLETON_DEPENDENCY: 'AUTO_RESUME_MODE_SINGLETON_DEPENDENCY',
 } as const;
 
-export type JobRecoveryConfigAutoResumeModeKey = (typeof jobRecoveryConfigAutoResumeMode)[keyof typeof jobRecoveryConfigAutoResumeMode];
+export type JobRecoveryConfigAutoResumeModeKey = (typeof jobRecoveryConfigAutoResumeMode)[keyof typeof jobRecoveryConfigAutoResumeMode]

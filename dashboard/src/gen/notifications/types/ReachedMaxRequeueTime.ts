@@ -4,7 +4,6 @@
 
 /**
  * @description The job has reached the maximum requeue time.
- *
  * Examples:
  *     >>> message = ReachedMaxRequeueTime(
  *     ...     job_id="123", job_attempt_index=7, job_name="some-job", message="hello message"
@@ -13,14 +12,11 @@
  *     ...     "The job 123(7) job name some-job has reached the max requeue time, reason: hello message."
  *     ... )
  *     >>> assert_equal(message.render_message(), expected_message)
- *
  *     >>> assert_equal(message.render_title(), "Max requeue limit reached for job 123")
- * @type object
  */
 export interface ReachedMaxRequeueTime {
   /**
    * @default '/templates/ReachedMaxRequeueTime'
-   * @type string | undefined
    */
   template_id?: '/templates/ReachedMaxRequeueTime';
   job_id: string;

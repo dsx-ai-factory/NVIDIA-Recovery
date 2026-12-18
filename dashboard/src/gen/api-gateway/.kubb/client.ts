@@ -159,7 +159,8 @@ export function createAxiosTransport(instance: AxiosInstance): (request: core.Re
     const instanceAdapter = instance.defaults?.adapter
     const defaultAdapter = !instanceAdapter || String(instanceAdapter) === axiosDefaultAdapters
     const needsFetch = request.stream || request.credentials === 'omit'
-    if (needsFetch && !config.adapter && defaultAdapter && typeof XMLHttpRequest !== 'undefined') config.adapter = 'fetch'
+    if (needsFetch && !config.adapter && defaultAdapter && typeof (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest !== 'undefined')
+      config.adapter = 'fetch'
     // The Node and XHR adapters cannot send a web `ReadableStream`, so it goes through fetch everywhere.
     if (request.body instanceof ReadableStream && !config.adapter && defaultAdapter) config.adapter = 'fetch'
 
@@ -176,7 +177,7 @@ export function createAxiosTransport(instance: AxiosInstance): (request: core.Re
     })
     const { data, status, statusText } = response
     // A null-body status cannot carry a body, and an adapter may read a missing body as ''.
-    const raw = [204, 205, 304].includes(status) || data === '' || data == null ? null : (data as BodyInit)
+    const raw = [204, 205, 304].includes(status) || data === '' || data == null ? null : (data as NonNullable<RequestInit['body']>)
     const body =
       request.stream && request.signal && Symbol.asyncIterator in Object(raw) ? rethrowAbort(raw as unknown as AsyncIterable<Uint8Array>, request.signal) : raw
     return { webResponse: new Response(body, { status, statusText, headers: toHeaders(response.headers) }), request: response.config, response }
@@ -201,3 +202,13 @@ export const client: ClientInstance = createLazyClient((config) => createClientC
 client.setConfig(defaultConfig)
 
 export const createClient: ClientInstance['createClient'] = client.createClient
+
+/**
+ * Creates a client from `.kubb/config.ts` and `config` that sends through its own axios instance. It takes nothing from the shared `client` or `getAxiosInstance()`.
+ */
+export function createAxios(config: ClientConfig = {}): ClientInstance {
+  const api = createClientCore({ defaultTransport: createAxiosTransport(axios.create()), ...defaultConfig })
+  api.setConfig(config)
+
+  return api
+}

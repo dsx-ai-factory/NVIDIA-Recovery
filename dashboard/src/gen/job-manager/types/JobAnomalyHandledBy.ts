@@ -7,4 +7,4 @@ export const jobAnomalyHandledBy = {
   UNHANDLED: 'UNHANDLED',
 } as const;
 
-export type JobAnomalyHandledByKey = (typeof jobAnomalyHandledBy)[keyof typeof jobAnomalyHandledBy];
+export type JobAnomalyHandledByKey = (typeof jobAnomalyHandledBy)[keyof typeof jobAnomalyHandledBy]

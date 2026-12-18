@@ -6,24 +6,19 @@ import type { ApplicationIntentionDesiredStateKey } from './ApplicationIntention
 
 /**
  * @description Application request to stop a scheduler job and prevent later retries.
- * @example {"reason":"reason","job_id":"job_id","desired_state":"CANCELLED"}
- * @type object
  */
 export interface ApplicationIntentionInput {
   /**
    * @minLength 1
    * @maxLength 64
-   * @type string
    */
   job_id: string;
   /**
    * @description Desired states that an application may request for its scheduler job.
-   * @type string
    */
   desired_state: ApplicationIntentionDesiredStateKey;
   /**
    * @maxLength 1024
-   * @type string | undefined
    */
   reason?: string | null;
 }

@@ -6,12 +6,10 @@ import type { V1RecoveryContext } from './V1RecoveryContext'
 
 /**
  * @description GetRecoverySequenceResponse returns the sequence's canonical context.
- * @type object
  */
 export interface V1GetRecoverySequenceResponse {
   /**
    * @description Canonical durable correlation context for this recovery operation.
-   * @type object
    */
   recoveryContext: V1RecoveryContext;
 }

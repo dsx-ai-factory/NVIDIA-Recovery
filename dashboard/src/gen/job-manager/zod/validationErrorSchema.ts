@@ -5,10 +5,23 @@
 import * as z from 'zod'
 import { validationErrorLocInnerSchema } from './validationErrorLocInnerSchema'
 
+/**
+ * ValidationError
+ * @example {"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}
+ */
 export const validationErrorSchema = z.object({
   loc: z.array(validationErrorLocInnerSchema),
+  /**
+   * Message
+   */
   msg: z.string(),
+  /**
+   * Error Type
+   */
   type: z.string(),
   input: z.unknown().optional(),
+  /**
+   * Context
+   */
   ctx: z.object({}).optional(),
-}).meta({ examples: [{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}] })
+})

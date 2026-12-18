@@ -6,27 +6,20 @@ import type { ApplicationIntentionDesiredStateKey } from './ApplicationIntention
 
 /**
  * @description Durably accepted application intention for a scheduler job.
- * @example {"reason":"reason","job_id":"job_id","created_at":"2000-01-23T04:56:07.000+00:00","desired_state":"CANCELLED","id":0}
- * @type object
  */
 export interface ApplicationIntention {
   /**
-   * @description
    * Format: `int64`
-   * @type integer
    */
   id: number;
   job_id: string;
   /**
    * @description Desired states that an application may request for its scheduler job.
-   * @type string
    */
   desired_state: ApplicationIntentionDesiredStateKey;
   reason?: string | null;
   /**
-   * @description
    * Format: `date-time`
-   * @type string
    */
   created_at: string;
 }

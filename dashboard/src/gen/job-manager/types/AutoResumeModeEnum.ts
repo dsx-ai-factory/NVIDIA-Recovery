@@ -7,4 +7,4 @@ export const autoResumeModeEnum = {
   requeue: 'requeue',
 } as const;
 
-export type AutoResumeModeEnumKey = (typeof autoResumeModeEnum)[keyof typeof autoResumeModeEnum];
+export type AutoResumeModeEnumKey = (typeof autoResumeModeEnum)[keyof typeof autoResumeModeEnum]

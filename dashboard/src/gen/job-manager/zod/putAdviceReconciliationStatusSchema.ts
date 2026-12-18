@@ -6,17 +6,34 @@ import * as z from 'zod'
 import { HTTPValidationErrorSchema } from './HTTPValidationErrorSchema'
 import { adviceReconciliationStatusSchema } from './adviceReconciliationStatusSchema'
 
+/**
+ * Heimdall Id
+ */
 export const putAdviceReconciliationStatusPathHeimdallIdSchema = z.string()
 
-export const putAdviceReconciliationStatusStatus200Schema = adviceReconciliationStatusSchema.describe('The reconciliation observation for an Advice generation.').meta({ examples: [{"reason":"DESIRED_STATE_OBSERVED","disposition":"PENDING","observedAt":"2000-01-23T04:56:07.000+00:00","transitionedAt":"2000-01-23T04:56:07.000+00:00","observedGeneration":1,"diagnosticMessage":"diagnosticMessage"}] })
+/**
+ * AdviceReconciliationStatus
+ * The reconciliation observation for an Advice generation.
+ * @example {"reason":"DESIRED_STATE_OBSERVED","disposition":"PENDING","observedAt":"2000-01-23T04:56:07.000+00:00","transitionedAt":"2000-01-23T04:56:07.000+00:00","observedGeneration":1,"diagnosticMessage":"diagnosticMessage"}
+ */
+export const putAdviceReconciliationStatusStatus200Schema = adviceReconciliationStatusSchema
 
-export const putAdviceReconciliationStatusStatus422Schema = HTTPValidationErrorSchema.meta({ examples: [{"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}] })
+/**
+ * HTTPValidationError
+ * @example {"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}
+ */
+export const putAdviceReconciliationStatusStatus422Schema = HTTPValidationErrorSchema
 
 export const putAdviceReconciliationStatusResponseSchema = putAdviceReconciliationStatusStatus200Schema
 
 export const putAdviceReconciliationStatusErrorSchema = putAdviceReconciliationStatusStatus422Schema
 
-export const putAdviceReconciliationStatusBodySchema = adviceReconciliationStatusSchema.describe('The reconciliation observation for an Advice generation.').meta({ examples: [{"reason":"DESIRED_STATE_OBSERVED","disposition":"PENDING","observedAt":"2000-01-23T04:56:07.000+00:00","transitionedAt":"2000-01-23T04:56:07.000+00:00","observedGeneration":1,"diagnosticMessage":"diagnosticMessage"}] })
+/**
+ * AdviceReconciliationStatus
+ * The reconciliation observation for an Advice generation.
+ * @example {"reason":"DESIRED_STATE_OBSERVED","disposition":"PENDING","observedAt":"2000-01-23T04:56:07.000+00:00","transitionedAt":"2000-01-23T04:56:07.000+00:00","observedGeneration":1,"diagnosticMessage":"diagnosticMessage"}
+ */
+export const putAdviceReconciliationStatusBodySchema = adviceReconciliationStatusSchema
 
 export const putAdviceReconciliationStatusPathSchema = z.object({
   heimdall_id: putAdviceReconciliationStatusPathHeimdallIdSchema,

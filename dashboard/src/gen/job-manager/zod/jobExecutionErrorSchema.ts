@@ -5,6 +5,7 @@
 import * as z from 'zod'
 
 /**
+ * JobExecutionError
  * Represents an error that occurred during job execution.
  * This model captures details about errors including their type, code, signature,
  * and descriptive information to help with debugging and error tracking.
@@ -13,10 +14,23 @@ import * as z from 'zod'
  *     message: Short error message
  *     description: Detailed description of the error
  *     signature: A unique signature identifying this specific error
+ * @example {"code":1,"signature":"signature","description":"description","message":"message"}
  */
 export const jobExecutionErrorSchema = z.object({
+  /**
+   * Code
+   */
   code: z.int(),
+  /**
+   * Message
+   */
   message: z.string(),
+  /**
+   * Description
+   */
   description: z.string(),
+  /**
+   * Signature
+   */
   signature: z.string(),
-}).describe('Represents an error that occurred during job execution.\n\nThis model captures details about errors including their type, code, signature,\nand descriptive information to help with debugging and error tracking.\n\nAttributes:\n    code: The error code if available, zero otherwise\n    message: Short error message\n    description: Detailed description of the error\n    signature: A unique signature identifying this specific error').meta({ examples: [{"code":1,"signature":"signature","description":"description","message":"message"}] })
+})

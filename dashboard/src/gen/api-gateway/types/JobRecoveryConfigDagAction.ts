@@ -7,4 +7,4 @@ export const jobRecoveryConfigDagAction = {
   DAG_ACTION_RELEASE: 'DAG_ACTION_RELEASE',
 } as const;
 
-export type JobRecoveryConfigDagActionKey = (typeof jobRecoveryConfigDagAction)[keyof typeof jobRecoveryConfigDagAction];
+export type JobRecoveryConfigDagActionKey = (typeof jobRecoveryConfigDagAction)[keyof typeof jobRecoveryConfigDagAction]

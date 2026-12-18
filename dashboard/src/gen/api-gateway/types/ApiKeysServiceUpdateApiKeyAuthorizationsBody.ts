@@ -5,7 +5,6 @@
 export interface ApiKeysServiceUpdateApiKeyAuthorizationsBody {
   /**
    * @description Legacy authorization input ignored by the disabled compatibility endpoint.
-   * @type array | undefined
    */
   authorizations?: string[];
 }

@@ -28,45 +28,108 @@ import type { User } from './User'
  * @description A template_id and the data associated with it.
  */
 export type TemplateData = JobRepr & {
+  /**
+   * @default '/partials/JobRepr'
+   */
   template_id: '/partials/JobRepr';
 } | JobName & {
+  /**
+   * @default '/partials/JobName'
+   */
   template_id: '/partials/JobName';
 } | User & {
+  /**
+   * @default '/partials/User'
+   */
   template_id: '/partials/User';
 } | JobExecutionError & {
+  /**
+   * @default '/partials/JobExecutionError'
+   */
   template_id: '/partials/JobExecutionError';
 } | NodeEvent & {
+  /**
+   * @default '/partials/NodeEvent'
+   */
   template_id: '/partials/NodeEvent';
 } | GlobalEvent & {
+  /**
+   * @default '/partials/GlobalEvent'
+   */
   template_id: '/partials/GlobalEvent';
 } | ErrorAttribution & {
+  /**
+   * @default '/partials/ErrorAttribution'
+   */
   template_id: '/partials/ErrorAttribution';
 } | ReachedMaxRequeueTime & {
+  /**
+   * @default '/templates/ReachedMaxRequeueTime'
+   */
   template_id: '/templates/ReachedMaxRequeueTime';
 } | InvalidJobConfig & {
+  /**
+   * @default '/templates/InvalidJobConfig'
+   */
   template_id: '/templates/InvalidJobConfig';
 } | JobStopped & {
+  /**
+   * @default '/templates/JobStopped'
+   */
   template_id: '/templates/JobStopped';
 } | JobRequeued & {
+  /**
+   * @default '/templates/JobRequeued'
+   */
   template_id: '/templates/JobRequeued';
 } | SuccessfullyFinished & {
+  /**
+   * @default '/templates/SuccessfullyFinished'
+   */
   template_id: '/templates/SuccessfullyFinished';
 } | GpuThroughputDropped & {
+  /**
+   * @default '/templates/GpuThroughputDropped'
+   */
   template_id: '/templates/GpuThroughputDropped';
 } | BadNodesIsolated & {
+  /**
+   * @default '/templates/BadNodesIsolated'
+   */
   template_id: '/templates/BadNodesIsolated';
 } | AnomalyAttributionResult & {
+  /**
+   * @default '/templates/AnomalyAttributionResult'
+   */
   template_id: '/templates/AnomalyAttributionResult';
 } | ReleasedJob & {
+  /**
+   * @default '/templates/ReleasedJob'
+   */
   template_id: '/templates/ReleasedJob';
 } | NoMoreReleasingJobs & {
+  /**
+   * @default '/templates/NoMoreReleasingJobs'
+   */
   template_id: '/templates/NoMoreReleasingJobs';
 } | ManualJobStopped & {
+  /**
+   * @default '/templates/ManualJobStopped'
+   */
   template_id: '/templates/ManualJobStopped';
 } | ManualJobRequeued & {
+  /**
+   * @default '/templates/ManualJobRequeued'
+   */
   template_id: '/templates/ManualJobRequeued';
 } | ManualJobPaused & {
+  /**
+   * @default '/templates/ManualJobPaused'
+   */
   template_id: '/templates/ManualJobPaused';
 } | ManualJobStarted & {
+  /**
+   * @default '/templates/ManualJobStarted'
+   */
   template_id: '/templates/ManualJobStarted';
-};
+}

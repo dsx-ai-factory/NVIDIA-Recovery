@@ -6,6 +6,7 @@ import * as z from 'zod'
 import { userSchema } from './userSchema'
 
 /**
+ * ManualJobStarted
  * A user has manually requeued a job via cockpit.
  * Examples:
  *     >>> message = ManualJobStarted(
@@ -23,10 +24,31 @@ import { userSchema } from './userSchema'
  *     >>> assert_equal(message.render_title(), expected_title)
  */
 export const manualJobStartedSchema = z.object({
+  /**
+   * Template Id
+   */
   template_id: z.enum(['/templates/ManualJobStarted']).optional().default('/templates/ManualJobStarted'),
+  /**
+   * Job Id
+   */
   job_id: z.string(),
+  /**
+   * Job Attempt Index
+   */
   job_attempt_index: z.int(),
+  /**
+   * Job Name
+   */
   job_name: z.string(),
-  triggerer: userSchema.describe('A representation of a user.\n\nThe default template just shows the user, but it can be overridden to show more interesting representations.'),
+  /**
+   * User
+   * A representation of a user.
+   *
+   * The default template just shows the user, but it can be overridden to show more interesting representations.
+   */
+  triggerer: userSchema,
+  /**
+   * User
+   */
   user: z.string(),
-}).describe('A user has manually requeued a job via cockpit.\n\nExamples:\n    >>> message = ManualJobStarted(\n    ...     job_id="456",\n    ...     job_attempt_index=7,\n    ...     job_name="some-job",\n    ...     triggerer=User(user="job-killer-guy"),\n    ...     user="some-person",\n    ... )\n    >>> expected_message = \'\'\'\\\n    ... Job 456(7) (job name: some-job) has been `STARTED` manually via Cockpit by job-killer-guy.\n    ... \'\'\'\n    >>> assert_equal(message.render_message(), expected_message)\n\n    >>> expected_title = "Manually started job 456"\n    >>> assert_equal(message.render_title(), expected_title)')
+})

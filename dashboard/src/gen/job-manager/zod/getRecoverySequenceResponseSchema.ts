@@ -6,8 +6,14 @@ import * as z from 'zod'
 import { recoveryContextSchema } from './recoveryContextSchema'
 
 /**
+ * GetRecoverySequenceResponse
  * Canonical context of an existing backend-owned recovery sequence.
+ * @example {"recoveryContext":{"tracestate":"tracestate","traceparent":"traceparent","triggeredAt":"2000-01-23T04:56:07.000+00:00","sequenceId":"sequenceId","operation":"restart"}}
  */
 export const getRecoverySequenceResponseSchema = z.object({
-  recoveryContext: recoveryContextSchema.meta({ examples: [{"tracestate":"tracestate","traceparent":"traceparent","triggeredAt":"2000-01-23T04:56:07.000+00:00","sequenceId":"sequenceId","operation":"restart"}] }),
-}).describe('Canonical context of an existing backend-owned recovery sequence.').meta({ examples: [{"recoveryContext":{"tracestate":"tracestate","traceparent":"traceparent","triggeredAt":"2000-01-23T04:56:07.000+00:00","sequenceId":"sequenceId","operation":"restart"}}] })
+  /**
+   * RecoveryContext
+   * @example {"tracestate":"tracestate","traceparent":"traceparent","triggeredAt":"2000-01-23T04:56:07.000+00:00","sequenceId":"sequenceId","operation":"restart"}
+   */
+  recoveryContext: recoveryContextSchema,
+})

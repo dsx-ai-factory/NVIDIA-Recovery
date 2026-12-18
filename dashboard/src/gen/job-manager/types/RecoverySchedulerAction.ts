@@ -9,4 +9,4 @@ export const recoverySchedulerAction = {
   'slurm.cancel': 'slurm.cancel',
 } as const;
 
-export type RecoverySchedulerActionKey = (typeof recoverySchedulerAction)[keyof typeof recoverySchedulerAction];
+export type RecoverySchedulerActionKey = (typeof recoverySchedulerAction)[keyof typeof recoverySchedulerAction]

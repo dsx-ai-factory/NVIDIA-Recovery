@@ -9,4 +9,4 @@ export const recoverySchedulerActionOutcome = {
   already_satisfied: 'already_satisfied',
 } as const;
 
-export type RecoverySchedulerActionOutcomeKey = (typeof recoverySchedulerActionOutcome)[keyof typeof recoverySchedulerActionOutcome];
+export type RecoverySchedulerActionOutcomeKey = (typeof recoverySchedulerActionOutcome)[keyof typeof recoverySchedulerActionOutcome]

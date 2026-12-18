@@ -4,4 +4,7 @@
 
 import * as z from 'zod'
 
+/**
+ * RecoverySchedulerActionOutcome
+ */
 export const recoverySchedulerActionOutcomeSchema = z.enum(['planned', 'success', 'error', 'already_satisfied'])

@@ -10,7 +10,6 @@ import type { DagDependencyStep } from './DagDependencyStep'
 /**
  * @description APS Slurm Job Spec, today this spec should be passed to APS as a JSON string included in the "comment" of a Slurm
  * job.
- *
  * Attributes:
  *     workflow_id (Optional[str]): The workflow this Slurm job belongs to.
  *     workflow_name (Optional[str]): Deprecated alias for workflow_id.
@@ -39,8 +38,6 @@ import type { DagDependencyStep } from './DagDependencyStep'
  *         eligible for execution when all dependencies are met.
  *     dag_action (Optional[DagActionEnum]): The action to take on this job after all its dag_dependencies are
  *         satisfied. For example, RELEASE will release the job so it becomes eligible for scheduling.
- * @example {"workflow_id":"workflow_id","environment":"environment","workflow_name":"workflow_name","log_file_paths_shared_across_attempts":false,"max_requeue_times":2,"anomaly_detection_config":{"log_based_timeout_threshold_trainingloop":9,"log_based_timeout_enabled":true,"log_based_timeout_threshold_pretraining":7,"log_based_crash_enabled":true},"auto_resume_mode":"singleton_dependency","requeue_on_completion":true,"nvrx":"nvrx","dag_action":"release","dag_dependencies":[{"trigger":"completed","target":{"name":"name","type":"name"}},{"trigger":"completed","target":{"name":"name","type":"name"}}]}
- * @type object
  */
 export interface ApsSlurmJobSpecOutput {
   workflow_id?: string | null;
@@ -51,14 +48,12 @@ export interface ApsSlurmJobSpecOutput {
    *
    * SINGLETON_DEPENDENCY: NVIDIA Recovery will use the existing singleton dependency jobs to resume the progress.
    * REQUEUE: NVIDIA Recovery will requeue the same job to resume the progress.
-   * @type string | undefined
    */
   auto_resume_mode?: AutoResumeModeEnumKey;
   max_requeue_times?: number | null;
   requeue_on_completion?: boolean | null;
   /**
    * @default false
-   * @type boolean | undefined
    */
   log_file_paths_shared_across_attempts?: boolean;
   nvrx?: string | null;
@@ -81,7 +76,6 @@ export interface ApsSlurmJobSpecOutput {
    *         silence window after which a HANGNOOUTPUT anomaly may be raised. Must be a positive
    *         integer. Default is 840 seconds (14 minutes).
    * @example {"log_based_timeout_threshold_trainingloop":9,"log_based_timeout_enabled":true,"log_based_timeout_threshold_pretraining":7,"log_based_crash_enabled":true}
-   * @type object | undefined
    */
   anomaly_detection_config?: AnomalyDetectionConfig;
   dag_dependencies?: DagDependencyStep[] | null;
@@ -89,7 +83,6 @@ export interface ApsSlurmJobSpecOutput {
    * @description The action to take on the target job in a DAG step.
    *
    * RELEASE: Release the target job so it becomes eligible for scheduling.
-   * @type string | undefined
    */
   dag_action?: DagActionEnumKey;
 }

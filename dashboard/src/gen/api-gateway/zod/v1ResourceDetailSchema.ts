@@ -8,7 +8,16 @@ import * as z from 'zod'
  * ResourceDetail represents details about a specific resource.
  */
 export const v1ResourceDetailSchema = z.object({
-  resourceType: z.string().optional().describe('The type of resource (e.g., "node", "gpu").'),
-  resourceId: z.string().optional().describe('The unique identifier of the resource.'),
-  details: z.string().optional().describe('Additional details about the resource.'),
-}).describe('ResourceDetail represents details about a specific resource.')
+  /**
+   * The type of resource (e.g., "node", "gpu").
+   */
+  resourceType: z.string().optional(),
+  /**
+   * The unique identifier of the resource.
+   */
+  resourceId: z.string().optional(),
+  /**
+   * Additional details about the resource.
+   */
+  details: z.string().optional(),
+})

@@ -6,11 +6,9 @@ import type { JobExecutionError } from './JobExecutionError'
 
 /**
  * @description Represents a global (job-level) event that occurred during job execution.
- *
  * Unlike NodeEvent, GlobalEvent represents issues that affect the entire job
  * rather than being attributable to specific nodes. These events don't have
  * node-specific fields like node name, exclusion_type, job_start_time, job_end_time, or cluster.
- *
  * Attributes:
  *     job_id: ID of the job associated with this event
  *     job_attempt_index: Index of the job attempt
@@ -21,16 +19,12 @@ import type { JobExecutionError } from './JobExecutionError'
  *     error_attribution_origin: Origin of the attribution
  *     error_attribution_sources: Sources of the attribution
  *     fact_status: Status of the FACT service
- * @example {"error_attribution_origin":"error_attribution_origin","error_attribution_sources":["error_attribution_sources","error_attribution_sources"],"fact_status":"fact_status","job_id":"job_id","error_attribution_type":"error_attribution_type","error_attribution":"error_attribution","job_execution_error":{"code":1,"signature":"signature","description":"description","message":"message"},"job_attempt_index":5,"timestamp":"2000-01-23T04:56:07.000+00:00"}
- * @type object
  */
 export interface GlobalEvent {
   job_id: string;
   job_attempt_index: number;
   /**
-   * @description
    * Format: `date-time`
-   * @type string
    */
   timestamp: string;
   /**
@@ -45,7 +39,6 @@ export interface GlobalEvent {
    *     description: Detailed description of the error
    *     signature: A unique signature identifying this specific error
    * @example {"code":1,"signature":"signature","description":"description","message":"message"}
-   * @type object
    */
   job_execution_error: JobExecutionError;
   error_attribution: string;

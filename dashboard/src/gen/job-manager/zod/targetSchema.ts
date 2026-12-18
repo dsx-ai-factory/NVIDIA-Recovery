@@ -6,11 +6,20 @@ import * as z from 'zod'
 import { jobReferenceByIdSchema } from './jobReferenceByIdSchema'
 import { jobReferenceByNameSchema } from './jobReferenceByNameSchema'
 
+/**
+ * Target
+ */
 export const targetSchema = z.discriminatedUnion('type', [
   jobReferenceByNameSchema.extend({
-    type: z.enum(['name']),
+    /**
+     * Type
+     */
+    type: z.enum(['name']).default('name'),
   }),
   jobReferenceByIdSchema.extend({
-    type: z.enum(['id']),
+    /**
+     * Type
+     */
+    type: z.enum(['id']).default('id'),
   }),
 ])

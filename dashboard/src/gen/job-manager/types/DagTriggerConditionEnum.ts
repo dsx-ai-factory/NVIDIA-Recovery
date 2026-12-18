@@ -6,4 +6,4 @@ export const dagTriggerConditionEnum = {
   completed: 'completed',
 } as const;
 
-export type DagTriggerConditionEnumKey = (typeof dagTriggerConditionEnum)[keyof typeof dagTriggerConditionEnum];
+export type DagTriggerConditionEnumKey = (typeof dagTriggerConditionEnum)[keyof typeof dagTriggerConditionEnum]

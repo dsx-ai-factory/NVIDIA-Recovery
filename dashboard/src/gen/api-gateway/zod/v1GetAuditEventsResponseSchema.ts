@@ -10,6 +10,12 @@ import { v1AuditEventSchema } from './v1AuditEventSchema'
  * GetAuditEventsResponse returns one page of persisted public audit events.
  */
 export const v1GetAuditEventsResponseSchema = z.object({
-  cursor: v1AuditEventPageCursorSchema.optional().describe('Opaque adjacent-page cursors.'),
-  items: z.array(v1AuditEventSchema).optional().describe('Events matching the requested filters and ordering.'),
-}).describe('GetAuditEventsResponse returns one page of persisted public audit events.')
+  /**
+   * Opaque adjacent-page cursors.
+   */
+  cursor: v1AuditEventPageCursorSchema.optional(),
+  /**
+   * Events matching the requested filters and ordering.
+   */
+  items: z.array(v1AuditEventSchema).optional(),
+})

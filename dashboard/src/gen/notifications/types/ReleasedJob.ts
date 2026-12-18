@@ -4,7 +4,6 @@
 
 /**
  * @description Advice to release a job attempt has been issued.
- *
  * Examples:
  *     >>> message = ReleasedJob(
  *     ...     job_id="123",
@@ -16,15 +15,12 @@
  *     ... Advice to release job 123(4) (job name: some-job) issued.
  *     ... '''
  *     >>> assert_equal(message.render_message(), expected_message)
- *
  *     >>> expected_title = "Advice to release job 123 issued"
  *     >>> assert_equal(message.render_title(), expected_title)
- * @type object
  */
 export interface ReleasedJob {
   /**
    * @default '/templates/ReleasedJob'
-   * @type string | undefined
    */
   template_id?: '/templates/ReleasedJob';
   job_id: string;

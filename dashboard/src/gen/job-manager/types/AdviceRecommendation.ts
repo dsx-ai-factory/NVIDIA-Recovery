@@ -7,17 +7,13 @@ import type { NodeConstraints } from './NodeConstraints'
 
 /**
  * @description Represents the recommendation portion of advice.
- *
  * This model is compatible with the NVIDIA Recovery Advice CRD and matches the Go client schema.
- * @example {"finalized":true,"nodeConstraints":{"exclusions":["exclusions","exclusions"],"inclusions":["inclusions","inclusions"]},"state":"Restarted"}
- * @type object
  */
 export interface AdviceRecommendation {
   /**
    * @description Possible states for job advice from the NVIDIA Recovery system.
    *
    * Matches the Go client schema for NVIDIA Recovery Advice CRD.
-   * @type string | undefined
    */
   state?: AdviceStateKey;
   finalized?: boolean | null;
@@ -26,7 +22,6 @@ export interface AdviceRecommendation {
    *
    * This model is compatible with the NVIDIA Recovery Advice CRD and matches the Go client schema.
    * @example {"exclusions":["exclusions","exclusions"],"inclusions":["inclusions","inclusions"]}
-   * @type object | undefined
    */
   nodeConstraints?: NodeConstraints;
 }
