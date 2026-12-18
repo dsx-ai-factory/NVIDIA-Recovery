@@ -8,7 +8,7 @@ service:
   # ADI-trigger re-home: JM emits AttributionRequest to ADI once ARM is removed (default off until cutover).
   adi_attribution_request_emit_enabled: false
   adi_straggler_emit_enabled: false
-  adi_kubernetes_rank_estimate_enabled: false
+  adi_kubernetes_rank_estimate_enabled: true
   kubernetes_discovery_restart_advice_enabled: false
   recovery_notifications_enabled: false
   exclusion_node_stickiness_enabled: true

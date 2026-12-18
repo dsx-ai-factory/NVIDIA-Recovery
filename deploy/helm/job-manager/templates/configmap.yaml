@@ -24,7 +24,8 @@ data:
       advice_management_enabled: {{ .Values.service_config.advice_management_enabled | default false }}
       adi_attribution_request_emit_enabled: {{ .Values.service_config.adi_attribution_request_emit_enabled | default false }}
       adi_straggler_emit_enabled: {{ .Values.service_config.adi_straggler_emit_enabled | default false }}
-      adi_kubernetes_rank_estimate_enabled: {{ .Values.service_config.adi_kubernetes_rank_estimate_enabled | default false }}
+      {{- /* Required and rendered as set: `| default true` would turn an explicit false into true. */}}
+      adi_kubernetes_rank_estimate_enabled: {{ .Values.service_config.adi_kubernetes_rank_estimate_enabled }}
       kubernetes_discovery_restart_advice_enabled: {{ .Values.service_config.kubernetes_discovery_restart_advice_enabled | default false }}
       recovery_notifications_enabled: {{ .Values.service_config.recovery_notifications_enabled | default false }}
       exclusion_node_stickiness_enabled: {{ .Values.service_config.exclusion_node_stickiness_enabled | default true }}

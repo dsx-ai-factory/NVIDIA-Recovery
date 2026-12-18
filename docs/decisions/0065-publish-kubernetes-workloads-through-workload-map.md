@@ -4,13 +4,16 @@ Status: proposed
 
 Date: 2026-11-17
 
-> **Implementation note (2026-12-10):** The [publisher](../../kubernetes-job-controller/execution.go)
-> uses the existing job UUID as its standalone workflow ID and derives durable attempts from JobSet's
-> native global recreation counter, with Pod placement joined through the child Job UID and generation,
-> while PyTorchJob whole-workload retry indexing and JobSet in-place restart attribution remain unqualified.
-> The publisher closes superseded JobSet attempts, records native end times when available,
-> and publishes the earliest observed Pod sandbox-ready transition as `kubernetes_start_time`,
-> including [late evidence for a tracked terminal attempt](../architecture/jobset-late-attempt-start.md).
+> **Implementation note (2026-12-17):** Under the maintainer-selected default in
+> [PR 129](https://github.com/dsx-ai-factory/NVIDIA-Recovery/pull/129), Job Manager requests FACT
+> attribution for directly published Kubernetes rows while attribution request emission is on, unless
+> `adi_kubernetes_rank_estimate_enabled` is `false`, using an
+> [estimate](../development/kubernetes.md#recovery-stack-and-attribution-scenario) of 8 contiguous
+> ranks per allocated node that can misplace rank-named signals; the Advice boundary rule below is
+> unreconciled.
+> The [publisher](../../kubernetes-job-controller/execution.go) derives JobSet attempts, including
+> [late start times](../architecture/jobset-late-attempt-start.md), but PyTorchJob whole-workload
+> retry indexing and JobSet in-place restart attribution remain unqualified.
 
 ## Context
 

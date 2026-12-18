@@ -147,6 +147,7 @@
         "advice_management_enabled",
         "adi_attribution_request_emit_enabled",
         "adi_straggler_emit_enabled",
+        "adi_kubernetes_rank_estimate_enabled",
         "recovery_notifications_enabled",
         "exclusion_node_stickiness_enabled",
         "job_end_event_generation_enabled",
