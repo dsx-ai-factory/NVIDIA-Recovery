@@ -4,14 +4,11 @@
 
 /**
  * @description A representation of the job name.
- *
  * The default template just shows the job name, but it can be overridden to show more interesting representations.
- * @type object
  */
 export interface JobName {
   /**
    * @default '/partials/JobName'
-   * @type string | undefined
    */
   template_id?: '/partials/JobName';
   job_name: string;

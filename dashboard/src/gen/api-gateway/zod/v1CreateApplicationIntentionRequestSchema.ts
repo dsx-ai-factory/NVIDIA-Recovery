@@ -9,7 +9,16 @@ import { v1ApplicationIntentionDesiredStateSchema } from './v1ApplicationIntenti
  * CreateApplicationIntentionRequest records an application-owned job decision.
  */
 export const v1CreateApplicationIntentionRequestSchema = z.object({
-  jobId: z.string().describe('Scheduler job ID. The job does not need to be registered yet.'),
-  desiredState: v1ApplicationIntentionDesiredStateSchema.default('APPLICATION_INTENTION_DESIRED_STATE_UNSPECIFIED').describe('Desired terminal state. CANCELLED is the only supported value.'),
-  reason: z.string().optional().describe('Optional human-readable reason retained with the durable request.'),
-}).describe('CreateApplicationIntentionRequest records an application-owned job decision.')
+  /**
+   * Scheduler job ID. The job does not need to be registered yet.
+   */
+  jobId: z.string(),
+  /**
+   * Desired terminal state. CANCELLED is the only supported value.
+   */
+  desiredState: v1ApplicationIntentionDesiredStateSchema.default('APPLICATION_INTENTION_DESIRED_STATE_UNSPECIFIED'),
+  /**
+   * Optional human-readable reason retained with the durable request.
+   */
+  reason: z.string().optional(),
+})

@@ -8,76 +8,64 @@ import type { V1GetAuditEventsResponse } from './V1GetAuditEventsResponse'
 export interface AuditServiceGetAuditEventsQuery {
   /**
    * @description Exact internal job identifier; exclusive with scheduler job selectors.
-   * @type string | undefined
    */
   heimdallJobId?: string;
   /**
    * @description Scheduler job identifier; omitting attempt_index includes all attempts.
-   * @type string | undefined
    */
   jobId?: string;
   /**
    * @description Exact non-negative attempt; requires job_id. Zero is a valid attempt.
    *
    * Format: `int32`
-   * @type integer | undefined
    */
   attemptIndex?: number;
   /**
    * @description Stable event type to match exactly.
-   * @type string | undefined
    */
   eventType?: string;
   /**
    * @description Event level to match exactly.
-   * @type string | undefined
    */
   eventLevel?: string;
   /**
    * @description Producer component to match exactly.
-   * @type string | undefined
    */
   eventProducer?: string;
   /**
    * @description Inclusive minimum producer timestamp in Unix microseconds.
    *
    * Format: `int64`
-   * @type string | undefined
    */
   minEventProducedAt?: string;
   /**
    * @description Inclusive maximum producer timestamp in Unix microseconds.
    *
    * Format: `int64`
-   * @type string | undefined
    */
   maxEventProducedAt?: string;
   /**
    * @description Timestamp ordering: event_produced_at:asc or event_produced_at:desc.
-   * @type string | undefined
    */
   sortBy?: string;
   /**
    * @description Opaque cursor returned for an adjacent page of the same query.
-   * @type string | undefined
    */
   cursor?: string;
   /**
    * @description Page size from 1 through 100; defaults to 100 when omitted.
    *
    * Format: `int32`
-   * @type integer | undefined
    */
   limit?: number;
 }
 
 /**
  * @description GetAuditEventsResponse returns one page of persisted public audit events.
- * @type object
  */
-export type AuditServiceGetAuditEventsStatus200 = V1GetAuditEventsResponse;
+export type AuditServiceGetAuditEventsStatus200 = V1GetAuditEventsResponse
 
-export type AuditServiceGetAuditEventsStatusDefault = RpcStatus;
+export type AuditServiceGetAuditEventsStatusDefault = RpcStatus
 
 export interface AuditServiceGetAuditEventsOptions {
   body?: never;
@@ -94,4 +82,4 @@ export interface AuditServiceGetAuditEventsResponses {
 /**
  * @description Union of all possible responses
  */
-export type AuditServiceGetAuditEventsResponse = AuditServiceGetAuditEventsStatus200;
+export type AuditServiceGetAuditEventsResponse = AuditServiceGetAuditEventsStatus200

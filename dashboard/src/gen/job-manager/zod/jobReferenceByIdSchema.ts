@@ -5,9 +5,16 @@
 import * as z from 'zod'
 
 /**
+ * JobReferenceById
  * Identify a target job by its Slurm job ID.
  */
 export const jobReferenceByIdSchema = z.object({
+  /**
+   * Type
+   */
   type: z.enum(['id']).optional().default('id'),
+  /**
+   * Id
+   */
   id: z.string(),
-}).describe('Identify a target job by its Slurm job ID.')
+})

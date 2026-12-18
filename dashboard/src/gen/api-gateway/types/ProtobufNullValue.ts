@@ -6,4 +6,4 @@ export const protobufNullValue = {
   NULL_VALUE: 'NULL_VALUE',
 } as const;
 
-export type ProtobufNullValueKey = (typeof protobufNullValue)[keyof typeof protobufNullValue];
+export type ProtobufNullValueKey = (typeof protobufNullValue)[keyof typeof protobufNullValue]

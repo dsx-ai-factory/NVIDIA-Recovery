@@ -9,15 +9,11 @@ export interface GetErrorAttributionsQuery {
   node_names?: (string | null)[];
   job_ids?: (string | null)[];
   /**
-   * @description
    * Format: `date-time`
-   * @type string | undefined
    */
   start_timestamp?: string | null;
   /**
-   * @description
    * Format: `date-time`
-   * @type string | undefined
    */
   end_timestamp?: string | null;
   anomaly_uuid?: string | null;
@@ -27,23 +23,15 @@ export interface GetErrorAttributionsQuery {
 
 /**
  * @description Represents a collection of node events and global events.
- *
  * This model contains lists of NodeEvent and GlobalEvent objects and provides metadata
  * about the total number of items and the page size.
- *
  * TODO: Rename this class to something more generic like `AttributionEvents` or
  * `ErrorAttributions` since it now contains both node-level and global/job-level events,
  * not just node events.
- * @example {"item_count":0,"global_events":[{"error_attribution_origin":"error_attribution_origin","error_attribution_sources":["error_attribution_sources","error_attribution_sources"],"fact_status":"fact_status","job_id":"job_id","error_attribution_type":"error_attribution_type","error_attribution":"error_attribution","job_execution_error":{"code":1,"signature":"signature","description":"description","message":"message"},"job_attempt_index":5,"timestamp":"2000-01-23T04:56:07.000+00:00"},{"error_attribution_origin":"error_attribution_origin","error_attribution_sources":["error_attribution_sources","error_attribution_sources"],"fact_status":"fact_status","job_id":"job_id","error_attribution_type":"error_attribution_type","error_attribution":"error_attribution","job_execution_error":{"code":1,"signature":"signature","description":"description","message":"message"},"job_attempt_index":5,"timestamp":"2000-01-23T04:56:07.000+00:00"}],"attribution_summary":"attribution_summary","attribution_insight":"attribution_insight","events":[{"cluster":"cluster","error_attribution_origin":"error_attribution_origin","job_end_time":"2000-01-23T04:56:07.000+00:00","job_start_time":"2000-01-23T04:56:07.000+00:00","error_attribution":"error_attribution","job_execution_error":{"code":1,"signature":"signature","description":"description","message":"message"},"job_attempt_index":6,"node":"node","original_exclusion_type":"original_exclusion_type","error_attribution_sources":["error_attribution_sources","error_attribution_sources"],"fact_status":"fact_status","job_id":"job_id","exclusion_type":"exclusion_type","error_attribution_type":"error_attribution_type","timestamp":"2000-01-23T04:56:07.000+00:00"},{"cluster":"cluster","error_attribution_origin":"error_attribution_origin","job_end_time":"2000-01-23T04:56:07.000+00:00","job_start_time":"2000-01-23T04:56:07.000+00:00","error_attribution":"error_attribution","job_execution_error":{"code":1,"signature":"signature","description":"description","message":"message"},"job_attempt_index":6,"node":"node","original_exclusion_type":"original_exclusion_type","error_attribution_sources":["error_attribution_sources","error_attribution_sources"],"fact_status":"fact_status","job_id":"job_id","exclusion_type":"exclusion_type","error_attribution_type":"error_attribution_type","timestamp":"2000-01-23T04:56:07.000+00:00"}]}
- * @type object
  */
-export type GetErrorAttributionsStatus200 = NodeEvents;
+export type GetErrorAttributionsStatus200 = NodeEvents
 
-/**
- * @example {"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}
- * @type object
- */
-export type GetErrorAttributionsStatus422 = HTTPValidationError;
+export type GetErrorAttributionsStatus422 = HTTPValidationError
 
 export interface GetErrorAttributionsOptions {
   body?: never;
@@ -60,4 +48,4 @@ export interface GetErrorAttributionsResponses {
 /**
  * @description Union of all possible responses
  */
-export type GetErrorAttributionsResponse = GetErrorAttributionsStatus200;
+export type GetErrorAttributionsResponse = GetErrorAttributionsStatus200

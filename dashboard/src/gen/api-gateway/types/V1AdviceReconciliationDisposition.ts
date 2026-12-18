@@ -9,4 +9,4 @@ export const v1AdviceReconciliationDisposition = {
   ADVICE_RECONCILIATION_DISPOSITION_ABANDONED: 'ADVICE_RECONCILIATION_DISPOSITION_ABANDONED',
 } as const;
 
-export type V1AdviceReconciliationDispositionKey = (typeof v1AdviceReconciliationDisposition)[keyof typeof v1AdviceReconciliationDisposition];
+export type V1AdviceReconciliationDispositionKey = (typeof v1AdviceReconciliationDisposition)[keyof typeof v1AdviceReconciliationDisposition]

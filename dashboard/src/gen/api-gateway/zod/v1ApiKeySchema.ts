@@ -10,11 +10,32 @@ import { v1ApiKeyStatusSchema } from './v1ApiKeyStatusSchema'
  * API-key metadata retained for disabled compatibility endpoints.
  */
 export const v1ApiKeySchema = z.object({
-  id: z.string().optional().describe('Legacy key ID field retained for response shape compatibility.'),
-  value: z.string().optional().describe('Legacy key value field. Disabled endpoints never return key material.'),
-  status: v1ApiKeyStatusSchema.optional().default('API_KEY_STATUS_UNSPECIFIED').describe('Legacy key status field. Disabled endpoints do not return active key metadata.'),
-  description: z.string().optional().describe('Legacy key description field retained for compatibility.'),
-  expiresAt: z.iso.datetime().optional().describe('Legacy key expiration field retained for compatibility.'),
-  createdAt: z.iso.datetime().optional().describe('Legacy key creation timestamp field retained for compatibility.'),
-  authorizations: v1ApiKeyAuthorizationsSchema.optional().describe('Legacy authorization field retained for compatibility.'),
-}).describe('API-key metadata retained for disabled compatibility endpoints.')
+  /**
+   * Legacy key ID field retained for response shape compatibility.
+   */
+  id: z.string().optional(),
+  /**
+   * Legacy key value field. Disabled endpoints never return key material.
+   */
+  value: z.string().optional(),
+  /**
+   * Legacy key status field. Disabled endpoints do not return active key metadata.
+   */
+  status: v1ApiKeyStatusSchema.optional().default('API_KEY_STATUS_UNSPECIFIED'),
+  /**
+   * Legacy key description field retained for compatibility.
+   */
+  description: z.string().optional(),
+  /**
+   * Legacy key expiration field retained for compatibility.
+   */
+  expiresAt: z.iso.datetime().optional(),
+  /**
+   * Legacy key creation timestamp field retained for compatibility.
+   */
+  createdAt: z.iso.datetime().optional(),
+  /**
+   * Legacy authorization field retained for compatibility.
+   */
+  authorizations: v1ApiKeyAuthorizationsSchema.optional(),
+})

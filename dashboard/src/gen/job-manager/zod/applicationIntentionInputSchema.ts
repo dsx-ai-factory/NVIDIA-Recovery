@@ -6,10 +6,19 @@ import * as z from 'zod'
 import { applicationIntentionDesiredStateSchema } from './applicationIntentionDesiredStateSchema'
 
 /**
+ * ApplicationIntentionInput
  * Application request to stop a scheduler job and prevent later retries.
+ * @example {"reason":"reason","job_id":"job_id","desired_state":"CANCELLED"}
  */
 export const applicationIntentionInputSchema = z.object({
+  /**
+   * Job Id
+   */
   job_id: z.string().min(1).max(64),
-  desired_state: applicationIntentionDesiredStateSchema.describe('Desired states that an application may request for its scheduler job.'),
+  /**
+   * ApplicationIntentionDesiredState
+   * Desired states that an application may request for its scheduler job.
+   */
+  desired_state: applicationIntentionDesiredStateSchema,
   reason: z.string().max(1024).nullish(),
-}).describe('Application request to stop a scheduler job and prevent later retries.').meta({ examples: [{"reason":"reason","job_id":"job_id","desired_state":"CANCELLED"}] })
+})

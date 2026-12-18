@@ -7,9 +7,19 @@ import { v1WorkflowSchema } from './v1WorkflowSchema'
 
 /**
  * GetWorkflowsResponse is the response for the GetWorkflows method.
+ * @example {"count":1,"workflows":[{"endTime":"2025-06-18T18:37:00.667816956Z","name":"workflow-0","startTime":"2025-06-18T18:17:50.667816956Z","workflowId":"workflow-0"}]}
  */
 export const v1GetWorkflowsResponseSchema = z.object({
-  workflows: z.array(v1WorkflowSchema).optional().describe('The workflows.'),
-  count: z.int32().optional().describe('The total count of workflows returned.'),
-  nextPageToken: z.string().optional().describe('The decimal zero-based offset to use for the next page of results.'),
-}).describe('GetWorkflowsResponse is the response for the GetWorkflows method.').meta({ examples: [{"count":1,"workflows":[{"endTime":"2025-06-18T18:37:00.667816956Z","name":"workflow-0","startTime":"2025-06-18T18:17:50.667816956Z","workflowId":"workflow-0"}]}] })
+  /**
+   * The workflows.
+   */
+  workflows: z.array(v1WorkflowSchema).optional(),
+  /**
+   * The total count of workflows returned.
+   */
+  count: z.int32().optional(),
+  /**
+   * The decimal zero-based offset to use for the next page of results.
+   */
+  nextPageToken: z.string().optional(),
+})

@@ -8,18 +8,16 @@ import type { V1CreateOrUpdateJobResponse } from './V1CreateOrUpdateJobResponse'
 
 /**
  * @description CreateOrUpdateJobResponse is the response for creating or updating a job.
- * @type object
  */
-export type HeimdallServiceCreateOrUpdateJobStatus200 = V1CreateOrUpdateJobResponse;
+export type HeimdallServiceCreateOrUpdateJobStatus200 = V1CreateOrUpdateJobResponse
 
-export type HeimdallServiceCreateOrUpdateJobStatusDefault = RpcStatus;
+export type HeimdallServiceCreateOrUpdateJobStatusDefault = RpcStatus
 
 /**
  * @description CreateOrUpdateJobRequest is used to create or update a job.
  * If a job with the same heimdall_job_id exists, it will be updated; otherwise, a new job will be created.
- * @type object
  */
-export type HeimdallServiceCreateOrUpdateJobBody = V1CreateOrUpdateJobRequest;
+export type HeimdallServiceCreateOrUpdateJobBody = V1CreateOrUpdateJobRequest
 
 export interface HeimdallServiceCreateOrUpdateJobOptions {
   body: HeimdallServiceCreateOrUpdateJobBody;
@@ -36,4 +34,4 @@ export interface HeimdallServiceCreateOrUpdateJobResponses {
 /**
  * @description Union of all possible responses
  */
-export type HeimdallServiceCreateOrUpdateJobResponse = HeimdallServiceCreateOrUpdateJobStatus200;
+export type HeimdallServiceCreateOrUpdateJobResponse = HeimdallServiceCreateOrUpdateJobStatus200

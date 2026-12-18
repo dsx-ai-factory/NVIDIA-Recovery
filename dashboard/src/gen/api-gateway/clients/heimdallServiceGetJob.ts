@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function heimdallServiceGetJob<ThrowOnError extends boolean = true>(options: Options<HeimdallServiceGetJobOptions, ThrowOnError>): Unwrappable<RequestResult<HeimdallServiceGetJobResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<HeimdallServiceGetJobResponses, ThrowOnError>({ method: 'GET', url: '/v1/jobs/{heimdallJobId}', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<HeimdallServiceGetJobResponses, ThrowOnError>>(apiClient<HeimdallServiceGetJobResponses, ThrowOnError>({ method: 'GET', url: '/v1/jobs/{heimdallJobId}', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

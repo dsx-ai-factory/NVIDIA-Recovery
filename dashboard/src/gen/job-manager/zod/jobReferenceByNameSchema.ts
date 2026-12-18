@@ -5,9 +5,17 @@
 import * as z from 'zod'
 
 /**
+ * JobReferenceByName
  * Identify a target job by its name.
+ * @example {"name":"name","type":"name"}
  */
 export const jobReferenceByNameSchema = z.object({
+  /**
+   * Type
+   */
   type: z.enum(['name']).optional().default('name'),
+  /**
+   * Name
+   */
   name: z.string(),
-}).describe('Identify a target job by its name.').meta({ examples: [{"name":"name","type":"name"}] })
+})

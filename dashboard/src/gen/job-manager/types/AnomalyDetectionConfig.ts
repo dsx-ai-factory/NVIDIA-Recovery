@@ -4,7 +4,6 @@
 
 /**
  * @description Anomaly detection configuration that the user can control per job.
- *
  * Attributes:
  *     log_based_crash_enabled (bool): Whether to enable log-based crash detection for the job.
  *         If set to False, a CRASH anomaly will be generated immediately when the job enters FAILED
@@ -20,28 +19,22 @@
  *         seconds) applied during the training loop phase. The watcher uses this value as the
  *         silence window after which a HANGNOOUTPUT anomaly may be raised. Must be a positive
  *         integer. Default is 840 seconds (14 minutes).
- * @example {"log_based_timeout_threshold_trainingloop":9,"log_based_timeout_enabled":true,"log_based_timeout_threshold_pretraining":7,"log_based_crash_enabled":true}
- * @type object
  */
 export interface AnomalyDetectionConfig {
   /**
    * @default true
-   * @type boolean | undefined
    */
   log_based_crash_enabled?: boolean;
   /**
    * @default true
-   * @type boolean | undefined
    */
   log_based_timeout_enabled?: boolean;
   /**
    * @default 960
-   * @type integer | undefined
    */
   log_based_timeout_threshold_pretraining?: number;
   /**
    * @default 840
-   * @type integer | undefined
    */
   log_based_timeout_threshold_trainingloop?: number;
 }

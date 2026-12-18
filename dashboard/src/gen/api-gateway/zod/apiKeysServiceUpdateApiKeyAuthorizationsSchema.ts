@@ -10,7 +10,7 @@ import { v1UpdateApiKeyAuthorizationsResponseSchema } from './v1UpdateApiKeyAuth
 /**
  * Legacy key ID path parameter retained for compatibility.
  */
-export const apiKeysServiceUpdateApiKeyAuthorizationsPathKeyIdSchema = z.string().describe('Legacy key ID path parameter retained for compatibility.')
+export const apiKeysServiceUpdateApiKeyAuthorizationsPathKeyIdSchema = z.string()
 
 export const apiKeysServiceUpdateApiKeyAuthorizationsStatus200Schema = v1UpdateApiKeyAuthorizationsResponseSchema
 

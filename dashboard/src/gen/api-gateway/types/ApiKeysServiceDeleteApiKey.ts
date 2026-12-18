@@ -8,16 +8,15 @@ import type { V1DeleteApiKeyResponse } from './V1DeleteApiKeyResponse'
 export interface ApiKeysServiceDeleteApiKeyPath {
   /**
    * @description Legacy key ID path parameter retained for compatibility.
-   * @type string
    */
   keyId: string;
 }
 
-export type ApiKeysServiceDeleteApiKeyStatus200 = V1DeleteApiKeyResponse;
+export type ApiKeysServiceDeleteApiKeyStatus200 = V1DeleteApiKeyResponse
 
-export type ApiKeysServiceDeleteApiKeyStatus500 = unknown;
+export type ApiKeysServiceDeleteApiKeyStatus500 = unknown
 
-export type ApiKeysServiceDeleteApiKeyStatusDefault = RpcStatus;
+export type ApiKeysServiceDeleteApiKeyStatusDefault = RpcStatus
 
 export interface ApiKeysServiceDeleteApiKeyOptions {
   body?: never;
@@ -35,4 +34,4 @@ export interface ApiKeysServiceDeleteApiKeyResponses {
 /**
  * @description Union of all possible responses
  */
-export type ApiKeysServiceDeleteApiKeyResponse = ApiKeysServiceDeleteApiKeyStatus200;
+export type ApiKeysServiceDeleteApiKeyResponse = ApiKeysServiceDeleteApiKeyStatus200

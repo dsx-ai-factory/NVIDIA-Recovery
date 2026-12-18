@@ -9,24 +9,21 @@ import type { V1UpdateAdviceReconciliationStatusResponse } from './V1UpdateAdvic
 export interface HeimdallServiceUpdateAdviceReconciliationStatusPath {
   /**
    * @description UUID of the Advice record being observed.
-   * @type string
    */
   heimdallJobId: string;
 }
 
 /**
  * @description UpdateAdviceReconciliationStatusResponse returns the persisted status.
- * @type object
  */
-export type HeimdallServiceUpdateAdviceReconciliationStatusStatus200 = V1UpdateAdviceReconciliationStatusResponse;
+export type HeimdallServiceUpdateAdviceReconciliationStatusStatus200 = V1UpdateAdviceReconciliationStatusResponse
 
-export type HeimdallServiceUpdateAdviceReconciliationStatusStatusDefault = RpcStatus;
+export type HeimdallServiceUpdateAdviceReconciliationStatusStatusDefault = RpcStatus
 
 /**
  * @description Generation-scoped reconciliation status.
- * @type object
  */
-export type HeimdallServiceUpdateAdviceReconciliationStatusBody = V1AdviceReconciliationStatus;
+export type HeimdallServiceUpdateAdviceReconciliationStatusBody = V1AdviceReconciliationStatus
 
 export interface HeimdallServiceUpdateAdviceReconciliationStatusOptions {
   body: HeimdallServiceUpdateAdviceReconciliationStatusBody;
@@ -43,4 +40,4 @@ export interface HeimdallServiceUpdateAdviceReconciliationStatusResponses {
 /**
  * @description Union of all possible responses
  */
-export type HeimdallServiceUpdateAdviceReconciliationStatusResponse = HeimdallServiceUpdateAdviceReconciliationStatusStatus200;
+export type HeimdallServiceUpdateAdviceReconciliationStatusResponse = HeimdallServiceUpdateAdviceReconciliationStatusStatus200

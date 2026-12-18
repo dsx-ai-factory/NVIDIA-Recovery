@@ -9,4 +9,4 @@ export const v1ApiKeyStatus = {
   API_KEY_STATUS_SUSPENDED: 'API_KEY_STATUS_SUSPENDED',
 } as const;
 
-export type V1ApiKeyStatusKey = (typeof v1ApiKeyStatus)[keyof typeof v1ApiKeyStatus];
+export type V1ApiKeyStatusKey = (typeof v1ApiKeyStatus)[keyof typeof v1ApiKeyStatus]

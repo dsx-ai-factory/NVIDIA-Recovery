@@ -7,4 +7,4 @@ export const v1ApplicationIntentionDesiredState = {
   APPLICATION_INTENTION_DESIRED_STATE_CANCELLED: 'APPLICATION_INTENTION_DESIRED_STATE_CANCELLED',
 } as const;
 
-export type V1ApplicationIntentionDesiredStateKey = (typeof v1ApplicationIntentionDesiredState)[keyof typeof v1ApplicationIntentionDesiredState];
+export type V1ApplicationIntentionDesiredStateKey = (typeof v1ApplicationIntentionDesiredState)[keyof typeof v1ApplicationIntentionDesiredState]

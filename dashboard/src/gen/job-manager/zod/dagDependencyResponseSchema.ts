@@ -6,20 +6,45 @@ import * as z from 'zod'
 import { dagDependencyReasonCodeEnumSchema } from './dagDependencyReasonCodeEnumSchema'
 
 /**
+ * DagDependencyResponse
  * Public-facing data model for a DAG dependency record.
  * Each record represents a dependency relationship between a dependent (child) job and a dependency (parent) job.
  * When the parent job satisfies the trigger condition, the dependent job becomes eligible for the specified action.
+ * @example {"reason_code":"WAITING_FOR_PARENT_REGISTRATION","action_time":"2000-01-23T04:56:07.000+00:00","dependent_job_action":"dependent_job_action","dependency_trigger_condition":"dependency_trigger_condition","reason_message":"reason_message","last_evaluated_at":"2000-01-23T04:56:07.000+00:00","dependent_job_id":"dependent_job_id","dependency_job_identifier_type":"dependency_job_identifier_type","dependency_job_identifier":"dependency_job_identifier","reason_details":{"key":""},"action_status":"action_status"}
  */
 export const dagDependencyResponseSchema = z.object({
+  /**
+   * Dependent Job Id
+   */
   dependent_job_id: z.string(),
+  /**
+   * Dependent Job Action
+   */
   dependent_job_action: z.string(),
+  /**
+   * Dependency Job Identifier
+   */
   dependency_job_identifier: z.string(),
+  /**
+   * Dependency Job Identifier Type
+   */
   dependency_job_identifier_type: z.string(),
+  /**
+   * Dependency Trigger Condition
+   */
   dependency_trigger_condition: z.string(),
-  action_status: z.string().describe('Dependency action status: not_eligible, in_progress, successful, failed, or aborted. Aborted is absorbing and means a parent reached terminal Advice, so this gate cannot release.'),
+  /**
+   * Action Status
+   * Dependency action status: not_eligible, in_progress, successful, failed, or aborted. Aborted is absorbing and means a parent reached terminal Advice, so this gate cannot release.
+   */
+  action_status: z.string(),
   action_time: z.iso.datetime().nullish(),
-  reason_code: dagDependencyReasonCodeEnumSchema.optional().describe('Machine-readable explanation for the latest DAG dependency evaluation.'),
+  /**
+   * DagDependencyReasonCodeEnum
+   * Machine-readable explanation for the latest DAG dependency evaluation.
+   */
+  reason_code: dagDependencyReasonCodeEnumSchema.optional(),
   reason_message: z.string().nullish(),
   reason_details: z.record(z.string(), z.unknown()).nullish(),
   last_evaluated_at: z.iso.datetime().nullish(),
-}).describe('Public-facing data model for a DAG dependency record.\n\nEach record represents a dependency relationship between a dependent (child) job and a dependency (parent) job.\nWhen the parent job satisfies the trigger condition, the dependent job becomes eligible for the specified action.').meta({ examples: [{"reason_code":"WAITING_FOR_PARENT_REGISTRATION","action_time":"2000-01-23T04:56:07.000+00:00","dependent_job_action":"dependent_job_action","dependency_trigger_condition":"dependency_trigger_condition","reason_message":"reason_message","last_evaluated_at":"2000-01-23T04:56:07.000+00:00","dependent_job_id":"dependent_job_id","dependency_job_identifier_type":"dependency_job_identifier_type","dependency_job_identifier":"dependency_job_identifier","reason_details":{"key":""},"action_status":"action_status"}] })
+})

@@ -6,14 +6,43 @@ import * as z from 'zod'
 import { auditEventLevelSchema } from './auditEventLevelSchema'
 
 /**
+ * ProducerAuditEvent
  * An audit event submitted by an NVIDIA Recovery component.
  */
 export const producerAuditEventSchema = z.object({
-  heimdall_job_id: z.string().describe('NVIDIA Recovery\'s internal identifier for the job.'),
-  event_producer: z.string().describe('The component that produced the event.'),
-  event_type: z.string().describe('The type of event.'),
-  event_level: auditEventLevelSchema.describe('The audit event level.'),
-  payload: z.looseObject({}).describe('Event-specific structured data.'),
-  event_produced_at: z.int().describe('Producer emission time as Unix microseconds.'),
-  idempotency_key: z.string().describe('Producer key used to discard duplicate events.'),
-}).describe('An audit event submitted by an NVIDIA Recovery component.')
+  /**
+   * Heimdall Job Id
+   * NVIDIA Recovery's internal identifier for the job.
+   */
+  heimdall_job_id: z.string(),
+  /**
+   * Event Producer
+   * The component that produced the event.
+   */
+  event_producer: z.string(),
+  /**
+   * Event Type
+   * The type of event.
+   */
+  event_type: z.string(),
+  /**
+   * AuditEventLevel
+   * The audit event level.
+   */
+  event_level: auditEventLevelSchema,
+  /**
+   * Payload
+   * Event-specific structured data.
+   */
+  payload: z.looseObject({}),
+  /**
+   * Event Produced At
+   * Producer emission time as Unix microseconds.
+   */
+  event_produced_at: z.int(),
+  /**
+   * Idempotency Key
+   * Producer key used to discard duplicate events.
+   */
+  idempotency_key: z.string(),
+})

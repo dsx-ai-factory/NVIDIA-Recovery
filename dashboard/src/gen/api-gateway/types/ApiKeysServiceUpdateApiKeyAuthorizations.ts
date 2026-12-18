@@ -9,18 +9,17 @@ import type { V1UpdateApiKeyAuthorizationsResponse } from './V1UpdateApiKeyAutho
 export interface ApiKeysServiceUpdateApiKeyAuthorizationsPath {
   /**
    * @description Legacy key ID path parameter retained for compatibility.
-   * @type string
    */
   keyId: string;
 }
 
-export type ApiKeysServiceUpdateApiKeyAuthorizationsStatus200 = V1UpdateApiKeyAuthorizationsResponse;
+export type ApiKeysServiceUpdateApiKeyAuthorizationsStatus200 = V1UpdateApiKeyAuthorizationsResponse
 
-export type ApiKeysServiceUpdateApiKeyAuthorizationsStatus500 = unknown;
+export type ApiKeysServiceUpdateApiKeyAuthorizationsStatus500 = unknown
 
-export type ApiKeysServiceUpdateApiKeyAuthorizationsStatusDefault = RpcStatus;
+export type ApiKeysServiceUpdateApiKeyAuthorizationsStatusDefault = RpcStatus
 
-export type ApiKeysServiceUpdateApiKeyAuthorizationsBodyRequest = ApiKeysServiceUpdateApiKeyAuthorizationsBody;
+export type ApiKeysServiceUpdateApiKeyAuthorizationsBodyRequest = ApiKeysServiceUpdateApiKeyAuthorizationsBody
 
 export interface ApiKeysServiceUpdateApiKeyAuthorizationsOptions {
   body: ApiKeysServiceUpdateApiKeyAuthorizationsBodyRequest;
@@ -38,4 +37,4 @@ export interface ApiKeysServiceUpdateApiKeyAuthorizationsResponses {
 /**
  * @description Union of all possible responses
  */
-export type ApiKeysServiceUpdateApiKeyAuthorizationsResponse = ApiKeysServiceUpdateApiKeyAuthorizationsStatus200;
+export type ApiKeysServiceUpdateApiKeyAuthorizationsResponse = ApiKeysServiceUpdateApiKeyAuthorizationsStatus200

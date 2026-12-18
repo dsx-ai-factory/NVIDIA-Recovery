@@ -16,5 +16,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function getGuardrailRules<ThrowOnError extends boolean = true>(options: Options<GetGuardrailRulesOptions, ThrowOnError> = {}): Unwrappable<RequestResult<GetGuardrailRulesResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<GetGuardrailRulesResponses, ThrowOnError>({ method: 'GET', url: '/guardrail_rules', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<GetGuardrailRulesResponses, ThrowOnError>>(apiClient<GetGuardrailRulesResponses, ThrowOnError>({ method: 'GET', url: '/guardrail_rules', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

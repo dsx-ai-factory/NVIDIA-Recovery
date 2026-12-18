@@ -9,4 +9,4 @@ export const jobTimeFilterTarget = {
   LAST_UPDATE_AT: 'LAST_UPDATE_AT',
 } as const;
 
-export type JobTimeFilterTargetKey = (typeof jobTimeFilterTarget)[keyof typeof jobTimeFilterTarget];
+export type JobTimeFilterTargetKey = (typeof jobTimeFilterTarget)[keyof typeof jobTimeFilterTarget]

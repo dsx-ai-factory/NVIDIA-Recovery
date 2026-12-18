@@ -8,21 +8,19 @@ import type { ProducerAuditEventBatch } from './ProducerAuditEventBatch'
 
 /**
  * @description Result of accepting an audit-event batch.
- * @type object
  */
-export type AuditEventsCreateStatus202 = AuditEventIngestionResponse;
+export type AuditEventsCreateStatus202 = AuditEventIngestionResponse
 
-export type AuditEventsCreateStatus413 = unknown;
+export type AuditEventsCreateStatus413 = unknown
 
-export type AuditEventsCreateStatus422 = HTTPValidationError;
+export type AuditEventsCreateStatus422 = HTTPValidationError
 
-export type AuditEventsCreateStatus429 = unknown;
+export type AuditEventsCreateStatus429 = unknown
 
 /**
  * @description A batch of audit events to ingest.
- * @type object
  */
-export type AuditEventsCreateBody = ProducerAuditEventBatch;
+export type AuditEventsCreateBody = ProducerAuditEventBatch
 
 export interface AuditEventsCreateOptions {
   body: AuditEventsCreateBody;
@@ -41,4 +39,4 @@ export interface AuditEventsCreateResponses {
 /**
  * @description Union of all possible responses
  */
-export type AuditEventsCreateResponse = AuditEventsCreateStatus202;
+export type AuditEventsCreateResponse = AuditEventsCreateStatus202

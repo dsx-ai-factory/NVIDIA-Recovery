@@ -6,8 +6,12 @@ import * as z from 'zod'
 import { notificationTypePreferencesSchema } from './notificationTypePreferencesSchema'
 
 /**
+ * UserPreferencesPublic
  * A user's notification preferences.
  */
 export const userPreferencesPublicSchema = z.object({
+  /**
+   * NotificationTypePreferences
+   */
   notification_types: notificationTypePreferencesSchema,
-}).describe('A user\'s notification preferences.')
+})

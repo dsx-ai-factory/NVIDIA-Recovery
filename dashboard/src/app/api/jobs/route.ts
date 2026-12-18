@@ -4,7 +4,7 @@
 import type { AxiosError } from "axios";
 import { type NextRequest, NextResponse } from "next/server";
 import {
-  type GetJobsJobNameMatchKey,
+  type GetJobsJobNameMatchEnumKey,
   getJobs,
   isResponseError,
 } from "~/gen/job-manager";
@@ -33,7 +33,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     const completeData = searchParams.get("completeData") === "true";
     const user = searchParams.get("user") || undefined;
     const jobNameMatch =
-      (searchParams.get("jobNameMatch") as GetJobsJobNameMatchKey) || undefined;
+      (searchParams.get("jobNameMatch") as GetJobsJobNameMatchEnumKey) ||
+      undefined;
     const limit = Math.min(Number(searchParams.get("limit")) || 50, 100);
     const offset = Number(searchParams.get("offset")) || 0;
     const sortBy = searchParams.get("sortBy") || "job_id:desc";

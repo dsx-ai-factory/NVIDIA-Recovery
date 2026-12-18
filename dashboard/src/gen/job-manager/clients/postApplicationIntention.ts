@@ -18,5 +18,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function postApplicationIntention<ThrowOnError extends boolean = true>(options: Options<PostApplicationIntentionOptions, ThrowOnError>): Unwrappable<RequestResult<PostApplicationIntentionResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<PostApplicationIntentionResponses, ThrowOnError>({ method: 'POST', url: '/application-intentions', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<PostApplicationIntentionResponses, ThrowOnError>>(apiClient<PostApplicationIntentionResponses, ThrowOnError>({ method: 'POST', url: '/application-intentions', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

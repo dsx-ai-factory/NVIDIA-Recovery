@@ -8,23 +8,15 @@ import type { HTTPValidationError } from './HTTPValidationError'
 
 /**
  * @description Durably accepted application intention for a scheduler job.
- * @example {"reason":"reason","job_id":"job_id","created_at":"2000-01-23T04:56:07.000+00:00","desired_state":"CANCELLED","id":0}
- * @type object
  */
-export type PostApplicationIntentionStatus200 = ApplicationIntention;
+export type PostApplicationIntentionStatus200 = ApplicationIntention
 
-/**
- * @example {"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}
- * @type object
- */
-export type PostApplicationIntentionStatus422 = HTTPValidationError;
+export type PostApplicationIntentionStatus422 = HTTPValidationError
 
 /**
  * @description Application request to stop a scheduler job and prevent later retries.
- * @example {"reason":"reason","job_id":"job_id","desired_state":"CANCELLED"}
- * @type object
  */
-export type PostApplicationIntentionBody = ApplicationIntentionInput;
+export type PostApplicationIntentionBody = ApplicationIntentionInput
 
 export interface PostApplicationIntentionOptions {
   body: PostApplicationIntentionBody;
@@ -41,4 +33,4 @@ export interface PostApplicationIntentionResponses {
 /**
  * @description Union of all possible responses
  */
-export type PostApplicationIntentionResponse = PostApplicationIntentionStatus200;
+export type PostApplicationIntentionResponse = PostApplicationIntentionStatus200

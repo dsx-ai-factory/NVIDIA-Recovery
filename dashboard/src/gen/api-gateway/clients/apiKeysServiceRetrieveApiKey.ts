@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function apiKeysServiceRetrieveApiKey<ThrowOnError extends boolean = true>(options: Options<ApiKeysServiceRetrieveApiKeyOptions, ThrowOnError>): Unwrappable<RequestResult<ApiKeysServiceRetrieveApiKeyResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<ApiKeysServiceRetrieveApiKeyResponses, ThrowOnError>({ method: 'GET', url: '/v1/keys/{keyId}', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<ApiKeysServiceRetrieveApiKeyResponses, ThrowOnError>>(apiClient<ApiKeysServiceRetrieveApiKeyResponses, ThrowOnError>({ method: 'GET', url: '/v1/keys/{keyId}', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

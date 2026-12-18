@@ -9,19 +9,22 @@ import { v1ListAdviceResponseSchema } from './v1ListAdviceResponseSchema'
 /**
  * The opaque page token from the previous response's next_page_token field.
  */
-export const heimdallServiceListAdviceQueryPageSchema = z.string().optional().describe('The opaque page token from the previous response\'s next_page_token field.')
+export const heimdallServiceListAdviceQueryPageSchema = z.string().optional()
 
 /**
  * The maximum number of advice records to return. Defaults to 100 and cannot exceed 250.
  */
-export const heimdallServiceListAdviceQueryLimitSchema = z.int32().optional().describe('The maximum number of advice records to return. Defaults to 100 and cannot exceed 250.')
+export const heimdallServiceListAdviceQueryLimitSchema = z.int32().optional()
 
 /**
  * Return only Advice that can still require reconciliation.
  */
-export const heimdallServiceListAdviceQueryOnlyActiveSchema = z.boolean().optional().describe('Return only Advice that can still require reconciliation.')
+export const heimdallServiceListAdviceQueryOnlyActiveSchema = z.boolean().optional()
 
-export const heimdallServiceListAdviceStatus200Schema = v1ListAdviceResponseSchema.describe('ListAdviceResponse is the response for listing advice.')
+/**
+ * ListAdviceResponse is the response for listing advice.
+ */
+export const heimdallServiceListAdviceStatus200Schema = v1ListAdviceResponseSchema
 
 export const heimdallServiceListAdviceStatusDefaultSchema = rpcStatusSchema
 

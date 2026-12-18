@@ -13,5 +13,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function userPreferencesPut<ThrowOnError extends boolean = true>(options: Options<UserPreferencesPutOptions, ThrowOnError>): Unwrappable<RequestResult<UserPreferencesPutResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<UserPreferencesPutResponses, ThrowOnError>({ method: 'PUT', url: '/user-preferences/{username}', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<UserPreferencesPutResponses, ThrowOnError>>(apiClient<UserPreferencesPutResponses, ThrowOnError>({ method: 'PUT', url: '/user-preferences/{username}', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

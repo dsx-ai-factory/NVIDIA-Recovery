@@ -6,7 +6,10 @@ import { rpcStatusSchema } from './rpcStatusSchema'
 import { v1RecordRecoveryMilestoneRequestSchema } from './v1RecordRecoveryMilestoneRequestSchema'
 import { v1RecordRecoveryMilestoneResponseSchema } from './v1RecordRecoveryMilestoneResponseSchema'
 
-export const heimdallServiceRecordRecoveryMilestoneStatus200Schema = v1RecordRecoveryMilestoneResponseSchema.describe('RecordRecoveryMilestoneResponse reports durable milestone acceptance.')
+/**
+ * RecordRecoveryMilestoneResponse reports durable milestone acceptance.
+ */
+export const heimdallServiceRecordRecoveryMilestoneStatus200Schema = v1RecordRecoveryMilestoneResponseSchema
 
 export const heimdallServiceRecordRecoveryMilestoneStatusDefaultSchema = rpcStatusSchema
 
@@ -14,4 +17,7 @@ export const heimdallServiceRecordRecoveryMilestoneResponseSchema = heimdallServ
 
 export const heimdallServiceRecordRecoveryMilestoneErrorSchema = heimdallServiceRecordRecoveryMilestoneStatusDefaultSchema
 
-export const heimdallServiceRecordRecoveryMilestoneBodySchema = v1RecordRecoveryMilestoneRequestSchema.describe('RecordRecoveryMilestoneRequest records one scheduler-action completion occurrence.')
+/**
+ * RecordRecoveryMilestoneRequest records one scheduler-action completion occurrence.
+ */
+export const heimdallServiceRecordRecoveryMilestoneBodySchema = v1RecordRecoveryMilestoneRequestSchema

@@ -13,13 +13,9 @@ export interface GetJobAnomaliesQuery {
   job_attempt_index?: number | null;
 }
 
-export type GetJobAnomaliesStatus200 = JobAnomaly[];
+export type GetJobAnomaliesStatus200 = JobAnomaly[]
 
-/**
- * @example {"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}
- * @type object
- */
-export type GetJobAnomaliesStatus422 = HTTPValidationError;
+export type GetJobAnomaliesStatus422 = HTTPValidationError
 
 export interface GetJobAnomaliesOptions {
   body?: never;
@@ -36,4 +32,4 @@ export interface GetJobAnomaliesResponses {
 /**
  * @description Union of all possible responses
  */
-export type GetJobAnomaliesResponse = GetJobAnomaliesStatus200;
+export type GetJobAnomaliesResponse = GetJobAnomaliesStatus200

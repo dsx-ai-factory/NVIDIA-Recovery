@@ -10,9 +10,24 @@ import { v1RecoveryOperationSchema } from './v1RecoveryOperationSchema'
  * It is correlation data and does not authorize or otherwise change scheduler actions.
  */
 export const v1RecoveryContextSchema = z.object({
-  sequenceId: z.string().describe('The durable recovery sequence UUID assigned by Job Manager.'),
-  traceparent: z.string().describe('The canonical W3C traceparent for later recovery work.'),
-  tracestate: z.string().optional().describe('The canonical W3C tracestate, when present.'),
-  triggeredAt: z.iso.datetime().describe('When the triggering condition was observed.'),
-  operation: v1RecoveryOperationSchema.default('RECOVERY_OPERATION_UNSPECIFIED').describe('The scheduler-neutral recovery operation.'),
-}).describe('RecoveryContext carries one durable recovery sequence\'s W3C trace context.\nIt is correlation data and does not authorize or otherwise change scheduler actions.')
+  /**
+   * The durable recovery sequence UUID assigned by Job Manager.
+   */
+  sequenceId: z.string(),
+  /**
+   * The canonical W3C traceparent for later recovery work.
+   */
+  traceparent: z.string(),
+  /**
+   * The canonical W3C tracestate, when present.
+   */
+  tracestate: z.string().optional(),
+  /**
+   * When the triggering condition was observed.
+   */
+  triggeredAt: z.iso.datetime(),
+  /**
+   * The scheduler-neutral recovery operation.
+   */
+  operation: v1RecoveryOperationSchema.default('RECOVERY_OPERATION_UNSPECIFIED'),
+})

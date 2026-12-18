@@ -14,4 +14,4 @@ export const adviceReconciliationReason = {
   ADVICE_REJECTED: 'ADVICE_REJECTED',
 } as const;
 
-export type AdviceReconciliationReasonKey = (typeof adviceReconciliationReason)[keyof typeof adviceReconciliationReason];
+export type AdviceReconciliationReasonKey = (typeof adviceReconciliationReason)[keyof typeof adviceReconciliationReason]

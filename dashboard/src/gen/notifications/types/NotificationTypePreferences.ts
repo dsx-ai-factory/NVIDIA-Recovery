@@ -5,22 +5,18 @@
 export interface NotificationTypePreferences {
   /**
    * @default false
-   * @type boolean | undefined
    */
   optional?: boolean;
   /**
    * @default true
-   * @type boolean | undefined
    */
   info?: boolean;
   /**
    * @default true
-   * @type boolean | undefined
    */
   performance_alert?: boolean;
   /**
    * @default true
-   * @type boolean | undefined
    */
   warning?: boolean;
 }

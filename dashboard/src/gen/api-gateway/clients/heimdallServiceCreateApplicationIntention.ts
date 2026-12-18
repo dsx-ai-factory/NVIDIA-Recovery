@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function heimdallServiceCreateApplicationIntention<ThrowOnError extends boolean = true>(options: Options<HeimdallServiceCreateApplicationIntentionOptions, ThrowOnError>): Unwrappable<RequestResult<HeimdallServiceCreateApplicationIntentionResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<HeimdallServiceCreateApplicationIntentionResponses, ThrowOnError>({ method: 'POST', url: '/v1/application-intentions', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<HeimdallServiceCreateApplicationIntentionResponses, ThrowOnError>>(apiClient<HeimdallServiceCreateApplicationIntentionResponses, ThrowOnError>({ method: 'POST', url: '/v1/application-intentions', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

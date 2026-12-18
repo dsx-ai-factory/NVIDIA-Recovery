@@ -4,4 +4,7 @@
 
 import * as z from 'zod'
 
+/**
+ * NotificationType
+ */
 export const notificationTypeSchema = z.enum(['optional', 'info', 'performance_alert', 'warning'])

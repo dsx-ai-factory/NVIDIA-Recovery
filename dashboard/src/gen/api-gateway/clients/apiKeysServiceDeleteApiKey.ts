@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function apiKeysServiceDeleteApiKey<ThrowOnError extends boolean = true>(options: Options<ApiKeysServiceDeleteApiKeyOptions, ThrowOnError>): Unwrappable<RequestResult<ApiKeysServiceDeleteApiKeyResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<ApiKeysServiceDeleteApiKeyResponses, ThrowOnError>({ method: 'DELETE', url: '/v1/keys/{keyId}', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<ApiKeysServiceDeleteApiKeyResponses, ThrowOnError>>(apiClient<ApiKeysServiceDeleteApiKeyResponses, ThrowOnError>({ method: 'DELETE', url: '/v1/keys/{keyId}', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

@@ -13,5 +13,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function userPreferencesGet<ThrowOnError extends boolean = true>(options: Options<UserPreferencesGetOptions, ThrowOnError>): Unwrappable<RequestResult<UserPreferencesGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<UserPreferencesGetResponses, ThrowOnError>({ method: 'GET', url: '/user-preferences/{username}', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<UserPreferencesGetResponses, ThrowOnError>>(apiClient<UserPreferencesGetResponses, ThrowOnError>({ method: 'GET', url: '/user-preferences/{username}', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

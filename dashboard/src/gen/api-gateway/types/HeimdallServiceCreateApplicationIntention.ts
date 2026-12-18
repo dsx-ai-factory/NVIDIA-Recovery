@@ -6,15 +6,14 @@ import type { RpcStatus } from './RpcStatus'
 import type { V1CreateApplicationIntentionRequest } from './V1CreateApplicationIntentionRequest'
 import type { V1CreateApplicationIntentionResponse } from './V1CreateApplicationIntentionResponse'
 
-export type HeimdallServiceCreateApplicationIntentionStatus200 = V1CreateApplicationIntentionResponse;
+export type HeimdallServiceCreateApplicationIntentionStatus200 = V1CreateApplicationIntentionResponse
 
-export type HeimdallServiceCreateApplicationIntentionStatusDefault = RpcStatus;
+export type HeimdallServiceCreateApplicationIntentionStatusDefault = RpcStatus
 
 /**
  * @description CreateApplicationIntentionRequest records an application-owned job decision.
- * @type object
  */
-export type HeimdallServiceCreateApplicationIntentionBody = V1CreateApplicationIntentionRequest;
+export type HeimdallServiceCreateApplicationIntentionBody = V1CreateApplicationIntentionRequest
 
 export interface HeimdallServiceCreateApplicationIntentionOptions {
   body: HeimdallServiceCreateApplicationIntentionBody;
@@ -31,4 +30,4 @@ export interface HeimdallServiceCreateApplicationIntentionResponses {
 /**
  * @description Union of all possible responses
  */
-export type HeimdallServiceCreateApplicationIntentionResponse = HeimdallServiceCreateApplicationIntentionStatus200;
+export type HeimdallServiceCreateApplicationIntentionResponse = HeimdallServiceCreateApplicationIntentionStatus200

@@ -8,4 +8,4 @@ export const adviceReconciliationDisposition = {
   ABANDONED: 'ABANDONED',
 } as const;
 
-export type AdviceReconciliationDispositionKey = (typeof adviceReconciliationDisposition)[keyof typeof adviceReconciliationDisposition];
+export type AdviceReconciliationDispositionKey = (typeof adviceReconciliationDisposition)[keyof typeof adviceReconciliationDisposition]

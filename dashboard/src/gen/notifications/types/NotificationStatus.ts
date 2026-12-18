@@ -9,4 +9,4 @@ export const notificationStatus = {
   DISABLED: 'DISABLED',
 } as const;
 
-export type NotificationStatusKey = (typeof notificationStatus)[keyof typeof notificationStatus];
+export type NotificationStatusKey = (typeof notificationStatus)[keyof typeof notificationStatus]

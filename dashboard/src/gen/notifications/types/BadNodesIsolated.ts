@@ -4,7 +4,6 @@
 
 /**
  * @description Advice to exclude nodes from a job attempt has been issued.
- *
  * Examples:
  *     >>> message = BadNodesIsolated(
  *     ...     job_id="456",
@@ -18,15 +17,12 @@
  *     ... Advice to exclude nodes {'aaa': ['a1', 'a2'], 'bbb': ['b1']} from job 456(7) (job name: some-job) issued.
  *     ... '''
  *     >>> assert_equal(message.render_message(), expected_message)
- *
  *     >>> expected_title = "Advice to isolate nodes for job 456 issued"
  *     >>> assert_equal(message.render_title(), expected_title)
- * @type object
  */
 export interface BadNodesIsolated {
   /**
    * @default '/templates/BadNodesIsolated'
-   * @type string | undefined
    */
   template_id?: '/templates/BadNodesIsolated';
   job_id: string;

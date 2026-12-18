@@ -11,11 +11,10 @@ export interface UserPreferencesGetPath {
 
 /**
  * @description A user's notification preferences.
- * @type object
  */
-export type UserPreferencesGetStatus200 = UserPreferencesPublic;
+export type UserPreferencesGetStatus200 = UserPreferencesPublic
 
-export type UserPreferencesGetStatus422 = HTTPValidationError;
+export type UserPreferencesGetStatus422 = HTTPValidationError
 
 export interface UserPreferencesGetOptions {
   body?: never;
@@ -32,4 +31,4 @@ export interface UserPreferencesGetResponses {
 /**
  * @description Union of all possible responses
  */
-export type UserPreferencesGetResponse = UserPreferencesGetStatus200;
+export type UserPreferencesGetResponse = UserPreferencesGetStatus200

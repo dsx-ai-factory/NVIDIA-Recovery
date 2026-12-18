@@ -5,10 +5,17 @@
 import * as z from 'zod'
 
 /**
+ * User
  * A representation of a user.
  * The default template just shows the user, but it can be overridden to show more interesting representations.
  */
 export const userSchema = z.object({
+  /**
+   * Template Id
+   */
   template_id: z.enum(['/partials/User']).optional().default('/partials/User'),
+  /**
+   * User
+   */
   user: z.string(),
-}).describe('A representation of a user.\n\nThe default template just shows the user, but it can be overridden to show more interesting representations.')
+})

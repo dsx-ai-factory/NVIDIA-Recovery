@@ -13,5 +13,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function auditEventsCreate<ThrowOnError extends boolean = true>(options: Options<AuditEventsCreateOptions, ThrowOnError>): Unwrappable<RequestResult<AuditEventsCreateResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<AuditEventsCreateResponses, ThrowOnError>({ method: 'POST', url: '/v1/audit/events', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<AuditEventsCreateResponses, ThrowOnError>>(apiClient<AuditEventsCreateResponses, ThrowOnError>({ method: 'POST', url: '/v1/audit/events', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

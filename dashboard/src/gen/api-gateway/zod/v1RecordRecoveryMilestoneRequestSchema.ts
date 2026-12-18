@@ -11,11 +11,34 @@ import { v1RecoverySchedulerActionSchema } from './v1RecoverySchedulerActionSche
  * RecordRecoveryMilestoneRequest records one scheduler-action completion occurrence.
  */
 export const v1RecordRecoveryMilestoneRequestSchema = z.object({
-  sequenceId: z.string().describe('Durable recovery sequence UUID.'),
-  idempotencyKey: z.string().describe('Stable key that deduplicates reports of this action occurrence.'),
-  operation: v1RecoveryOperationSchema.default('RECOVERY_OPERATION_UNSPECIFIED').describe('Scheduler-neutral recovery operation.'),
-  action: v1RecoverySchedulerActionSchema.default('RECOVERY_SCHEDULER_ACTION_UNSPECIFIED').describe('Scheduler action that was attempted or evaluated.'),
-  outcome: v1RecoverySchedulerActionOutcomeSchema.default('RECOVERY_SCHEDULER_ACTION_OUTCOME_UNSPECIFIED').describe('Logical outcome of the action occurrence.'),
-  completedAt: z.iso.datetime().describe('When the scheduler action returned or its logical outcome was determined.'),
-  completesSequence: z.boolean().describe('Whether this occurrence completes the owning recovery sequence.\nThe scheduler adapter sets this from its workflow semantics; Job Manager\ndoes not derive it from operation, action, or outcome.'),
-}).describe('RecordRecoveryMilestoneRequest records one scheduler-action completion occurrence.')
+  /**
+   * Durable recovery sequence UUID.
+   */
+  sequenceId: z.string(),
+  /**
+   * Stable key that deduplicates reports of this action occurrence.
+   */
+  idempotencyKey: z.string(),
+  /**
+   * Scheduler-neutral recovery operation.
+   */
+  operation: v1RecoveryOperationSchema.default('RECOVERY_OPERATION_UNSPECIFIED'),
+  /**
+   * Scheduler action that was attempted or evaluated.
+   */
+  action: v1RecoverySchedulerActionSchema.default('RECOVERY_SCHEDULER_ACTION_UNSPECIFIED'),
+  /**
+   * Logical outcome of the action occurrence.
+   */
+  outcome: v1RecoverySchedulerActionOutcomeSchema.default('RECOVERY_SCHEDULER_ACTION_OUTCOME_UNSPECIFIED'),
+  /**
+   * When the scheduler action returned or its logical outcome was determined.
+   */
+  completedAt: z.iso.datetime(),
+  /**
+   * Whether this occurrence completes the owning recovery sequence.
+   * The scheduler adapter sets this from its workflow semantics; Job Manager
+   * does not derive it from operation, action, or outcome.
+   */
+  completesSequence: z.boolean(),
+})

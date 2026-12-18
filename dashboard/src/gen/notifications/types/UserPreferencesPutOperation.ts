@@ -12,23 +12,20 @@ export interface UserPreferencesPutPath {
 
 /**
  * @description A user's notification preferences.
- * @type object
  */
-export type UserPreferencesPutStatus200 = UserPreferencesPublic;
+export type UserPreferencesPutStatus200 = UserPreferencesPublic
 
 /**
  * @description A user's notification preferences.
- * @type object
  */
-export type UserPreferencesPutStatus201 = UserPreferencesPublic;
+export type UserPreferencesPutStatus201 = UserPreferencesPublic
 
-export type UserPreferencesPutStatus422 = HTTPValidationError;
+export type UserPreferencesPutStatus422 = HTTPValidationError
 
 /**
  * @description Payload for creating/updating user preferences.
- * @type object
  */
-export type UserPreferencesPutBody = UserPreferencesPut;
+export type UserPreferencesPutBody = UserPreferencesPut
 
 export interface UserPreferencesPutOptions {
   body: UserPreferencesPutBody;
@@ -46,4 +43,4 @@ export interface UserPreferencesPutResponses {
 /**
  * @description Union of all possible responses
  */
-export type UserPreferencesPutResponse = UserPreferencesPutStatus200 | UserPreferencesPutStatus201;
+export type UserPreferencesPutResponse = UserPreferencesPutStatus200 | UserPreferencesPutStatus201

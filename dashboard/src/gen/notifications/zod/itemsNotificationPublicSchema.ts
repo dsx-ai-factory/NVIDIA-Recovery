@@ -5,7 +5,16 @@
 import * as z from 'zod'
 import { notificationPublicSchema } from './notificationPublicSchema'
 
+/**
+ * Items[NotificationPublic]
+ */
 export const itemsNotificationPublicSchema = z.object({
+  /**
+   * Items
+   */
   items: z.array(notificationPublicSchema),
+  /**
+   * Total Items
+   */
   total_items: z.int(),
 })

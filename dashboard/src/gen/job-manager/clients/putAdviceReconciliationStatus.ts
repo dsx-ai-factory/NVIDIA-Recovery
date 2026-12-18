@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function putAdviceReconciliationStatus<ThrowOnError extends boolean = true>(options: Options<PutAdviceReconciliationStatusOptions, ThrowOnError>): Unwrappable<RequestResult<PutAdviceReconciliationStatusResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<PutAdviceReconciliationStatusResponses, ThrowOnError>({ method: 'PUT', url: '/advice/{heimdall_id}/reconciliation-status', contentType: { request: 'application/json' }, ...config, styles: { ...config.styles, path: { heimdall_id: { style: 'simple', explode: false }, ...config.styles?.path } }, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<PutAdviceReconciliationStatusResponses, ThrowOnError>>(apiClient<PutAdviceReconciliationStatusResponses, ThrowOnError>({ method: 'PUT', url: '/advice/{heimdall_id}/reconciliation-status', contentType: { request: 'application/json' }, ...config, styles: { ...config.styles, path: { heimdall_id: { style: 'simple', explode: false }, ...config.styles?.path } }, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

@@ -5,6 +5,5 @@
 /**
  * @description Legacy authorization shape retained for disabled compatibility endpoints.
  * Disabled endpoints do not evaluate or mutate API-key authorizations.
- * @type object
  */
-export type V1ApiKeyAuthorizations = object;
+export type V1ApiKeyAuthorizations = object

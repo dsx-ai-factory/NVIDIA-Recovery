@@ -4,16 +4,13 @@
 
 /**
  * @description A representation of a job, including id and attempt index.
- *
  * Examples:
  *     >>> JobRepr(job_id="456", job_attempt_index=7).render_message()
  *     '456(7)'
- * @type object
  */
 export interface JobRepr {
   /**
    * @default '/partials/JobRepr'
-   * @type string | undefined
    */
   template_id?: '/partials/JobRepr';
   job_id: string;

@@ -8,13 +8,9 @@ export interface DeleteAdvicePath {
   heimdall_id: string;
 }
 
-export type DeleteAdviceStatus200 = unknown;
+export type DeleteAdviceStatus200 = unknown
 
-/**
- * @example {"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}
- * @type object
- */
-export type DeleteAdviceStatus422 = HTTPValidationError;
+export type DeleteAdviceStatus422 = HTTPValidationError
 
 export interface DeleteAdviceOptions {
   body?: never;
@@ -31,4 +27,4 @@ export interface DeleteAdviceResponses {
 /**
  * @description Union of all possible responses
  */
-export type DeleteAdviceResponse = DeleteAdviceStatus200;
+export type DeleteAdviceResponse = DeleteAdviceStatus200

@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function heimdallServiceGetRecoverySequence<ThrowOnError extends boolean = true>(options: Options<HeimdallServiceGetRecoverySequenceOptions, ThrowOnError>): Unwrappable<RequestResult<HeimdallServiceGetRecoverySequenceResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<HeimdallServiceGetRecoverySequenceResponses, ThrowOnError>({ method: 'GET', url: '/v1/recovery/sequences', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<HeimdallServiceGetRecoverySequenceResponses, ThrowOnError>>(apiClient<HeimdallServiceGetRecoverySequenceResponses, ThrowOnError>({ method: 'GET', url: '/v1/recovery/sequences', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

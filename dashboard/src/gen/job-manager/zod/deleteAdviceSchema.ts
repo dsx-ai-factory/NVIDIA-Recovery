@@ -5,11 +5,18 @@
 import * as z from 'zod'
 import { HTTPValidationErrorSchema } from './HTTPValidationErrorSchema'
 
+/**
+ * Heimdall Id
+ */
 export const deleteAdvicePathHeimdallIdSchema = z.string()
 
 export const deleteAdviceStatus200Schema = z.unknown()
 
-export const deleteAdviceStatus422Schema = HTTPValidationErrorSchema.meta({ examples: [{"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}] })
+/**
+ * HTTPValidationError
+ * @example {"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}
+ */
+export const deleteAdviceStatus422Schema = HTTPValidationErrorSchema
 
 export const deleteAdviceResponseSchema = deleteAdviceStatus200Schema
 

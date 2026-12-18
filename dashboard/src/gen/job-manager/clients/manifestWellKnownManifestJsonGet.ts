@@ -13,5 +13,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function manifestWellKnownManifestJsonGet<ThrowOnError extends boolean = true>(options: Options<ManifestWellKnownManifestJsonGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<ManifestWellKnownManifestJsonGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<ManifestWellKnownManifestJsonGetResponses, ThrowOnError>({ method: 'GET', url: '/.well-known/manifest.json', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<ManifestWellKnownManifestJsonGetResponses, ThrowOnError>>(apiClient<ManifestWellKnownManifestJsonGetResponses, ThrowOnError>({ method: 'GET', url: '/.well-known/manifest.json', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

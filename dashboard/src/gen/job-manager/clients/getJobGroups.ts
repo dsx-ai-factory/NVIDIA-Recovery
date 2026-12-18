@@ -32,5 +32,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function getJobGroups<ThrowOnError extends boolean = true>(options: Options<GetJobGroupsOptions, ThrowOnError> = {}): Unwrappable<RequestResult<GetJobGroupsResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<GetJobGroupsResponses, ThrowOnError>({ method: 'GET', url: '/job_groups', ...config, styles: { ...config.styles, query: { job_group_id: { style: 'form', explode: true }, user: { style: 'form', explode: true }, limit: { style: 'form', explode: true }, offset: { style: 'form', explode: true }, sort_by: { style: 'form', explode: true }, ...config.styles?.query } }, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<GetJobGroupsResponses, ThrowOnError>>(apiClient<GetJobGroupsResponses, ThrowOnError>({ method: 'GET', url: '/job_groups', ...config, styles: { ...config.styles, query: { job_group_id: { style: 'form', explode: true }, user: { style: 'form', explode: true }, limit: { style: 'form', explode: true }, offset: { style: 'form', explode: true }, sort_by: { style: 'form', explode: true }, ...config.styles?.query } }, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

@@ -6,4 +6,4 @@ export const dagActionEnum = {
   release: 'release',
 } as const;
 
-export type DagActionEnumKey = (typeof dagActionEnum)[keyof typeof dagActionEnum];
+export type DagActionEnumKey = (typeof dagActionEnum)[keyof typeof dagActionEnum]

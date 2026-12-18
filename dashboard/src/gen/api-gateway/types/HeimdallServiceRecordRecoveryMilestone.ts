@@ -8,17 +8,15 @@ import type { V1RecordRecoveryMilestoneResponse } from './V1RecordRecoveryMilest
 
 /**
  * @description RecordRecoveryMilestoneResponse reports durable milestone acceptance.
- * @type object
  */
-export type HeimdallServiceRecordRecoveryMilestoneStatus200 = V1RecordRecoveryMilestoneResponse;
+export type HeimdallServiceRecordRecoveryMilestoneStatus200 = V1RecordRecoveryMilestoneResponse
 
-export type HeimdallServiceRecordRecoveryMilestoneStatusDefault = RpcStatus;
+export type HeimdallServiceRecordRecoveryMilestoneStatusDefault = RpcStatus
 
 /**
  * @description RecordRecoveryMilestoneRequest records one scheduler-action completion occurrence.
- * @type object
  */
-export type HeimdallServiceRecordRecoveryMilestoneBody = V1RecordRecoveryMilestoneRequest;
+export type HeimdallServiceRecordRecoveryMilestoneBody = V1RecordRecoveryMilestoneRequest
 
 export interface HeimdallServiceRecordRecoveryMilestoneOptions {
   body: HeimdallServiceRecordRecoveryMilestoneBody;
@@ -35,4 +33,4 @@ export interface HeimdallServiceRecordRecoveryMilestoneResponses {
 /**
  * @description Union of all possible responses
  */
-export type HeimdallServiceRecordRecoveryMilestoneResponse = HeimdallServiceRecordRecoveryMilestoneStatus200;
+export type HeimdallServiceRecordRecoveryMilestoneResponse = HeimdallServiceRecordRecoveryMilestoneStatus200

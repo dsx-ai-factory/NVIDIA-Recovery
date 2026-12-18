@@ -5,6 +5,10 @@
 import * as z from 'zod'
 import { validationErrorSchema } from './validationErrorSchema'
 
+/**
+ * HTTPValidationError
+ * @example {"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}
+ */
 export const HTTPValidationErrorSchema = z.object({
   detail: z.array(validationErrorSchema).optional(),
-}).meta({ examples: [{"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}] })
+})

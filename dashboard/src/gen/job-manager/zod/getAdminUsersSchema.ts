@@ -7,15 +7,28 @@ import { HTTPValidationErrorSchema } from './HTTPValidationErrorSchema'
 
 export const getAdminUsersQueryJobStatesSchema = z.array(z.string()).nullish()
 
+/**
+ * Limit
+ */
 export const getAdminUsersQueryLimitSchema = z.int().optional().default(25)
 
+/**
+ * Offset
+ */
 export const getAdminUsersQueryOffsetSchema = z.int().optional().default(0)
 
+/**
+ * Desc
+ */
 export const getAdminUsersQueryDescSchema = z.boolean().optional().default(false)
 
 export const getAdminUsersStatus200Schema = z.array(z.string().nullable())
 
-export const getAdminUsersStatus422Schema = HTTPValidationErrorSchema.meta({ examples: [{"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}] })
+/**
+ * HTTPValidationError
+ * @example {"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}
+ */
+export const getAdminUsersStatus422Schema = HTTPValidationErrorSchema
 
 export const getAdminUsersResponseSchema = getAdminUsersStatus200Schema
 

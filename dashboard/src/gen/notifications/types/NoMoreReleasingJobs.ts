@@ -4,22 +4,18 @@
 
 /**
  * @description autonomous recovery engine can't release any more jobs.
- *
  * Examples:
  *     >>> message = NoMoreReleasingJobs(job_name="some-job", user="some-user")
  *     >>> expected_message = '''\
  *     ... No more jobs in `PENDING(JobHeldUser)` state for job name: some-job - won't release any new jobs.
  *     ... '''
  *     >>> assert_equal(message.render_message(), expected_message)
- *
  *     >>> expected_title = "No more pending jobs for some-job"
  *     >>> assert_equal(message.render_title(), expected_title)
- * @type object
  */
 export interface NoMoreReleasingJobs {
   /**
    * @default '/templates/NoMoreReleasingJobs'
-   * @type string | undefined
    */
   template_id?: '/templates/NoMoreReleasingJobs';
   job_name: string;

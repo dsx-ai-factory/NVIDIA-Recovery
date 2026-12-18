@@ -23,5 +23,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function getJobStatus<ThrowOnError extends boolean = true>(options: Options<GetJobStatusOptions, ThrowOnError>): Unwrappable<RequestResult<GetJobStatusResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<GetJobStatusResponses, ThrowOnError>({ method: 'GET', url: '/job_status/{job_id}', ...config, styles: { ...config.styles, path: { job_id: { style: 'simple', explode: false }, ...config.styles?.path }, query: { job_attempt_index: { style: 'form', explode: true }, ...config.styles?.query } }, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<GetJobStatusResponses, ThrowOnError>>(apiClient<GetJobStatusResponses, ThrowOnError>({ method: 'GET', url: '/job_status/{job_id}', ...config, styles: { ...config.styles, path: { job_id: { style: 'simple', explode: false }, ...config.styles?.path }, query: { job_attempt_index: { style: 'form', explode: true }, ...config.styles?.query } }, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

@@ -13,16 +13,52 @@ import { v1RecoveryContextSchema } from './v1RecoveryContextSchema'
  * This includes desired state, node constraints, and detected issues.
  */
 export const v1AdviceSchema = z.object({
-  heimdallJobId: z.string().optional().describe('The UUID assigned by NVIDIA Recovery.'),
-  jobId: z.string().optional().describe('Scheduler-specific job identifier.'),
-  schedulerMetadata: z.object({}).optional().describe('Scheduler metadata that is specific to the scheduler such as kubernetes namespace or job kind.'),
-  attemptIndex: z.int32().optional().describe('The restart/attempt count for this job.'),
-  advice: v1AdviceRecommendationSchema.optional().describe('The advice recommendation (desired state and node constraints).'),
-  issues: z.array(v1IssueSchema).optional().describe('Issues detected for this job.'),
-  createdAt: z.iso.datetime().optional().describe('When this advice was created.'),
-  updatedAt: z.iso.datetime().optional().describe('When this advice was last updated.'),
-  generation: z.string().regex(/^-?\d+$/).optional().describe('Desired-state generation. Changes only when scheduler-affecting intent changes.'),
-  reconciliationStatus: v1AdviceReconciliationStatusSchema.optional().describe('Reconciliation status for the current generation, when one has been observed.'),
-  desiredStateChangedAt: z.iso.datetime().optional().describe('When the current scheduler-affecting desired-state generation began.'),
-  recoveryContext: v1RecoveryContextSchema.optional().describe('Durable per-item recovery correlation context, when available.'),
-}).describe('Advice represents advice computed by the Advisor for a job.\nThis includes desired state, node constraints, and detected issues.')
+  /**
+   * The UUID assigned by NVIDIA Recovery.
+   */
+  heimdallJobId: z.string().optional(),
+  /**
+   * Scheduler-specific job identifier.
+   */
+  jobId: z.string().optional(),
+  /**
+   * Scheduler metadata that is specific to the scheduler such as kubernetes namespace or job kind.
+   */
+  schedulerMetadata: z.object({}).optional(),
+  /**
+   * The restart/attempt count for this job.
+   */
+  attemptIndex: z.int32().optional(),
+  /**
+   * The advice recommendation (desired state and node constraints).
+   */
+  advice: v1AdviceRecommendationSchema.optional(),
+  /**
+   * Issues detected for this job.
+   */
+  issues: z.array(v1IssueSchema).optional(),
+  /**
+   * When this advice was created.
+   */
+  createdAt: z.iso.datetime().optional(),
+  /**
+   * When this advice was last updated.
+   */
+  updatedAt: z.iso.datetime().optional(),
+  /**
+   * Desired-state generation. Changes only when scheduler-affecting intent changes.
+   */
+  generation: z.string().regex(/^-?\d+$/).optional(),
+  /**
+   * Reconciliation status for the current generation, when one has been observed.
+   */
+  reconciliationStatus: v1AdviceReconciliationStatusSchema.optional(),
+  /**
+   * When the current scheduler-affecting desired-state generation began.
+   */
+  desiredStateChangedAt: z.iso.datetime().optional(),
+  /**
+   * Durable per-item recovery correlation context, when available.
+   */
+  recoveryContext: v1RecoveryContextSchema.optional(),
+})

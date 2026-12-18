@@ -8,28 +8,21 @@ export interface GetAdminUsersQuery {
   job_states?: string[] | null;
   /**
    * @default 25
-   * @type integer | undefined
    */
   limit?: number;
   /**
    * @default 0
-   * @type integer | undefined
    */
   offset?: number;
   /**
    * @default false
-   * @type boolean | undefined
    */
   desc?: boolean;
 }
 
-export type GetAdminUsersStatus200 = (string | null)[];
+export type GetAdminUsersStatus200 = (string | null)[]
 
-/**
- * @example {"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}
- * @type object
- */
-export type GetAdminUsersStatus422 = HTTPValidationError;
+export type GetAdminUsersStatus422 = HTTPValidationError
 
 export interface GetAdminUsersOptions {
   body?: never;
@@ -46,4 +39,4 @@ export interface GetAdminUsersResponses {
 /**
  * @description Union of all possible responses
  */
-export type GetAdminUsersResponse = GetAdminUsersStatus200;
+export type GetAdminUsersResponse = GetAdminUsersStatus200

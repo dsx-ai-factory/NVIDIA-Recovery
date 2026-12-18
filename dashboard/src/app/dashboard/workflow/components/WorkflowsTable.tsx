@@ -12,7 +12,7 @@ import {
 } from "~/app/dashboard/workflow/api";
 import { useGetJobs } from "~/app/dashboard/workflow/hooks";
 import Loading from "~/components/page/Loading";
-import type { GetJobsJobNameMatchKey } from "~/gen/job-manager/types";
+import type { GetJobsJobNameMatchEnumKey } from "~/gen/job-manager/types";
 import { useUserPreferences } from "~/provider/userPreferencesProvider";
 import { DEFAULT_PAGE_SIZE_OPTIONS } from "~/utils/pagination";
 import { AppliedFilters } from "./AppliedFilters";
@@ -33,7 +33,7 @@ interface WorkflowsTableProps {
   initialPage: number | undefined;
   initialStateFilter: string | undefined;
   initialUserFilter: string | undefined;
-  initialJobNameMatchFilter: GetJobsJobNameMatchKey;
+  initialJobNameMatchFilter: GetJobsJobNameMatchEnumKey;
   initialQuery: string | undefined;
   jobGroupsEnabled: boolean;
 }

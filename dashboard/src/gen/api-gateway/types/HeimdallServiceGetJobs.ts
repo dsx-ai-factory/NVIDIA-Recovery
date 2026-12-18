@@ -8,36 +8,30 @@ import type { V1GetJobsResponse } from './V1GetJobsResponse'
 export interface HeimdallServiceGetJobsQuery {
   /**
    * @description A decimal zero-based offset from the previous response's next_page_token field. Mutually exclusive with page_number.
-   * @type string | undefined
    */
   pageToken?: string;
   /**
    * @description A one-based page number. Page N starts at offset (N - 1) * limit. Mutually exclusive with page_token.
    *
    * Format: `int32`
-   * @type integer | undefined
    */
   pageNumber?: number;
   /**
    * @description The maximum number of jobs to return. Defaults to 100 and cannot exceed 250.
    *
    * Format: `int32`
-   * @type integer | undefined
    */
   limit?: number;
   /**
    * @description The workflow IDs to filter by.
-   * @type array | undefined
    */
   workflowIds?: string[];
   /**
    * @description The job IDs to filter by.
-   * @type array | undefined
    */
   jobIds?: string[];
   /**
    * @description Job manager / scheduler state filter (e.g. RUNNING, COMPLETED). Passed through to job manager.
-   * @type string | undefined
    */
   jmState?: string;
   /**
@@ -45,7 +39,6 @@ export interface HeimdallServiceGetJobsQuery {
    * failure-like terminal jobs. COMPLETED and REQUEUED jobs are excluded
    * because their recovery is driven by exact-attempt Advice. Passed through
    * to job manager and mutually exclusive with jm_state.
-   * @type boolean | undefined
    */
   reconciliationEligibleJobs?: boolean;
   /**
@@ -53,7 +46,6 @@ export interface HeimdallServiceGetJobsQuery {
    * true returns final attempts, and omission preserves historical listing.
    * Passed through to job manager; mutually exclusive with jm_state and
    * reconciliation_eligible_jobs=true.
-   * @type boolean | undefined
    */
   completedJobs?: boolean;
   /**
@@ -61,18 +53,16 @@ export interface HeimdallServiceGetJobsQuery {
    * before count and pagination. Attempts without an end time are excluded.
    *
    * Format: `date-time`
-   * @type string | undefined
    */
   endTimeFrom?: string;
 }
 
 /**
  * @description GetJobsResponse is the response for listing jobs.
- * @type object
  */
-export type HeimdallServiceGetJobsStatus200 = V1GetJobsResponse;
+export type HeimdallServiceGetJobsStatus200 = V1GetJobsResponse
 
-export type HeimdallServiceGetJobsStatusDefault = RpcStatus;
+export type HeimdallServiceGetJobsStatusDefault = RpcStatus
 
 export interface HeimdallServiceGetJobsOptions {
   body?: never;
@@ -89,4 +79,4 @@ export interface HeimdallServiceGetJobsResponses {
 /**
  * @description Union of all possible responses
  */
-export type HeimdallServiceGetJobsResponse = HeimdallServiceGetJobsStatus200;
+export type HeimdallServiceGetJobsResponse = HeimdallServiceGetJobsStatus200

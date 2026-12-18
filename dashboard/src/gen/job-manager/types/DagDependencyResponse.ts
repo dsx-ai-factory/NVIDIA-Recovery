@@ -6,11 +6,8 @@ import type { DagDependencyReasonCodeEnumKey } from './DagDependencyReasonCodeEn
 
 /**
  * @description Public-facing data model for a DAG dependency record.
- *
  * Each record represents a dependency relationship between a dependent (child) job and a dependency (parent) job.
  * When the parent job satisfies the trigger condition, the dependent job becomes eligible for the specified action.
- * @example {"reason_code":"WAITING_FOR_PARENT_REGISTRATION","action_time":"2000-01-23T04:56:07.000+00:00","dependent_job_action":"dependent_job_action","dependency_trigger_condition":"dependency_trigger_condition","reason_message":"reason_message","last_evaluated_at":"2000-01-23T04:56:07.000+00:00","dependent_job_id":"dependent_job_id","dependency_job_identifier_type":"dependency_job_identifier_type","dependency_job_identifier":"dependency_job_identifier","reason_details":{"key":""},"action_status":"action_status"}
- * @type object
  */
 export interface DagDependencyResponse {
   dependent_job_id: string;
@@ -20,18 +17,14 @@ export interface DagDependencyResponse {
   dependency_trigger_condition: string;
   /**
    * @description Dependency action status: not_eligible, in_progress, successful, failed, or aborted. Aborted is absorbing and means a parent reached terminal Advice, so this gate cannot release.
-   * @type string
    */
   action_status: string;
   /**
-   * @description
    * Format: `date-time`
-   * @type string | undefined
    */
   action_time?: string | null;
   /**
    * @description Machine-readable explanation for the latest DAG dependency evaluation.
-   * @type string | undefined
    */
   reason_code?: DagDependencyReasonCodeEnumKey;
   reason_message?: string | null;
@@ -39,9 +32,7 @@ export interface DagDependencyResponse {
     [key: string]: unknown;
   } | null;
   /**
-   * @description
    * Format: `date-time`
-   * @type string | undefined
    */
   last_evaluated_at?: string | null;
 }

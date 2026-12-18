@@ -8,7 +8,6 @@ import type { V1GetJobsBySchedulerIdResponse } from './V1GetJobsBySchedulerIdRes
 export interface HeimdallServiceGetJobsBySchedulerIdPath {
   /**
    * @description The scheduler job ID to search for.
-   * @type string
    */
   schedulerJobId: string;
 }
@@ -16,25 +15,22 @@ export interface HeimdallServiceGetJobsBySchedulerIdPath {
 export interface HeimdallServiceGetJobsBySchedulerIdQuery {
   /**
    * @description A decimal zero-based offset from the previous response's next_page_token field.
-   * @type string | undefined
    */
   page?: string;
   /**
    * @description The maximum number of jobs to return. Defaults to 100 and cannot exceed 250.
    *
    * Format: `int32`
-   * @type integer | undefined
    */
   limit?: number;
 }
 
 /**
  * @description GetJobsBySchedulerIdResponse is the response for getting jobs by scheduler ID.
- * @type object
  */
-export type HeimdallServiceGetJobsBySchedulerIdStatus200 = V1GetJobsBySchedulerIdResponse;
+export type HeimdallServiceGetJobsBySchedulerIdStatus200 = V1GetJobsBySchedulerIdResponse
 
-export type HeimdallServiceGetJobsBySchedulerIdStatusDefault = RpcStatus;
+export type HeimdallServiceGetJobsBySchedulerIdStatusDefault = RpcStatus
 
 export interface HeimdallServiceGetJobsBySchedulerIdOptions {
   body?: never;
@@ -51,4 +47,4 @@ export interface HeimdallServiceGetJobsBySchedulerIdResponses {
 /**
  * @description Union of all possible responses
  */
-export type HeimdallServiceGetJobsBySchedulerIdResponse = HeimdallServiceGetJobsBySchedulerIdStatus200;
+export type HeimdallServiceGetJobsBySchedulerIdResponse = HeimdallServiceGetJobsBySchedulerIdStatus200
