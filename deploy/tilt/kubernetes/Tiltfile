@@ -11,6 +11,14 @@ local_resource(
     labels=['infra'],
 )
 
+local_resource(
+    'pod-logs',
+    cmd=['bash', './install-pod-logs.sh'],
+    deps=['install-pod-logs.sh', 'alloy-values.yaml', '../../../scripts/ci/e2e/services/values/loki.yaml'],
+    resource_deps=['jobset'],
+    labels=['infra'],
+)
+
 # Keep Kubernetes scenario edits from rebuilding images and resetting fixture state.
 gateway_inputs = ['api-gateway/go.mod', 'api-gateway/go.sum', 'api-gateway/gen/go/heimdall/v1']
 docker_build(
