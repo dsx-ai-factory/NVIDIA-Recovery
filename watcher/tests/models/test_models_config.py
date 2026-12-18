@@ -867,3 +867,28 @@ def test_find_workflow_by_name_type():
     # Not found
     found = watcher.find_workflow_by_name_type("notfound", WorkflowStepType.log_query)
     assert found is None
+
+
+@pytest.mark.parametrize(
+    ("names", "expected_error"),
+    [
+        (["wf1", "wf1"], "Duplicate log-query poller top-level workflow name"),
+        ([""], "non-empty string without surrounding whitespace"),
+        ([" wf1"], "non-empty string without surrounding whitespace"),
+        (["wf1 "], "non-empty string without surrounding whitespace"),
+    ],
+    ids=["duplicate", "empty", "leading-space", "trailing-space"],
+)
+def test_watcher_config_rejects_invalid_poller_top_level_workflow_names(names, expected_error):
+    workflows = [config.RuleWorkflowConfig(name=name, type=WorkflowStepType.log_query) for name in names]
+    queries = {name: {"query": ["foo"]} for name in names if name.strip()} or {"wf1": {"query": ["foo"]}}
+    with pytest.raises(ValueError, match=expected_error):
+        config.WatcherConfig(
+            datasources=config.DatasourcesConfig(
+                log_query=config.LogQueryConfig.from_json(
+                    {"providers": {"loki": {"url": "http://localhost", "queries": {"workflows": queries}}}}
+                ),
+            ),
+            event_source=config.WatcherEventSource.LOG_QUERY,
+            rules=[config.RuleConfig(name="r1", workflow=workflows)],
+        )

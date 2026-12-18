@@ -263,6 +263,11 @@ LOG_QUERY_POLLER_ITERATIONS = Counter(
     "watcher_log_query_poller_iterations",
     "Log-query poller iterations",
 )
+LOG_QUERY_POLLER_QUERY_ITERATIONS = Counter(
+    "watcher_log_query_poller_query_iterations",
+    "Log-query poller iterations per query",
+    LABELS_QUERY,
+)
 LOG_QUERY_POLLER_CHUNKS_PROCESSED = Counter(
     "watcher_log_query_poller_chunks_processed",
     "Log-query chunks processed",

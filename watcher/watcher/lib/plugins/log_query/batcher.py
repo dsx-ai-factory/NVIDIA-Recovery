@@ -3,6 +3,7 @@
 
 import asyncio
 import json
+import math
 import os
 import time
 from collections.abc import AsyncIterator, Callable, Sequence
@@ -169,7 +170,7 @@ class LogQueryBatcher:
         start_override: None | datetime = None,
         end_override: None | datetime = None,
         query_delay: None | int = None,
-        query_timeout: None | int | tuple[int, int] = None,
+        query_timeout: None | float | tuple[float, float] = None,
         query_limit: int = 1000,
         label_remapper: LabelRemapper | None = None,
         restart_on_auth_failure: bool = False,
@@ -349,6 +350,20 @@ class LogQueryBatcher:
         )
         return (response, stats)
 
+    def _page_request_deadline(self) -> tuple[float, float]:
+        """Return ``(request_timeout_secs, wall_clock_deadline_secs)`` for one page call."""
+        if isinstance(self.query_timeout, tuple):
+            timeout = float(self.query_timeout[-1])
+            connect_timeout = float(self.query_timeout[0]) if len(self.query_timeout) >= 2 else 0.0
+        else:
+            timeout = float(self.query_timeout)
+            connect_timeout = 0.0
+        connect_budget = max(0.0, connect_timeout) if math.isfinite(connect_timeout) else 0.0
+        page_deadline = connect_budget + timeout
+        if not math.isfinite(page_deadline):
+            page_deadline = timeout
+        return timeout, page_deadline
+
     async def _query_shared_backend(
         self,
         backend: AsyncLogQueryBackend,
@@ -361,7 +376,7 @@ class LogQueryBatcher:
     ) -> tuple[list[LogRecord], list[QueryStats]]:
         """Read all pages from the selected shared backend for one fixed window."""
 
-        timeout = self.query_timeout[-1] if isinstance(self.query_timeout, tuple) else self.query_timeout
+        timeout, page_deadline = self._page_request_deadline()
         native_query = NativeQuery(query_id=query_id, dialect=backend.dialect, text=query)
         page_token: str | None = None
         seen_tokens: set[str] = set()
@@ -369,17 +384,25 @@ class LogQueryBatcher:
         query_stats: list[QueryStats] = []
 
         for _ in range(LOG_QUERY_COMPATIBILITY_MAX_PAGES):
-            page = await backend.query_page(
-                QueryRequest(
-                    query=native_query,
-                    start_ns=_datetime_to_epoch_ns(start),
-                    end_ns=_datetime_to_epoch_ns(end),
-                    order=QueryOrder.FORWARD,
-                    page_size=self.query_limit if limit is None else limit,
-                    page_token=page_token,
-                    timeout_seconds=float(timeout),
-                )
+            request = QueryRequest(
+                query=native_query,
+                start_ns=_datetime_to_epoch_ns(start),
+                end_ns=_datetime_to_epoch_ns(end),
+                order=QueryOrder.FORWARD,
+                page_size=self.query_limit if limit is None else limit,
+                page_token=page_token,
+                timeout_seconds=timeout,
             )
+            try:
+                page = await asyncio.wait_for(backend.query_page(request), timeout=page_deadline)
+            except TimeoutError as err:
+                raise QueryFailure(
+                    QueryFailureKind.TIMEOUT,
+                    backend=backend.name,
+                    query_id=query_id,
+                    message=f"backend page request exceeded {page_deadline:g}s wall-clock deadline",
+                    retryable=True,
+                ) from err
             records.extend(page.records)
             query_stats.append(page.stats)
             if page.complete:
@@ -451,7 +474,7 @@ class LogQueryBatcher:
         # instance overrides). When set, this fetch is not cursor-driven and the cursor
         # MUST NOT be written from here — committing post-fetch would advance the cursor
         # past records that have not yet been processed/published downstream, leaking
-        # data on asyncio.wait_for cancellations, publish errors, or any post-fetch raise.
+        # data on task cancellations (e.g. shutdown), publish errors, or any post-fetch raise.
         # The bounded-window caller (LogQueryPoller) owns the cursor write itself and only
         # commits after the chunk's workflow callback returns successfully.
         explicit_window = bool((start and end) or (self.start_override and self.end_override))
