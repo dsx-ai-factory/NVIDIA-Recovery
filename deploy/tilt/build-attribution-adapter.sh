@@ -20,9 +20,16 @@ if [[ ! -f "$client_dir/pyproject.toml" || ! -d "$client_dir/nvidia_attribution_
   exit 1
 fi
 
+# linux/amd64 is the qualified default; linux/arm64 is a local opt-in.
+platform="${ATTRIBUTION_BUILD_PLATFORM:-linux/amd64}"
+case "$platform" in
+  linux/amd64 | linux/arm64) ;;
+  *) echo "error: ATTRIBUTION_BUILD_PLATFORM must be linux/amd64 or linux/arm64, not $platform" >&2; exit 2 ;;
+esac
+
 exec docker buildx build \
   --load \
-  --platform linux/amd64 \
+  --platform "$platform" \
   --file "$repo_root/attribution_adapter/Dockerfile" \
   --build-context "attribution-client=$client_dir" \
   --ulimit nofile=65536:65536 \

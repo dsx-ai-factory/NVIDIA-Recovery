@@ -1,0 +1,59 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Node system-log collector for the opt-in recovery stack (recovery.Tiltfile).
+# It is a separate Alloy release, so the default profile's Pod log collector
+# (alloy-values.yaml) is unchanged. Kind nodes log to the journal, so the
+# node's /var/log/syslog holds only lines that development fault injection
+# appends.
+
+controller:
+  type: daemonset
+  volumes:
+    extra:
+      - name: node-syslog
+        hostPath:
+          path: /var/log/syslog
+          type: FileOrCreate
+
+alloy:
+  extraEnv:
+    - name: NODE_NAME
+      valueFrom:
+        fieldRef:
+          fieldPath: spec.nodeName
+  mounts:
+    extra:
+      - name: node-syslog
+        mountPath: /var/log/syslog
+        readOnly: true
+  configMap:
+    create: true
+    content: |
+      // Attribution reads the emitting node from node_name and selects system
+      // logs by component="journal", as with the Slurm reference collector.
+      // The node is the Kubernetes node that Pod placement and discovery
+      // report, so it matches the attempt's allocated nodes. Records carry no
+      // workload identity.
+      local.file_match "node_syslog" {
+        path_targets = [{
+          __address__ = "localhost",
+          __path__    = "/var/log/syslog",
+          component   = "journal",
+          node_name   = sys.env("NODE_NAME"),
+        }]
+      }
+
+      // Positions live in the Pod, so a restarted collector would read the
+      // file again and re-time earlier faults as new. Start at the end instead.
+      loki.source.file "node_syslog" {
+        targets        = local.file_match.node_syslog.targets
+        tail_from_end  = true
+        forward_to     = [loki.write.local.receiver]
+      }
+
+      loki.write "local" {
+        endpoint {
+          url = "http://loki-gateway.recovery-dev.svc.cluster.local/loki/api/v1/push"
+        }
+      }

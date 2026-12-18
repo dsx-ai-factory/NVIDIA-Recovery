@@ -21,6 +21,8 @@ from recovery_libs.testing.http.tracing import traced
 from recovery_libs.testing.launch.jobs import Job, JobNotFound, JobSpec, JobState
 
 _OWNER = "recovery.nvidia.com/scenario-owner"
+_ENROLLED = "recovery.nvidia.com/enabled"
+_METADATA = "recovery.nvidia.com/metadata"
 _RESOURCE = "jobsets.jobset.x-k8s.io"
 
 
@@ -146,10 +148,12 @@ class KubernetesJobSetLauncher:
             "scheduler_name",
             "queue",
             "max_restarts",
+            "recovery_enrollment",
         }
         if unknown or not isinstance(workload.get("image"), str) or not workload["image"]:
             raise ValueError(
-                "JobSet workload requires image and accepts command, replicas, parallelism, scheduler_name, queue, and max_restarts"
+                "JobSet workload requires image and accepts command, replicas, parallelism, scheduler_name, queue, "
+                "max_restarts, and recovery_enrollment"
             )
         command = workload.get("command")
         replicas = workload.get("replicas", 1)
@@ -157,6 +161,14 @@ class KubernetesJobSetLauncher:
         scheduler = workload.get("scheduler_name", "default-scheduler")
         queue = workload.get("queue")
         max_restarts = workload.get("max_restarts")
+        # Enrolled workloads opt in to Recovery admission, which allocates the
+        # job ID. Admission rejects unknown Recovery annotations, so enrolled
+        # workloads cannot also carry launcher-supplied recovery metadata.
+        enrolled = workload.get("recovery_enrollment", False)
+        if type(enrolled) is not bool:
+            raise ValueError("recovery_enrollment must be a boolean")
+        if enrolled and spec.metadata:
+            raise ValueError("enrolled JobSets take their recovery policy from admission, not JobSpec metadata")
         if max_restarts is not None and (type(max_restarts) is not int or max_restarts < 0):
             raise ValueError("max_restarts must be a nonnegative integer")
         if not isinstance(scheduler, str) or not re.fullmatch(r"[a-z0-9]([-a-z0-9.]*[a-z0-9])?", scheduler):
@@ -214,8 +226,8 @@ class KubernetesJobSetLauncher:
             "metadata": {
                 "name": name,
                 "namespace": self._client.namespace,
-                "labels": labels,
-                "annotations": {"recovery.nvidia.com/metadata": json.dumps(dict(spec.metadata))},
+                "labels": {**labels, _ENROLLED: "true"} if enrolled else labels,
+                "annotations": {} if enrolled else {_METADATA: json.dumps(dict(spec.metadata))},
             },
             "spec": {"replicatedJobs": [{"name": "workers", "replicas": replicas, "template": {"spec": template}}]},
         }

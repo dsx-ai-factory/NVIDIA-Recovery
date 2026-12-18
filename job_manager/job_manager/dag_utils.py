@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
 
-from recovery_libs.advice import ensure_slurm_scheduler_metadata
+from recovery_libs.advice import ensure_advice_scheduler_metadata
 from recovery_libs.audit import AuditBuffer, ProducerEvent
 from recovery_libs.schema.aps_spec.spec import JobReferenceByName
 from recovery_libs.schema.job_manager.job_identity import generate_heimdall_job_id
@@ -420,7 +420,9 @@ def _build_dependent_terminated_advice(
         )
     advice.visible = True
     advice.advice = AdviceRecommendation(state=AdviceState.TERMINATED, node_constraints=None)
-    advice.scheduler_metadata = ensure_slurm_scheduler_metadata(advice.scheduler_metadata)
+    advice.scheduler_metadata = ensure_advice_scheduler_metadata(
+        advice.scheduler_metadata, job_metadata=dependent_record.scheduler_metadata
+    )
     return http_to_storage_advice(advice)
 
 

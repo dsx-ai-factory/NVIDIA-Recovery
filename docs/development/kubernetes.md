@@ -7,7 +7,8 @@ stateful mock API Gateway to test Advice custom-resource reconciliation. It does
 not prove workload recovery correctness. The existing [Slurm/Slinky tutorial](../getting-started.md)
 continues to use the root Tiltfile.
 
-Install Make, Docker, Kind (0.31.0 or later), kubectl, Helm, Tilt, and uv. The profile pins
+Install Make, Docker, Kind (0.31.0 or later), kubectl, Helm, Tilt, and uv. The
+opt-in recovery stack below also needs Docker Buildx, Git, and OpenSSL. The profile pins
 Kubernetes to `kindest/node:v1.35.0` and JobSet to `v0.12.0`; network access is
 needed for their public images and release manifests. JobSet is installed with
 the upstream [server-side apply procedure](https://jobset.sigs.k8s.io/docs/installation/).
@@ -43,14 +44,162 @@ its own node carrying the enrollment job label. The label value becomes
 Kubernetes-reported source timestamp. Application output is not parsed, so its
 content cannot change these labels. Lines use `appName="kubernetes-app-log"`,
 separate from Slurm's `slurm-app-log`, which every repository-provided Watcher
-and recovery query selects. Kubernetes logs are not recovery-eligible, and this
-profile deploys no Watcher or Job Manager.
+and recovery query selects by default. Only the opt-in recovery stack's
+overlay below points Watcher and attribution at `kubernetes-app-log`. By
+default, Kubernetes logs are not recovery-eligible and this profile deploys no
+Watcher or Job Manager.
 Run just the collector test with
 `make dev-k8s-test K8S_TEST_ARGS="-k enrolled_pod_stdout"`.
 The fixture supplies the enrollment label in place of the enrollment webhook.
 It prints one JSON-shaped stdout line with conflicting identity fields and
 requires Loki to return it unchanged, at its source timestamp, under the Pod's
 metadata.
+
+### Recovery stack and attribution scenario
+
+Set `KUBERNETES_DEV_RECOVERY_STACK=1` on `make dev-k8s` and `make dev-k8s-test`
+to add the [recovery stack](../../deploy/tilt/kubernetes/recovery.Tiltfile). It
+installs these components in the `nvidia-recovery` namespace:
+
+- enrollment admission for `recovery-dev`;
+- workload discovery;
+- the Slurm E2E backend: MySQL, RabbitMQ, Job Manager, Watcher, the anomaly
+  detection isolator, API Gateway, Notifications, the attribution adapter, and
+  the upstream attribution service at the pinned revision.
+
+It also adds a second Alloy release in `recovery-dev` that tails the Kind
+node's `/var/log/syslog` as `component="journal"`, with the node in
+`node_name` and no workload identity. Kind nodes log to the journal, so the file
+holds only lines that fault injection appends. That collector starts at the
+end of the file, so a restart does not ingest earlier faults again. Tilt
+applies the enrollment webhook registration, rendered with a local CA, together
+with the enrollment server, so `tilt down` removes both.
+
+Building the attribution service needs network access to its public source
+repository. By default the attribution images are built for `linux/amd64`, the
+default and authoritative platform, and their charts schedule them only on
+amd64 nodes. On an arm64 host such as Apple Silicon, opt into native arm64
+attribution images for local functional testing:
+
+```bash
+KUBERNETES_DEV_RECOVERY_STACK=1 ATTRIBUTION_BUILD_PLATFORM=linux/arm64 make dev-k8s
+```
+
+That setting builds both attribution images for `linux/arm64` and applies
+[an overlay](../../deploy/tilt/kubernetes/recovery-values-arm64.yaml) that lifts
+the amd64 node selector. arm64 attribution is unqualified, and results from it
+show functional behavior only. The local runs of this scenario so far used these
+arm64 builds; amd64 results are authoritative. The test wrapper reports the
+platform requirement if the attribution Deployments do not become ready.
+
+The recovery stack adds many file watchers. When several Kind clusters share
+one Docker VM, as with colima or Docker Desktop, raise
+`fs.inotify.max_user_instances` to at least 1024 inside that VM, for example
+with `sudo sysctl -w fs.inotify.max_user_instances=1024`. Otherwise Pods and
+controllers can fail to start their file watches.
+
+The [overlay values](../../deploy/tilt/kubernetes/recovery-values.yaml) point
+Watcher and attribution at this profile's Loki: Pod stdout for application
+logs, and node syslog for system logs. Two Job Manager settings govern
+discovered attempts:
+
+- `adi_kubernetes_rank_estimate_enabled` is on by default: while
+  `adi_attribution_request_emit_enabled` is on, discovered Kubernetes attempts
+  request attribution. The Job Manager chart turns emission on; the packaged
+  `job_manager_config.yaml` leaves it off. Set the rank estimate to `false` to
+  opt discovered attempts out; Slurm attempts are unaffected. Job Manager
+  claims at most one attribution request per attempt, so changing the setting
+  later does not trigger a second request. Discovery publishes no GPU count,
+  so the attribution adapter always assigns `fact_default_ranks_per_node` (8)
+  contiguous ranks to each allocated node. Node-named signals, such as the
+  node syslog Xid this E2E injects, attribute from the log stream's node and
+  do not depend on ranks. Rank-named application signals can map to the wrong
+  node when a node has other than 8 GPUs, or when the allocated-node order
+  differs from the launcher's rank order.
+- `kubernetes_discovery_restart_advice_enabled` is off by default; the overlay
+  turns it on. It gives discovered attempts a requeue spec, so attribution
+  can finalize restart Advice. Job Manager refuses to start with it unless
+  Advice management and attribution request emission are on and the rank
+  estimate is not set to `false`.
+
+With the default settings, the lifecycle recommendations Job Manager writes
+for discovered Kubernetes attempts, such as terminate or release Advice, keep
+`scheduler=kubernetes`, where Job Manager previously stamped
+`scheduler=slurm`. This is a behavior change with default settings. Lifecycle
+recommendations for other attempts are still stamped `scheduler=slurm`, and
+hidden issue-only Advice records still copy the attempt's scheduler metadata
+unchanged. Chart installs with default settings also now send attribution
+requests for discovered Kubernetes attempts. After an upgrade, an open
+discovered attempt whose anomaly was skipped while the setting was off can
+request attribution on its next update. With
+`kubernetes_discovery_restart_advice_enabled` on, discovered attempts that end
+can be counted by Job Manager's `unexpected_early_stopp_requeue_jobs` gauge,
+like other requeue-managed attempts, because nothing restarts them.
+
+`kubernetes_discovery_restart_advice_enabled` is off by default and intended
+for development and test stacks until a Kubernetes restart consumer and
+enrolled-policy checks exist; Job Manager does not enforce that. With it on,
+restart decisions neither evaluate the workload's enrolled restart budget nor
+verify its enrollment, so a workload with a zero restart budget or unverified
+enrollment can still receive restart Advice.
+
+Let held restarts finalize before turning these settings off. Turning them
+off stops new restart decisions, and a restart already held can still be
+finalized. But if Job Manager stops after holding a restart and before
+claiming its attribution request, and the settings are then turned off, that
+hold is never finalized.
+
+The overlay also turns off Watcher's no-output hang workflow (`noprogress`,
+which raises `HANGNOOUTPUT`) for Kubernetes workloads. It stays off until
+Watcher is qualified to scope its silence timers to the current attempt's Pods
+and to reject a stale source.
+
+With the variable set, the test wrapper waits for the stack and for a
+server-side dry run of an opted-in JobSet to be stamped by admission. It also
+passes `--recovery-stack`, which runs the recovery-stack cases. Without that
+option they are skipped. Run only the enrollment and attribution cases with
+`KUBERNETES_DEV_RECOVERY_STACK=1 make dev-k8s-test K8S_TEST_ARGS="-k 'jobset_enrollment or attribution'"`.
+
+The enrollment case submits an opted-in JobSet without a job ID. It checks
+that the UUID assigned at admission reaches the Pod template, the worker Pod,
+and the Loki stream.
+
+The attribution case submits an enrolled JobSet and waits until discovery
+records attempt 0 with its start time. A short-lived root Pod on the worker's
+node then runs the shared injector with Slurm scenario 42's XID 79 kernel
+fixture. That Pod mounts only the node's syslog file. Once Loki serves the
+fault record for this run, the worker prints a crash line and keeps running.
+The scenario requires:
+
+- a Watcher CRASH bound to attempt 0 whose file identity is the worker Pod UID;
+- a CONFIRMED `XID-79-GPU_HAS_FALLEN_OFF_THE_BUS` attribution for the worker's
+  node;
+- finalized Restarted Advice that keeps `scheduler=kubernetes` and excludes
+  that node;
+- one Advice update audit event whose old snapshot is the held restart
+  (`finalized=false`) and whose new snapshot is finalized under a higher
+  generation, and the audited attribution request and response.
+
+It runs alone, because a node fault affects every attempt on that node. Its
+Kubernetes access and loopback port-forwards to Job Manager, Notifications,
+API Gateway, and Loki run only after the profile's ownership check passes. Nothing applies
+the Advice; the workload is deleted at the end. Injected faults stay in the
+node's syslog for the cluster's life, so a negative-control scenario (no
+fault, no Advice) needs a fresh cluster.
+
+In CI, the [Kubernetes recovery E2E](../../.github/workflows/e2e-kubernetes-recovery.yml)
+workflow runs `make dev-k8s-ci` and `make dev-k8s-test` with the recovery stack
+on an amd64 runner. It uses the default amd64 attribution build and publishes
+the JUnit report and the `run-*` directories. It is informational and runs only
+when dispatched manually from `main` or from a copy-pr-bot `pull-request/<number>`
+branch.
+
+GitHub can dispatch the workflow only after its file exists on `main`, so a
+small precursor PR must add it first. A draft PR has no `pull-request/<number>`
+mirror until a maintainer approves it with `/ok to test` or it becomes ready for
+review. Until then, run the same `make` commands manually on an amd64 host.
+The stack pulls many public images; on shared runners, anonymous Docker Hub
+rate limits can make runs fail intermittently.
 
 Cluster creation and controller readiness are outside pytest. The test wrapper
 waits for JobSet, the mock gateway, Advice Operator, Alloy, and Loki, then opens a temporary

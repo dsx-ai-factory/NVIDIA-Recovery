@@ -1,0 +1,111 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Development-only deployment of kubernetes-enrollment for the recovery-dev
+# workload namespace. recovery.Tiltfile applies this Deployment together with
+# the serving-certificate Secret and the webhook registrations that
+# install-enrollment-webhook.sh renders. Until the server is Ready, the
+# fail-closed validating webhook briefly rejects updates to opted-in workloads
+# in recovery-dev; dev.sh test waits for admission before running scenarios.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nvidia-recovery-enrollment
+  namespace: nvidia-recovery
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nvidia-recovery-enrollment
+  namespace: recovery-dev
+rules:
+  - apiGroups: ["jobset.x-k8s.io"]
+    resources: ["jobsets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["kubeflow.org"]
+    resources: ["pytorchjobs"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nvidia-recovery-enrollment
+  namespace: recovery-dev
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nvidia-recovery-enrollment
+subjects:
+  - kind: ServiceAccount
+    name: nvidia-recovery-enrollment
+    namespace: nvidia-recovery
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nvidia-recovery-enrollment
+  namespace: nvidia-recovery
+spec:
+  selector:
+    app.kubernetes.io/name: nvidia-recovery-enrollment
+  ports:
+    - name: webhook
+      port: 443
+      targetPort: webhook
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nvidia-recovery-enrollment
+  namespace: nvidia-recovery
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nvidia-recovery-enrollment
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: nvidia-recovery-enrollment
+    spec:
+      serviceAccountName: nvidia-recovery-enrollment
+      containers:
+        - name: enrollment
+          image: kubernetes-enrollment
+          env:
+            - name: KUBERNETES_ENROLLMENT_NAMESPACE
+              value: recovery-dev
+            # Development value; no component applies restarts in this profile.
+            - name: KUBERNETES_ENROLLMENT_DEFAULT_MAX_RESTARTS
+              value: "3"
+            - name: KUBERNETES_ENROLLMENT_CERT_DIR
+              value: /certs
+          ports:
+            - name: webhook
+              containerPort: 9443
+            - name: probes
+              containerPort: 8081
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: probes
+          volumeMounts:
+            - name: serving-cert
+              mountPath: /certs
+              readOnly: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: serving-cert
+          secret:
+            secretName: nvidia-recovery-enrollment-tls

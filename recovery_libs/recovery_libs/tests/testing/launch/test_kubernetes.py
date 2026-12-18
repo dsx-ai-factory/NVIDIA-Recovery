@@ -3,6 +3,7 @@
 
 """JobSet readiness and cleanup must respect object identity across concurrent runs."""
 
+import json
 from copy import deepcopy
 
 import pytest
@@ -318,3 +319,38 @@ def test_invalid_restart_budget_is_rejected(max_restarts):
             )
         )
     assert not client.records
+
+
+def test_enrolled_jobset_opts_in_without_unknown_recovery_annotations():
+    """Admission rejects unknown recovery.nvidia.com annotations, so enrolled JobSets carry only the opt-in label."""
+    client = Client()
+    launcher = KubernetesJobSetLauncher(client)
+    job = launcher.submit(
+        JobSpec(name="enrolled", workload={"image": "busybox:1.37", "command": ["true"], "recovery_enrollment": True})
+    )
+    metadata = client.records[job.name]["metadata"]
+    assert metadata["labels"]["recovery.nvidia.com/enabled"] == "true"
+    assert not any(key.startswith("recovery.nvidia.com/") for key in metadata["annotations"])
+
+
+def test_unenrolled_jobset_keeps_launcher_metadata_and_no_opt_in():
+    client = Client()
+    launcher = KubernetesJobSetLauncher(client)
+    job = launcher.submit(
+        JobSpec(name="plain", workload={"image": "busybox:1.37", "command": ["true"]}, metadata={"policy": "x"})
+    )
+    metadata = client.records[job.name]["metadata"]
+    assert "recovery.nvidia.com/enabled" not in metadata["labels"]
+    assert json.loads(metadata["annotations"]["recovery.nvidia.com/metadata"]) == {"policy": "x"}
+
+
+def test_enrolled_jobset_rejects_launcher_recovery_metadata():
+    launcher = KubernetesJobSetLauncher(Client())
+    with pytest.raises(ValueError, match="admission"):
+        launcher.submit(
+            JobSpec(
+                name="enrolled",
+                workload={"image": "busybox:1.37", "command": ["true"], "recovery_enrollment": True},
+                metadata={"policy": "x"},
+            )
+        )
