@@ -41,32 +41,35 @@ service_config:
   advice_management_enabled: true
   adi_attribution_request_emit_enabled: true
   adi_straggler_emit_enabled: false
-  # Discovered Kubernetes attempts request attribution only when this is
-  # explicitly enabled; it is off by default for this first increment. Discovery
-  # publishes no GPU count, so the attribution adapter always assigns
-  # fact_default_ranks_per_node (8) contiguous ranks to each allocated node.
-  # Node-named signals, such as a node syslog Xid, attribute from the log
-  # stream's node and do not depend on ranks. Rank-named application signals
-  # can map to the wrong node when a node has other than 8 GPUs, or when the
-  # allocated-node order differs from the launcher's rank order.
-  adi_kubernetes_rank_estimate_enabled: false
+  # On by default: while adi_attribution_request_emit_enabled is on, as it is
+  # in this chart, discovered Kubernetes attempts request attribution. Set
+  # false to opt them out; Slurm attempts are unaffected. Job Manager claims
+  # at most one attribution request per attempt, so changing the setting later
+  # does not trigger a second request. Discovery publishes no GPU count, so
+  # the attribution adapter always assigns fact_default_ranks_per_node (8)
+  # contiguous ranks to each allocated node. Node-named signals, such as a
+  # node syslog Xid, attribute from the log stream's node and do not depend on
+  # ranks. Rank-named application signals can map to the wrong node when a
+  # node has other than 8 GPUs, or when the allocated-node order differs from
+  # the launcher's rank order.
+  adi_kubernetes_rank_estimate_enabled: true
   # Discovered Kubernetes attempts are evidence only. Enabling this gives them
   # a requeue spec so Job Manager writes restart Advice for them. Restart
   # Advice is written by Advice management and finalized only through FAST
   # attribution, so this also needs advice_management_enabled,
   # adi_attribution_request_emit_enabled, and
-  # adi_kubernetes_rank_estimate_enabled; Job Manager refuses to start without
-  # them. Turning it off stops new restart decisions for stored attempts; an
-  # already held restart can still be finalized. Let held restarts finalize
-  # before turning these settings off: if Job Manager stops after holding a
-  # restart but before claiming its attribution request, and the settings are
-  # then turned off, that hold is never finalized. Nothing applies that Advice
-  # to a Kubernetes workload yet. Off by default, and intended for development
-  # and test stacks until a Kubernetes restart consumer and enrolled-policy
-  # checks exist; Job Manager does not enforce that. With it on, restart
-  # decisions neither evaluate the workload's enrolled restart budget nor verify
-  # its enrollment, so a workload with a zero budget or unverified enrollment
-  # can still receive restart Advice.
+  # adi_kubernetes_rank_estimate_enabled (on unless set false); Job Manager
+  # refuses to start without them. Turning it off stops new restart decisions
+  # for stored attempts; an already held restart can still be finalized. Let
+  # held restarts finalize before turning these settings off: if Job Manager
+  # stops after holding a restart but before claiming its attribution request,
+  # and the settings are then turned off, that hold is never finalized.
+  # Nothing applies that Advice to a Kubernetes workload yet. Off by default,
+  # and intended for development and test stacks until a Kubernetes restart
+  # consumer and enrolled-policy checks exist; Job Manager does not enforce
+  # that. With it on, restart decisions neither evaluate the workload's
+  # enrolled restart budget nor verify its enrollment, so a workload with a
+  # zero budget or unverified enrollment can still receive restart Advice.
   kubernetes_discovery_restart_advice_enabled: false
   recovery_notifications_enabled: true
   exclusion_node_stickiness_enabled: true

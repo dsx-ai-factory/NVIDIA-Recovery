@@ -60,7 +60,7 @@ def emit_attribution_request_if_needed(
     enabled: bool,
     straggler_enabled: bool,
     recovery_context_provider: Callable[[], Context | None] | None = None,
-    kubernetes_rank_estimate_enabled: bool = False,
+    kubernetes_rank_estimate_enabled: bool,
 ) -> bool:
     """Emit a AttributionRequest event to ADI for an anomalous attempt, exactly once.
 
@@ -71,14 +71,14 @@ def emit_attribution_request_if_needed(
     retry cannot double-emit; a publish failure after a won claim is surfaced via a
     dedicated metric rather than retried, to keep at-most-once semantics.
 
-    Direct Kubernetes observations request attribution only when
-    ``kubernetes_rank_estimate_enabled`` explicitly enables it. Discovery
-    publishes no GPU count, so the attribution adapter assigns
+    Direct Kubernetes observations request attribution unless
+    ``kubernetes_rank_estimate_enabled`` is false, which opts them out.
+    Discovery publishes no GPU count, so the attribution adapter assigns
     ``fact_default_ranks_per_node`` contiguous ranks to each allocated node.
     Node-named signals attribute from the log stream's node and do not depend
     on ranks; rank-named application signals can map to the wrong node when a
     node has a different GPU count or the allocated-node order differs from the
-    launcher's rank order.
+    launcher's rank order. Slurm observations are unaffected by the setting.
     """
     if not enabled or publisher is None:
         return False
@@ -90,14 +90,14 @@ def emit_attribution_request_if_needed(
         )
         return False
     if not kubernetes_rank_estimate_enabled and is_direct_kubernetes_observation(record.scheduler_metadata):
-        # Attribution for discovered Kubernetes attempts needs explicit
-        # activation because its rank mapping is an estimate. Skip before the
-        # claim: the anomaly stays recorded and attribution can run once enabled.
-        # The metric label is an emitted value and stays stable.
+        # Attribution for discovered Kubernetes attempts was explicitly
+        # disabled, because its rank mapping is an estimate. Skip before the
+        # claim: the anomaly stays recorded and attribution can run once
+        # re-enabled. The metric label is an emitted value and stays stable.
         ATTRIBUTION_REQUEST_SKIPPED_COUNTER.labels(reason="rank_mapping_unqualified").inc()
         logger.info(
             f"AttributionRequest skipped for job {record.job_id} attempt {record.job_attempt_index}: "
-            "Kubernetes attribution is not enabled (adi_kubernetes_rank_estimate_enabled is off)."
+            "Kubernetes attribution is explicitly disabled (adi_kubernetes_rank_estimate_enabled is false)."
         )
         return False
     if not storage.claim_attribution_request_emission(record.job_id, record.job_attempt_index):

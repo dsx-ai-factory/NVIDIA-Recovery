@@ -95,7 +95,12 @@ from job_manager.job_scheduler_metadata import (
     project_job_scheduler_fields,
 )
 from job_manager.logger import logger
-from job_manager.service import DEFAULT_MESSAGE_DELIVERY_RETRY_DELAY, JobManager, resolve_effective_final_state
+from job_manager.service import (
+    DEFAULT_MESSAGE_DELIVERY_RETRY_DELAY,
+    JobManager,
+    is_kubernetes_rank_estimate_enabled,
+    resolve_effective_final_state,
+)
 from job_manager.storage_utils import (
     maybe_persist_requeue_terminal_advice,
     sanitize_log_file_paths_for_retry,
@@ -1894,20 +1899,29 @@ def validate_service_config(config: dict[str, Any]) -> None:
             "so transiently blocked attribution results can be retried safely."
         )
 
+    # Absent means on, so a present value must say on or off unambiguously,
+    # matching the chart schema. YAML `true`/`false` load as bool; anything
+    # else (an empty value, a quoted string) would otherwise read as off.
+    if "adi_kubernetes_rank_estimate_enabled" in service_config and not isinstance(
+        service_config["adi_kubernetes_rank_estimate_enabled"], bool
+    ):
+        raise RuntimeError(
+            "'adi_kubernetes_rank_estimate_enabled' must be true or false when set, not "
+            f"{service_config['adi_kubernetes_rank_estimate_enabled']!r}; omit it to keep the default (true)."
+        )
+
     # Restart Advice for a discovered attempt is written only by Advice
     # management, held until FAST attribution finalizes it. Without any of
     # these settings, the setting either does nothing or leaves a held restart
-    # unfinalized forever.
+    # unfinalized forever. The rank estimate is on unless explicitly disabled,
+    # so it is read the way Job Manager reads it at run time.
     if service_config.get("kubernetes_discovery_restart_advice_enabled") is True:
-        missing = [
-            name
-            for name in (
-                "advice_management_enabled",
-                "adi_attribution_request_emit_enabled",
-                "adi_kubernetes_rank_estimate_enabled",
-            )
-            if service_config.get(name) is not True
-        ]
+        prerequisites = {
+            "advice_management_enabled": service_config.get("advice_management_enabled") is True,
+            "adi_attribution_request_emit_enabled": service_config.get("adi_attribution_request_emit_enabled") is True,
+            "adi_kubernetes_rank_estimate_enabled": is_kubernetes_rank_estimate_enabled(service_config),
+        }
+        missing = [name for name, enabled in prerequisites.items() if not enabled]
         if missing:
             raise RuntimeError(
                 f"'kubernetes_discovery_restart_advice_enabled' requires {', '.join(repr(name) for name in missing)}: "

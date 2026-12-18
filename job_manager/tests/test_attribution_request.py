@@ -32,7 +32,16 @@ def _terminal_record(anomalies=None):
     return record
 
 
-def _emit(record, *, storage=None, publisher="unset", enabled=True, straggler_enabled=False, **options):
+def _emit(
+    record,
+    *,
+    storage=None,
+    publisher="unset",
+    enabled=True,
+    straggler_enabled=False,
+    kubernetes_rank_estimate_enabled=True,
+    **options,
+):
     storage = storage or MagicMock()
     publisher = MagicMock() if publisher == "unset" else publisher
     result = emit_attribution_request_if_needed(
@@ -42,6 +51,7 @@ def _emit(record, *, storage=None, publisher="unset", enabled=True, straggler_en
         routing_key=ROUTING_KEY,
         enabled=enabled,
         straggler_enabled=straggler_enabled,
+        kubernetes_rank_estimate_enabled=kubernetes_rank_estimate_enabled,
         **options,
     )
     return result, storage, publisher
@@ -71,15 +81,15 @@ class TestEmitAttributionRequest(unittest.TestCase):
         storage.claim_attribution_request_emission.assert_called_once()
         publisher.publish_message.assert_called_once()
 
-    def test_direct_kubernetes_observation_is_skipped_before_the_claim(self):
+    def test_direct_kubernetes_observation_explicitly_opted_out_is_skipped_before_the_claim(self):
         record = _terminal_record()
         record.scheduler_metadata = {"scheduler": "kubernetes", "workload_uid": "workload"}
-        result, storage, publisher = _emit(record)
+        result, storage, publisher = _emit(record, kubernetes_rank_estimate_enabled=False)
         self.assertFalse(result)
         storage.claim_attribution_request_emission.assert_not_called()
         publisher.publish_message.assert_not_called()
 
-    def test_direct_kubernetes_observation_emits_when_rank_estimate_is_accepted(self):
+    def test_direct_kubernetes_observation_emits_when_enabled(self):
         record = _terminal_record()
         record.scheduler_metadata = {"scheduler": "kubernetes", "workload_uid": "workload"}
         storage = MagicMock()
@@ -90,6 +100,17 @@ class TestEmitAttributionRequest(unittest.TestCase):
         event = AttributionRequest.model_validate_json(publisher.publish_message.call_args.kwargs["message"])
         self.assertEqual((event.job_id, event.job_attempt_index), ("job-1", 0))
         self.assertEqual(event.allocated_nodes, ["node-1", "node-2"])
+
+    def test_slurm_observation_emits_when_kubernetes_attribution_is_opted_out(self):
+        """The Kubernetes opt-out never suppresses attribution for Slurm attempts."""
+        storage = MagicMock()
+        storage.claim_attribution_request_emission.return_value = True
+        result, storage, publisher = _emit(_terminal_record(), storage=storage, kubernetes_rank_estimate_enabled=False)
+        self.assertTrue(result)
+        storage.claim_attribution_request_emission.assert_called_once_with("job-1", 0)
+        publisher.publish_message.assert_called_once()
+        event = AttributionRequest.model_validate_json(publisher.publish_message.call_args.kwargs["message"])
+        self.assertEqual((event.job_id, event.job_attempt_index), ("job-1", 0))
 
     def test_no_anomaly_is_noop(self):
         result, storage, _ = _emit(_terminal_record(anomalies=[]))

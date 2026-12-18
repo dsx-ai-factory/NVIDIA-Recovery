@@ -1085,7 +1085,7 @@ class TestJobManager(unittest.TestCase):
 
         The record's requeue spec was stored while the settings were on. Turning them off must stop new
         decisions for an anomaly that arrives before rediscovery, and the rank-estimate setting alone controls
-        whether attribution is requested.
+        whether attribution is requested. An absent rank-estimate setting (None here) means on.
         """
         self._config["service"]["advice_management_enabled"] = True
         self._config["service"]["adi_attribution_request_emit_enabled"] = True
@@ -1096,10 +1096,15 @@ class TestJobManager(unittest.TestCase):
         storage.claim_attribution_request_emission.return_value = True
         publisher = self._job_manager.adi_attribution_request_publisher.publish_message
 
-        for restart_advice, rank_estimate in ((True, True), (False, True), (False, False), (True, False)):
+        cases = ((True, True), (False, True), (False, False), (True, False), (True, None), (False, None))
+        for restart_advice, rank_estimate in cases:
             with self.subTest(restart_advice=restart_advice, rank_estimate=rank_estimate):
                 self._config["service"]["kubernetes_discovery_restart_advice_enabled"] = restart_advice
-                self._config["service"]["adi_kubernetes_rank_estimate_enabled"] = rank_estimate
+                if rank_estimate is None:
+                    self._config["service"].pop("adi_kubernetes_rank_estimate_enabled", None)
+                else:
+                    self._config["service"]["adi_kubernetes_rank_estimate_enabled"] = rank_estimate
+                attribution = rank_estimate is not False
                 record = create_example_slurm_job_record(state="RUNNING", auto_resume_mode=AutoResumeModeEnum.REQUEUE)
                 record.scheduler_metadata = {"scheduler": "kubernetes", "workload_uid": "object-uid"}
                 watcher_event = create_example_anomaly(EventType.CRASH)
@@ -1118,14 +1123,14 @@ class TestJobManager(unittest.TestCase):
                 self._job_manager.persist_job_anomaly(record, anomaly)
 
                 held = [call.args[0] for call in storage.upsert_advice.call_args_list]
-                if restart_advice and rank_estimate:
+                if restart_advice and attribution:
                     self.assertEqual(len(held), 1)
                     self.assertEqual(held[0].advice_state, AdviceState.RESTARTED.value)
                     self.assertIs(held[0].finalized, False)
                     self.assertEqual(held[0].scheduler_metadata["scheduler"], "kubernetes")
                 else:
                     self.assertEqual(held, [])
-                self.assertEqual(publisher.called, rank_estimate)
+                self.assertEqual(publisher.called, attribution)
 
     def test_attribution_emission_reconciles_application_cancellation_first(self):
         """A pending application cancellation prevents a restart sequence from starting."""

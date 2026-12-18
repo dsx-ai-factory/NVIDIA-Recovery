@@ -100,33 +100,41 @@ controllers can fail to start their file watches.
 
 The [overlay values](../../deploy/tilt/kubernetes/recovery-values.yaml) point
 Watcher and attribution at this profile's Loki: Pod stdout for application
-logs, and node syslog for system logs. They also turn on two Job Manager
-settings that default to off:
+logs, and node syslog for system logs. Two Job Manager settings govern
+discovered attempts:
 
-- `adi_kubernetes_rank_estimate_enabled` explicitly enables attribution
-  requests for discovered attempts; it is off by default for this first
-  increment. Discovery publishes no GPU count, so the attribution adapter
-  always assigns `fact_default_ranks_per_node` (8) contiguous ranks to each
-  allocated node. Node-named signals, such as the node syslog Xid this E2E
-  injects, attribute from the log stream's node and do not depend on ranks.
-  Rank-named application signals can map to the wrong node when a node has
-  other than 8 GPUs, or when the allocated-node order differs from the
-  launcher's rank order.
-- `kubernetes_discovery_restart_advice_enabled` gives discovered attempts a
-  requeue spec, so attribution can finalize restart Advice. Job Manager
-  refuses to start with it unless Advice management, attribution request
-  emission, and the rank estimate are also on.
+- `adi_kubernetes_rank_estimate_enabled` is on by default: while
+  `adi_attribution_request_emit_enabled` is on, discovered Kubernetes attempts
+  request attribution. The Job Manager chart turns emission on; the packaged
+  `job_manager_config.yaml` leaves it off. Set the rank estimate to `false` to
+  opt discovered attempts out; Slurm attempts are unaffected. Job Manager
+  claims at most one attribution request per attempt, so changing the setting
+  later does not trigger a second request. Discovery publishes no GPU count,
+  so the attribution adapter always assigns `fact_default_ranks_per_node` (8)
+  contiguous ranks to each allocated node. Node-named signals, such as the
+  node syslog Xid this E2E injects, attribute from the log stream's node and
+  do not depend on ranks. Rank-named application signals can map to the wrong
+  node when a node has other than 8 GPUs, or when the allocated-node order
+  differs from the launcher's rank order.
+- `kubernetes_discovery_restart_advice_enabled` is off by default; the overlay
+  turns it on. It gives discovered attempts a requeue spec, so attribution
+  can finalize restart Advice. Job Manager refuses to start with it unless
+  Advice management and attribution request emission are on and the rank
+  estimate is not set to `false`.
 
-With both settings off, the default, the lifecycle recommendations Job
-Manager writes for discovered Kubernetes attempts, such as terminate or release
-Advice, keep `scheduler=kubernetes`, where Job Manager previously stamped
+With the default settings, the lifecycle recommendations Job Manager writes
+for discovered Kubernetes attempts, such as terminate or release Advice, keep
+`scheduler=kubernetes`, where Job Manager previously stamped
 `scheduler=slurm`. This is a behavior change with default settings. Lifecycle
 recommendations for other attempts are still stamped `scheduler=slurm`, and
 hidden issue-only Advice records still copy the attempt's scheduler metadata
-unchanged. With `kubernetes_discovery_restart_advice_enabled` on, discovered
-attempts that end can be counted by Job Manager's
-`unexpected_early_stopp_requeue_jobs` gauge, like other requeue-managed
-attempts, because nothing restarts them.
+unchanged. Chart installs with default settings also now send attribution
+requests for discovered Kubernetes attempts. After an upgrade, an open
+discovered attempt whose anomaly was skipped while the setting was off can
+request attribution on its next update. With
+`kubernetes_discovery_restart_advice_enabled` on, discovered attempts that end
+can be counted by Job Manager's `unexpected_early_stopp_requeue_jobs` gauge,
+like other requeue-managed attempts, because nothing restarts them.
 
 `kubernetes_discovery_restart_advice_enabled` is off by default and intended
 for development and test stacks until a Kubernetes restart consumer and

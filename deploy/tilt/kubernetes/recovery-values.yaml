@@ -30,13 +30,9 @@ global:
 
 job-manager:
   service_config:
-    # Enable attribution requests for discovered attempts and give them a
-    # requeue spec, so FAST attribution can finalize restart Advice. Both
-    # default to false. Discovery publishes no GPU count, so the adapter assigns
-    # fact_default_ranks_per_node (8) contiguous ranks to each allocated node in
-    # order. The E2E's node syslog Xid attributes from the stream's node and
-    # does not depend on ranks.
-    adi_kubernetes_rank_estimate_enabled: true
+    # Give discovered attempts a requeue spec, so FAST attribution can finalize
+    # restart Advice. It defaults to false; the attribution requests it needs
+    # are on by default (adi_kubernetes_rank_estimate_enabled).
     kubernetes_discovery_restart_advice_enabled: true
 
 watcher:
