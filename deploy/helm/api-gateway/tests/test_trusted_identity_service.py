@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Reject unreachable public Service targets while allowing same-Pod proxies.
+"""Check gateway listener ports and Service targets, including same-Pod proxies.
 
 Run: python deploy/helm/api-gateway/tests/test_trusted_identity_service.py
 Requires Helm on PATH and PyYAML.
@@ -25,6 +25,40 @@ def render(values):
         capture_output=True,
         check=False,
     )
+
+
+def gateway_container(resources):
+    """Find the API Gateway container even when a proxy shares the Pod."""
+    deployment = next(r for r in resources if r and r["kind"] == "Deployment")
+    return next(c for c in deployment["spec"]["template"]["spec"]["containers"] if c["name"] == "api-gateway")
+
+
+class GatewayListenerPortsTest(unittest.TestCase):
+    """Ensure the gateway listens where the Pod exposes its ports."""
+
+    def test_custom_listener_ports(self):
+        """Changing ports must move the listeners as well as the health probes."""
+        for public in (True, False):
+            with self.subTest(public=public):
+                result = render(
+                    {
+                        "ports": {"rest": 18080, "grpc": 19090, "restInternal": 18081, "grpcInternal": 19091},
+                        "externalService": {"enabled": public},
+                    }
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                gateway = gateway_container(yaml.safe_load_all(result.stdout))
+                env = {e["name"]: e.get("value") for e in gateway["env"]}
+                ports = {p["name"]: p["containerPort"] for p in gateway["ports"]}
+                for probe in ("livenessProbe", "readinessProbe"):
+                    target = gateway[probe]["httpGet"]["port"]
+                    self.assertEqual(ports.get(target, target), 18081)
+                self.assertEqual(env.get("HEIMDALL_INTERNAL_HTTP_SERVER_ENDPOINT"), "0.0.0.0:18081")
+                self.assertEqual(env.get("HEIMDALL_INTERNAL_GRPC_SERVER_ENDPOINT"), "0.0.0.0:19091")
+                self.assertEqual(env["HEIMDALL_ENABLE_EXTERNAL_ENDPOINTS"], str(public).lower())
+                if public:
+                    self.assertEqual(env.get("HEIMDALL_HTTP_SERVER_ENDPOINT"), "0.0.0.0:18080")
+                    self.assertEqual(env.get("HEIMDALL_GRPC_SERVER_ENDPOINT"), "0.0.0.0:19090")
 
 
 class TrustedIdentityServiceTest(unittest.TestCase):
@@ -62,6 +96,9 @@ class TrustedIdentityServiceTest(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 resources = list(yaml.safe_load_all(result.stdout))
+                env = {e["name"]: e.get("value") for e in gateway_container(resources)["env"]}
+                self.assertEqual(env.get("HEIMDALL_HTTP_SERVER_ENDPOINT"), "127.0.0.1:8080")
+                self.assertEqual(env.get("HEIMDALL_GRPC_SERVER_ENDPOINT"), "127.0.0.1:9090")
                 service = next(
                     r
                     for r in resources

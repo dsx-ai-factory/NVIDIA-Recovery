@@ -6,8 +6,8 @@ Set `externalService.annotations` for the Service named
 `<gateway-fullname>` and `internalService.annotations` for
 `<gateway-fullname>-internal`. Both accept maps of annotation keys to string
 values; quote values such as `"true"`. Empty maps omit the annotations field.
-`externalService.enabled` controls only the public-listener Service; the
-internal-listener Service is always rendered.
+`externalService.enabled` controls the public Service and its listeners.
+The internal Service and its listeners are always present.
 
 `service_type` applies to both Services and defaults to `ClusterIP`. When using
 `LoadBalancer`, configure your platform's private-load-balancer annotations on
@@ -15,6 +15,19 @@ both Services and restrict access to the intended private networks. See
 [Arrange private gateway access](../../../docs/operators/installation.md#arrange-private-gateway-access)
 for a values-file example and verification commands. With the umbrella chart,
 place these settings under `api-gateway`.
+
+## Listener ports
+
+`ports.rest` and `ports.grpc` set the client-facing ports on both Services
+and the gateway's public listeners. If you change these ports, update clients
+such as the Slurm advisor controller's `controller.heimdallEndpoint` to use
+the new Service port.
+
+`ports.restInternal` and `ports.grpcInternal` set the internal listeners.
+Both health probes use `ports.restInternal`. For example, changing only
+`ports.grpcInternal` to `19091` keeps the internal Service on port `9090` and
+forwards traffic to port `19091` in the Pod. Service `targetPorts` overrides
+can direct traffic to a proxy without changing the gateway's listeners.
 
 ## Audit Trail API and event ingestion
 
