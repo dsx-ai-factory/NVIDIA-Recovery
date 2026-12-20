@@ -19,15 +19,28 @@ place these settings under `api-gateway`.
 ## Listener ports
 
 `ports.rest` and `ports.grpc` set the client-facing ports on both Services
-and the gateway's public listeners. If you change these ports, update clients
-such as the Slurm advisor controller's `controller.heimdallEndpoint` to use
-the new Service port.
+and the default public listener ports. If you change the Service ports,
+update clients such as the Slurm advisor controller's
+`controller.heimdallEndpoint`.
 
-`ports.restInternal` and `ports.grpcInternal` set the internal listeners.
-Both health probes use `ports.restInternal`. For example, changing only
-`ports.grpcInternal` to `19091` keeps the internal Service on port `9090` and
-forwards traffic to port `19091` in the Pod. Service `targetPorts` overrides
-can direct traffic to a proxy without changing the gateway's listeners.
+`ports.restInternal` and `ports.grpcInternal` set the default internal
+listener ports. Both health probes use the named internal REST port. For
+example, changing only `ports.grpcInternal` to `19091` keeps the internal
+Service on port `9090` and forwards traffic to port `19091` in the Pod.
+
+Existing direct numeric targets at the old process defaults keep their
+listener ports during upgrades. These defaults are `8080` and `9090` for
+public REST and gRPC, and `8081` and `9091` for internal REST and gRPC.
+For example, an existing `externalService.targetPorts.grpc: 9090` still
+reaches port `9090` when `ports.grpc` is `19090`. Clear that override to
+use the named target and move the listener with `ports.grpc`. Public
+targets in trusted-header mode still point to the same-Pod proxy.
+
+Each active listener in the gateway Pod needs a distinct TCP port. This
+includes loopback public listeners in trusted-header mode and the
+metrics bind port in `metricsTelemetry.serverEndpoint` when metrics and
+OpenTelemetry are both enabled. A disabled public listener reserves no
+port.
 
 ## Audit Trail API and event ingestion
 

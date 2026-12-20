@@ -61,6 +61,64 @@ class GatewayListenerPortsTest(unittest.TestCase):
                     self.assertEqual(env.get("HEIMDALL_GRPC_SERVER_ENDPOINT"), "0.0.0.0:19090")
 
 
+    def test_existing_numeric_targets_still_reach_gateway(self):
+        """An existing numeric target can pin a listener to the old process port."""
+        result = render(
+            {
+                "ports": {"rest": 18080, "grpc": 19090, "restInternal": 18081, "grpcInternal": 19091},
+                "externalService": {"targetPorts": {"grpc": 9090}},
+                "internalService": {"targetPorts": {"rest": 8081}},
+            }
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        resources = list(yaml.safe_load_all(result.stdout))
+        gateway = gateway_container(resources)
+        env = {e["name"]: e.get("value") for e in gateway["env"]}
+        container_ports = {p["name"]: p["containerPort"] for p in gateway["ports"]}
+        for resource in resources:
+            if not resource or resource["kind"] != "Service":
+                continue
+            internal = resource["metadata"]["name"].endswith("-internal")
+            service_ports = {p["name"]: p for p in resource["spec"]["ports"]}
+            if internal:
+                self.assertEqual((service_ports["rest"]["port"], service_ports["rest"]["targetPort"]), (18080, 8081))
+                self.assertEqual(env["HEIMDALL_INTERNAL_HTTP_SERVER_ENDPOINT"], "0.0.0.0:8081")
+                self.assertEqual(container_ports[gateway["readinessProbe"]["httpGet"]["port"]], 8081)
+            else:
+                self.assertEqual((service_ports["grpc"]["port"], service_ports["grpc"]["targetPort"]), (19090, 9090))
+                self.assertEqual(env["HEIMDALL_GRPC_SERVER_ENDPOINT"], "0.0.0.0:9090")
+                self.assertEqual(container_ports["grpc"], 9090)
+
+    def test_rejects_overlapping_active_listeners(self):
+        for options in (
+            {"ports": {"grpc": 9091}},
+            {"ports": {"restInternal": 9091}, "externalService": {"enabled": False}},
+            {
+                "ports": {"restInternal": 8080},
+                "auth": {"trustHeaderBasedIdentity": True},
+                "externalService": {"targetPorts": {"rest": 4180, "grpc": 4181}},
+            },
+            {
+                "otel": {"enabled": True},
+                "metricsTelemetry": {"enabled": True, "serverEndpoint": "[::]:9091"},
+            },
+        ):
+            with self.subTest(options=options):
+                result = render(options)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("bind port", result.stderr)
+
+    def test_inactive_listeners_do_not_reserve_ports(self):
+        result = render(
+            {
+                "ports": {"grpc": 9091},
+                "externalService": {"enabled": False},
+                "metricsTelemetry": {"enabled": True, "serverEndpoint": "0.0.0.0:9091"},
+            }
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
 class TrustedIdentityServiceTest(unittest.TestCase):
     """Exercise Service reachability checks with defaults and explicit targets."""
 

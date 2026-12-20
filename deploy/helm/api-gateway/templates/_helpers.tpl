@@ -47,6 +47,58 @@ Create the name of the service account to use
 {{- end }}
 {{- end }}
 
+{{/*
+Keep direct numeric targets that reached the old process defaults on
+upgrade. Other targetPorts can belong to a proxy and do not select bindings.
+*/}}
+{{- define "api-gateway.listenerPort" -}}
+{{- $port := index . 0 -}}
+{{- $target := get (default dict (index . 1)) (index . 2) -}}
+{{- $legacy := index . 3 -}}
+{{- if and (not (kindIs "string" $target)) (eq (int $target) $legacy) -}}
+{{- $legacy -}}
+{{- else -}}
+{{- $port -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "api-gateway.listenerPorts" -}}
+{{- $ports := .Values.ports -}}
+{{- $publicTargets := .Values.externalService.targetPorts -}}
+{{- if .Values.auth.trustHeaderBasedIdentity -}}
+  {{- $publicTargets = dict -}}
+{{- end -}}
+rest: {{ include "api-gateway.listenerPort" (list $ports.rest $publicTargets "rest" 8080) }}
+grpc: {{ include "api-gateway.listenerPort" (list $ports.grpc $publicTargets "grpc" 9090) }}
+restInternal: {{ include "api-gateway.listenerPort" (list $ports.restInternal .Values.internalService.targetPorts "rest" 8081) }}
+grpcInternal: {{ include "api-gateway.listenerPort" (list $ports.grpcInternal .Values.internalService.targetPorts "grpc" 9091) }}
+{{- end -}}
+
+{{- define "api-gateway.validateListenerPorts" -}}
+{{- $ports := .listeners -}}
+{{- $active := dict "ports.restInternal" $ports.restInternal "ports.grpcInternal" $ports.grpcInternal -}}
+{{- if .root.Values.externalService.enabled -}}
+  {{- $_ := set $active "ports.rest" $ports.rest -}}
+  {{- $_ := set $active "ports.grpc" $ports.grpc -}}
+{{- end -}}
+{{- with .root.Values }}
+  {{- if and .otel.enabled .metricsTelemetry.enabled -}}
+    {{- $metricsPort := last (splitList ":" .metricsTelemetry.serverEndpoint) -}}
+    {{- if regexMatch "^[0-9]+$" $metricsPort -}}
+      {{- $_ := set $active "metricsTelemetry.serverEndpoint" (atoi $metricsPort) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $seen := dict -}}
+{{- range $source, $port := $active -}}
+  {{- $key := toString $port -}}
+  {{- if hasKey $seen $key -}}
+    {{- fail (printf "%s and %s both bind port %s" (get $seen $key) $source $key) -}}
+  {{- end -}}
+  {{- $_ := set $seen $key $source -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "api-gateway.validate" -}}
 {{/* The Service connects to the Pod IP, never to the gateway's loopback address. */}}
 {{- if and .Values.auth.trustHeaderBasedIdentity .Values.externalService.enabled }}
