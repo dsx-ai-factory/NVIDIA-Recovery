@@ -14,6 +14,17 @@ defines causal evidence requirements for Slurm recovery E2E tests. This
 decision supersedes ADR 0005 only where that record permits direct-to-Loki
 system-log fixtures; ADR 0005's remaining evidence requirements stay active.
 
+> **Implementation note (2026-12-21):** The direct Kubernetes development
+> profile [collects](../../deploy/tilt/kubernetes/alloy-values.yaml) the node
+> journal with `node_name` set to the Kubernetes node name, and
+> [qualifies](../../tests/e2e_harness/node_journal.py) it with `logger` through
+> journald's syslog socket from a non-privileged Pod that drops all
+> capabilities, on the owned disposable Kind cluster only.
+> This remains unreconciled, with no successor ADR, against the rules below for
+> the exact-file syslog mount, bare-metal `logger`, and Slurm `NodeName`.
+> Evidence: [PR 132](https://github.com/dsx-ai-factory/NVIDIA-Recovery/pull/132)
+> and the [logging guide](../ops/loki-slurm-runai-logging.md#65-kubernetes-node-journal) §6.5.
+
 ## Context
 
 NVIDIA Recovery consumes two log domains with different ownership and correlation

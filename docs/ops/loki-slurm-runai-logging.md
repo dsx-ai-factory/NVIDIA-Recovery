@@ -801,6 +801,15 @@ requires preserving its positions directory. Test the site's rotation policy:
 an exact-file hostPath binds the mounted file, so replacement by rename may
 require replacing the collector pod to follow the new file.
 
+**Source time.** In Alloy v1.17.1, `loki.source.file` stamps each line with
+the time Alloy reads it, not the time the host logged it. A late, restarted,
+or replaying reader moves the entry outside its true time window. Before
+relying on time-window attribution, add a timestamp-parsing stage for the
+site's syslog format. Then verify in Loki that stored timestamps equal each
+line's own source time. Classic RFC 3164 lines carry neither year nor zone, so
+the parse format is site-specific. This repository qualifies source time only
+for the journal source (§6.5), not for this file profile.
+
 #### 6.4.2 Shared application reader
 
 This example uses the Advisor Controller's link destination at `/home/log-links`
@@ -996,6 +1005,194 @@ Production Slurm compute pods must not receive a writable syslog hostPath. The
 disposable E2E profile may grant an exact-file writable mount to its trusted
 fault fixture, but the independently deployed Alloy mount stays read-only and
 the fixture never receives backend credentials.
+
+### 6.5 Kubernetes node journal
+
+The [Kubernetes development profile](../../deploy/tilt/kubernetes/alloy-values.yaml)
+adds `loki.source.journal` to its Pod-log DaemonSet. Every Alloy Pod reads only
+its own node's journal through a read-only hostPath and labels each entry with
+the system-log fields from §2.1:
+
+```alloy
+loki.source.journal "node" {
+  path          = "/run/log/journal"
+  max_age       = "1h"
+  labels        = {
+    cluster   = "customer-cluster",
+    component = "journal",
+    node_name = sys.env("NODE_NAME"),   // downward API: spec.nodeName
+  }
+  relabel_rules = loki.relabel.node_journal.rules
+  forward_to    = [loki.write.default.receiver]
+}
+
+loki.relabel "node_journal" {
+  forward_to = []
+  rule {
+    action = "labeldrop"
+    regex  = "job"
+  }
+}
+```
+
+In Alloy v1.17.1, each entry's line is journald's `MESSAGE` and its timestamp
+is `__REALTIME_TIMESTAMP` (microseconds). Leave `format_as_json` unset so the
+body stays the original message. Add no parsing stage, so message content
+cannot set labels. The source adds `job="loki.source.journal.<name>"` to every
+entry. Drop it, because system streams carry no workload identity.
+`node_name` comes from the Alloy Pod's `spec.nodeName`. That is correct where
+Kubernetes is the scheduler. For Slinky, map it to the validated Slurm
+`NodeName` instead, as §6.4.1 does.
+
+The profile sets `cluster` from the chart value `recovery.cluster`, which the
+installer sets to the Kind cluster's name. The chart renders it into the
+configuration. Only journal streams carry `cluster` so far. The profile's
+Kubernetes Pod-log streams (`appName="kubernetes-app-log"`) have no `cluster`
+label yet, so a cluster-scoped selector does not find them.
+
+**Direct install.** The supported combination is the upstream `grafana/alloy`
+chart `1.10.1` (Alloy v1.17.1) with the
+[Recovery values file](../../deploy/tilt/kubernetes/alloy-values.yaml). The
+`-f` path is relative to the repository root. The namespace is an example.
+Choose a release name distinct from other Alloy releases because cluster-scoped
+RBAC names follow the release name. Avoid running this release on the same
+nodes as another Recovery node-log collector, since each journal entry would
+be pushed twice.
+
+```bash
+helm upgrade --install recovery-node-logs alloy --repo https://grafana.github.io/helm-charts \
+  --version 1.10.1 --namespace recovery-telemetry --create-namespace \
+  -f deploy/tilt/kubernetes/alloy-values.yaml \
+  --set-string recovery.cluster=site-a \
+  --set-string recovery.lokiPushURL=https://loki.example.com/loki/api/v1/push \
+  --set-string 'controller.volumes.extra[0].hostPath.path=/var/log/journal' \
+  --wait --timeout 5m
+```
+
+The Recovery values own the `controller.volumes.extra` and
+`alloy.mounts.extra` lists. Use the indexed
+`--set-string 'controller.volumes.extra[0].hostPath.path=…'` override above
+to keep the other fields. Helm replaces lists supplied in another values
+file. To add a volume such as a CA bundle, copy the Recovery values or
+restate this full first entry in the override and keep the matching
+read-only mount when replacing `alloy.mounts.extra`:
+
+```yaml
+controller:
+  volumes:
+    extra:
+      - name: node-journal
+        hostPath:
+          type: Directory
+          path: /var/log/journal
+```
+
+Supply all three settings explicitly. An omitted or empty setting fails
+rendering with a "required" error. Pod-log and journal streams share one
+endpoint. These values configure no credentials, custom CA, or `tenant_id`,
+so Alloy sends no `X-Scope-OrgID` header. Use single-tenant Loki
+(`auth_enabled: false`) or a gateway that sets the tenant. Do not embed
+credentials in the URL because Helm renders it into a plain-text ConfigMap.
+
+Loki may return its own fields with a stream. With default limits, Loki 3.7
+adds `service_name` copied from the first matching label, here `component`, and
+`detected_level` from level detection. These come from the backend, not the
+collector. Neither field may be used as node or workload identity.
+
+On a target node, run `journalctl -k -n 1` to confirm that the journal
+contains kernel entries. Check the active files with `journalctl --header`
+and review `Storage=` with
+`systemd-analyze cat-config systemd/journald.conf`. With
+`Storage=auto`, the existence of `/var/log/journal` determines whether
+journald uses persistent storage. Set the host directory to the location
+actually in use. Both variants mount it read-only at `/run/log/journal`
+inside Alloy, where the journal source reads it.
+
+| Host journal | `controller.volumes.extra[0].hostPath.path` | Verification |
+| --- | --- | --- |
+| Volatile journal, including Kind | `/run/log/journal` | Live in Kind |
+| Persistent journal | `/var/log/journal` | Helm render only |
+
+An explicit `path` opens that directory's journal files, including the
+machine-ID subdirectory. The container therefore needs no host
+`/etc/machine-id`. Leaving `path` unset opens only journals that match the
+container's own machine ID, so that mode also requires a read-only
+`/etc/machine-id` mount. Persistent journald flushes runtime entries into
+`/var/log/journal`, so one directory covers each storage mode. Use
+`type: Directory` instead of `DirectoryOrCreate` or an empty type. Creating
+`/var/log/journal` on a `Storage=auto` host switches journald to persistent
+storage.
+
+Only the volatile row is exercised. Kind nodes have no `/var/log/journal`, so
+the repository's test never reads a persistent journal. Before relying on the
+persistent row, qualify it on such a host with the ingress check below.
+
+**Read positions and replay.** Alloy saves the journal cursor under its
+storage path. The development profile keeps that path in the container's
+ephemeral filesystem. Each restart or replacement loses the cursor, so the
+collector rereads up to `max_age` of journal history: one hour in this
+profile. Without a cursor, Alloy starts `max_age` before process start. It also
+falls back to `max_age` when a saved cursor is older than that.
+
+**Shared failure in the development profile.** One Alloy release collects
+both Pod logs and the node journal on each node. They share one failure
+domain. If the journal directory is missing, the hostPath type check keeps the
+whole Alloy Pod from starting on that node, which also stops Pod-log
+collection there. Both sources also share one `loki.write` queue and one
+process.
+
+**Production node-system release.** Run node-system collection as its own
+release, as §6.4.1 does, separate from Pod-log or application collectors. That
+release should:
+
+- run as a non-root UID, with the host's `systemd-journal` GID as a
+  supplemental group, because journal files are typically group-readable by
+  `systemd-journal`. Look up that GID on each node image; it is not portable.
+- set `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, and
+  `capabilities.drop: [ALL]`, use the `RuntimeDefault` seccomp profile, and
+  mount no service-account token.
+- mount only the journal directory, read-only, and store positions in a
+  persistent per-node directory, as §6.4.1 does. Restarts then resume from the
+  saved cursor instead of replaying `max_age`.
+
+The development profile runs the upstream image's default root user. It has
+not qualified this non-root shape.
+
+**File-only hosts.** Hosts without journald, or whose system log reaches only a
+syslog file, have nothing for `loki.source.journal` to read. Collect the exact
+syslog file read-only with `loki.source.file` and the same three labels, as in
+§6.4.1. That source records read time, not source time. A file-only deployment
+therefore needs a timestamp-parsing stage for its syslog format and its own
+Loki check that stored timestamps equal the lines' source times. The
+repository's test qualifies source time for the journal source only. Do not
+deploy both sources for the same records on one node: journald hosts that also
+forward to rsyslog would produce duplicate streams.
+
+**Ingress qualification.** Qualify a node collector through the node's own
+ingress, never by posting to Loki. The development profile's
+`test_node_journal_entry_reaches_loki` starts an injector Pod on the owned
+disposable Kind cluster. It is not privileged and shares no host namespaces.
+It drops all capabilities and mounts no API token. The Pod runs the Kind node
+image by digest, which supplies util-linux `logger` and `journalctl`. It
+receives only two hostPaths: journald's syslog socket,
+`/run/systemd/journal/dev-log` (`type: Socket`), and the journal directory,
+read-only (`type: Directory`).
+
+The test writes a unique syslog identifier and marker with
+`logger --socket /run/systemd/journal/dev-log`. It reads the stored entry back
+with `journalctl --directory /run/log/journal --output=json`. Journald's
+recorded `_HOSTNAME` must equal the node's `spec.nodeName`, and Loki must
+return the exact `MESSAGE` at exactly `__REALTIME_TIMESTAMP` × 1000 ns.
+
+The stream must have the expected `cluster`, `component="journal"`, and
+`node_name`. Its other labels must come from ADR 0006's system-log set or be
+Loki's `service_name` and `detected_level`. The message contains spoofed
+`job_id`, attempt, and `node_name` fields to show that the body cannot set
+labels. A passing run records the journal entry, the matching Loki entries,
+and their labels as JUnit test properties.
+
+To check a production node by hand, run `logger` there and compare
+`journalctl -o json` with a query for the §2.1 system selector.
 
 ---
 

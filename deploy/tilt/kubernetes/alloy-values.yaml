@@ -1,10 +1,34 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+recovery:
+  # NVIDIA Recovery's cluster identifier, used as the `cluster` label on node
+  # journal streams; install-pod-logs.sh sets it to the Kind cluster's name.
+  # Pod log streams do not carry it yet.
+  cluster: null
+  # Loki push endpoint for both Pod and journal streams. Alloy sends no
+  # X-Scope-OrgID header, so use single-tenant Loki or a tenant-setting gateway.
+  lokiPushURL: null
+
 controller:
   type: daemonset
+  volumes:
+    extra:
+      # Set extra[0].hostPath.path to the directory journald uses on the host.
+      # The container always reads it at /run/log/journal.
+      # Type Directory refuses to start rather than create a missing journal
+      # directory, which would change journald's storage on Storage=auto hosts.
+      - name: node-journal
+        hostPath:
+          path: null
+          type: Directory
 
 alloy:
+  mounts:
+    extra:
+      - name: node-journal
+        mountPath: /run/log/journal
+        readOnly: true
   extraEnv:
     - name: NODE_NAME
       valueFrom:
@@ -14,7 +38,7 @@ alloy:
     create: true
     content: |
       // Each DaemonSet Pod tails only enrolled Pods on its own node through
-      // the Kubernetes API, so collection needs no host log mounts.
+      // the Kubernetes API, so Pod collection needs no host log mounts.
       discovery.kubernetes "pods" {
         role = "pod"
         selectors {
@@ -66,8 +90,60 @@ alloy:
         forward_to = [loki.write.local.receiver]
       }
 
+      // Each DaemonSet Pod reads its own node's journal through the read-only
+      // mount. An explicit path opens that directory's journal files directly,
+      // so the container needs no host machine-id. Alloy keeps MESSAGE as the
+      // line and __REALTIME_TIMESTAMP as the entry time, and parses nothing,
+      // so message content cannot set labels. The node's name comes from the
+      // downward API, never from the journal or the collector's hostname.
+      //
+      // Read positions live under Alloy's storage path, which this profile
+      // keeps in the container's ephemeral filesystem. A restarted or
+      // replaced collector has no saved cursor and rereads journal entries
+      // up to max_age old, so each restart can replay up to the last hour.
+      {{- /* Validate the journal volume before rendering the fixed container path. */}}
+      {{- $controller := default dict .Values.controller }}
+      {{- $volumes := get (default dict (get $controller "volumes")) "extra" }}
+      {{- if not (and (kindIs "slice" $volumes) (gt (len $volumes) 0)) }}
+      {{- fail "controller.volumes.extra must contain the node-journal volume at index 0" }}
+      {{- end }}
+      {{- $volume := index $volumes 0 }}
+      {{- if not (and (kindIs "map" $volume) (eq (toString (get $volume "name")) "node-journal")) }}
+      {{- fail "controller.volumes.extra[0] must be named node-journal" }}
+      {{- end }}
+      {{- $hostPath := get $volume "hostPath" }}
+      {{- if not (and (kindIs "map" $hostPath) (eq (toString (get $hostPath "type")) "Directory")) }}
+      {{- fail "controller.volumes.extra[0] node-journal must have hostPath.type Directory" }}
+      {{- end }}
+      {{- $path := get $hostPath "path" }}
+      {{- if not (kindIs "string" $path) }}
+      {{- fail "controller.volumes.extra[0].hostPath.path is required and must be a string" }}
+      {{- end }}
+      {{- $_ := required "controller.volumes.extra[0].hostPath.path is required" (trim $path) }}
+      loki.source.journal "node" {
+        path          = "/run/log/journal"
+        max_age       = "1h"
+        labels        = {
+          cluster   = {{ required "recovery.cluster is required" .Values.recovery.cluster | quote }},
+          component = "journal",
+          node_name = sys.env("NODE_NAME"),
+        }
+        relabel_rules = loki.relabel.node_journal.rules
+        forward_to    = [loki.write.local.receiver]
+      }
+
+      // The source labels every entry with job="loki.source.journal.node".
+      // Node system streams carry no workload identity (ADR 0006), so drop it.
+      loki.relabel "node_journal" {
+        forward_to = []
+        rule {
+          action = "labeldrop"
+          regex  = "job"
+        }
+      }
+
       loki.write "local" {
         endpoint {
-          url = "http://loki-gateway.recovery-dev.svc.cluster.local/loki/api/v1/push"
+          url = {{ required "recovery.lokiPushURL is required" .Values.recovery.lokiPushURL | quote }}
         }
       }
