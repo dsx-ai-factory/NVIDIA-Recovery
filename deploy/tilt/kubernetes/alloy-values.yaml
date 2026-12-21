@@ -101,8 +101,27 @@ alloy:
       // keeps in the container's ephemeral filesystem. A restarted or
       // replaced collector has no saved cursor and rereads journal entries
       // up to max_age old, so each restart can replay up to the last hour.
+      {{- /* Validate the journal volume before rendering the fixed container path. */}}
+      {{- $controller := default dict .Values.controller }}
+      {{- $volumes := get (default dict (get $controller "volumes")) "extra" }}
+      {{- if not (and (kindIs "slice" $volumes) (gt (len $volumes) 0)) }}
+      {{- fail "controller.volumes.extra must contain the node-journal volume at index 0" }}
+      {{- end }}
+      {{- $volume := index $volumes 0 }}
+      {{- if not (and (kindIs "map" $volume) (eq (toString (get $volume "name")) "node-journal")) }}
+      {{- fail "controller.volumes.extra[0] must be named node-journal" }}
+      {{- end }}
+      {{- $hostPath := get $volume "hostPath" }}
+      {{- if not (and (kindIs "map" $hostPath) (eq (toString (get $hostPath "type")) "Directory")) }}
+      {{- fail "controller.volumes.extra[0] node-journal must have hostPath.type Directory" }}
+      {{- end }}
+      {{- $path := get $hostPath "path" }}
+      {{- if not (kindIs "string" $path) }}
+      {{- fail "controller.volumes.extra[0].hostPath.path is required and must be a string" }}
+      {{- end }}
+      {{- $_ := required "controller.volumes.extra[0].hostPath.path is required" (trim $path) }}
       loki.source.journal "node" {
-        path          = {{ $hostPath := required "controller.volumes.extra[0].hostPath.path is required" (index .Values.controller.volumes.extra 0).hostPath.path }}"/run/log/journal"
+        path          = "/run/log/journal"
         max_age       = "1h"
         labels        = {
           cluster   = {{ required "recovery.cluster is required" .Values.recovery.cluster | quote }},

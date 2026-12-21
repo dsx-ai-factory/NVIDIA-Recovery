@@ -1069,6 +1069,24 @@ helm upgrade --install recovery-node-logs alloy --repo https://grafana.github.io
   --wait --timeout 5m
 ```
 
+The Recovery values own the `controller.volumes.extra` and
+`alloy.mounts.extra` lists. Use the indexed
+`--set-string 'controller.volumes.extra[0].hostPath.path=…'` override above
+to keep the other fields. Helm replaces lists supplied in another values
+file. To add a volume such as a CA bundle, copy the Recovery values or
+restate this full first entry in the override and keep the matching
+read-only mount when replacing `alloy.mounts.extra`:
+
+```yaml
+controller:
+  volumes:
+    extra:
+      - name: node-journal
+        hostPath:
+          type: Directory
+          path: /var/log/journal
+```
+
 Supply all three settings explicitly. An omitted or empty setting fails
 rendering with a "required" error. Pod-log and journal streams share one
 endpoint. These values configure no credentials, custom CA, or `tenant_id`,
@@ -1082,8 +1100,9 @@ adds `service_name` copied from the first matching label, here `component`, and
 collector. Neither field may be used as node or workload identity.
 
 On a target node, run `journalctl -k -n 1` to confirm that the journal
-contains kernel entries. Check the active files with `journalctl --header`,
-and check `Storage=` in the effective journald configuration. With
+contains kernel entries. Check the active files with `journalctl --header`
+and review `Storage=` with
+`systemd-analyze cat-config systemd/journald.conf`. With
 `Storage=auto`, the existence of `/var/log/journal` determines whether
 journald uses persistent storage. Set the host directory to the location
 actually in use. Both variants mount it read-only at `/run/log/journal`
