@@ -3,6 +3,7 @@
 
 {{- $listeners := include "api-gateway.listenerPorts" . | fromYaml -}}
 {{- $metricsPodPort := default .Values.metricsTelemetry.port $listeners.metrics -}}
+{{- $metricsTarget := include "api-gateway.metricsTargetPort" (dict "root" . "listeners" $listeners) -}}
 {{- include "api-gateway.validateListenerPorts" (dict "root" . "listeners" $listeners) }}
 {{- include "api-gateway.validate" . }}
 apiVersion: apps/v1
@@ -67,7 +68,7 @@ spec:
             - name: grpc-internal
               containerPort: {{ $listeners.grpcInternal }}
               protocol: TCP
-          {{- if and .Values.otel.enabled .Values.metricsTelemetry.enabled }}
+          {{- if and .Values.otel.enabled .Values.metricsTelemetry.enabled (eq $metricsTarget "metrics") }}
             - name: metrics
               containerPort: {{ $metricsPodPort }}
               protocol: TCP

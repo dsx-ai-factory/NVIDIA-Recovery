@@ -50,7 +50,8 @@ spec:
     port: {{ .Values.ports.grpc }}
     targetPort: {{ include "api-gateway.targetPort" (list .Values.internalService.targetPorts "grpc" "grpc-internal") }}
   {{- if and .Values.otel.enabled .Values.metricsTelemetry.enabled }}
+  {{- $listeners := include "api-gateway.listenerPorts" . | fromYaml }}
   - name: metrics
     port: {{ .Values.metricsTelemetry.port }}
-    targetPort: metrics
+    targetPort: {{ include "api-gateway.metricsTargetPort" (dict "root" . "listeners" $listeners) }}
   {{- end }}

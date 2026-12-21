@@ -87,9 +87,6 @@ metrics: {{ $metricsBindPort }}
   {{- $_ := set $active "ports.rest" $ports.rest -}}
   {{- $_ := set $active "ports.grpc" $ports.grpc -}}
 {{- end -}}
-{{- with $ports.metrics -}}
-  {{- $_ := set $active "metricsTelemetry.serverEndpoint" . -}}
-{{- end -}}
 {{- $seen := dict -}}
 {{- range $source, $port := $active -}}
   {{- $key := toString $port -}}
@@ -97,6 +94,35 @@ metrics: {{ $metricsBindPort }}
     {{- fail (printf "%s and %s both bind port %s" (get $seen $key) $source $key) -}}
   {{- end -}}
   {{- $_ := set $seen $key $source -}}
+{{- end -}}
+{{- with $ports.metrics -}}
+  {{- $other := get $seen (toString .) -}}
+  {{- if $other -}}
+    {{- $trustedPublic := and $.root.Values.auth.trustHeaderBasedIdentity (or (eq $other "ports.rest") (eq $other "ports.grpc")) -}}
+    {{- $host := regexReplaceAll ":[0-9]+$" $.root.Values.metricsTelemetry.serverEndpoint "" | trimAll "[]" | lower -}}
+    {{- $wildcard := or (eq $host "") (eq $host "0.0.0.0") (regexMatch "^[:0]+$" $host) -}}
+    {{- $loopback := eq $host "127.0.0.1" -}}
+    {{- $mappedOverlap := regexMatch "^(0{0,4}:){2,5}ffff:(127[.]0[.]0[.]1|7f00:0{0,3}1|0[.]0[.]0[.]0|0{1,4}:0{1,4})$" $host -}}
+    {{- if or (not $trustedPublic) $wildcard $loopback $mappedOverlap -}}
+      {{- fail (printf "metricsTelemetry.serverEndpoint and %s both bind port %v" $other .) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Use a numeric Service target when metrics share a port number with a gateway
+listener. Kubernetes keys container ports by number and protocol.
+*/}}
+{{- define "api-gateway.metricsTargetPort" -}}
+{{- $listeners := .listeners -}}
+{{- $port := int (default .root.Values.metricsTelemetry.port $listeners.metrics) -}}
+{{- $internal := or (eq $port (int $listeners.restInternal)) (eq $port (int $listeners.grpcInternal)) -}}
+{{- $public := and .root.Values.externalService.enabled (or (eq $port (int $listeners.rest)) (eq $port (int $listeners.grpc))) -}}
+{{- if or $internal $public -}}
+  {{- $port -}}
+{{- else -}}
+  {{- "metrics" -}}
 {{- end -}}
 {{- end -}}
 
