@@ -5,23 +5,22 @@ recovery:
   # NVIDIA Recovery's cluster identifier, used as the `cluster` label on node
   # journal streams; install-pod-logs.sh sets it to the Kind cluster's name.
   # Pod log streams do not carry it yet.
-  cluster: nvr-kubernetes-dev
-  # Loki push endpoint for both Pod and journal streams. The default is this
-  # profile's in-cluster gateway. The endpoint sends no X-Scope-OrgID header,
-  # so it must be a single-tenant Loki or a gateway that sets the tenant.
-  lokiPushURL: http://loki-gateway.recovery-dev.svc.cluster.local/loki/api/v1/push
+  cluster: null
+  # Loki push endpoint for both Pod and journal streams. Alloy sends no
+  # X-Scope-OrgID header, so use single-tenant Loki or a tenant-setting gateway.
+  lokiPushURL: null
 
 controller:
   type: daemonset
   volumes:
     extra:
-      # Kind nodes keep a volatile journal only. A host with a persistent
-      # journal uses /var/log/journal here, in the mount, and in `path` below.
+      # Set extra[0].hostPath.path to the directory journald uses on the host.
+      # The container always reads it at /run/log/journal.
       # Type Directory refuses to start rather than create a missing journal
       # directory, which would change journald's storage on Storage=auto hosts.
       - name: node-journal
         hostPath:
-          path: /run/log/journal
+          path: null
           type: Directory
 
 alloy:
@@ -103,7 +102,7 @@ alloy:
       // replaced collector has no saved cursor and rereads journal entries
       // up to max_age old, so each restart can replay up to the last hour.
       loki.source.journal "node" {
-        path          = "/run/log/journal"
+        path          = {{ $hostPath := required "controller.volumes.extra[0].hostPath.path is required" (index .Values.controller.volumes.extra 0).hostPath.path }}"/run/log/journal"
         max_age       = "1h"
         labels        = {
           cluster   = {{ required "recovery.cluster is required" .Values.recovery.cluster | quote }},
