@@ -21,9 +21,9 @@ system-log fixtures; ADR 0005's remaining evidence requirements stay active.
 > journald's syslog socket from a non-privileged Pod that drops all
 > capabilities, on the owned disposable Kind cluster only.
 > This remains unreconciled, with no successor ADR, against the rules below for
-> the exact-file syslog mount, bare-metal `logger`, and Slurm `NodeName`; the
-> [logging guide](../ops/loki-slurm-runai-logging.md#65-kubernetes-node-journal)
-> describes it in §6.5.
+> the exact-file syslog mount, bare-metal `logger`, and Slurm `NodeName`.
+> Evidence: [PR 132](https://github.com/dsx-ai-factory/NVIDIA-Recovery/pull/132)
+> and the [logging guide](../ops/loki-slurm-runai-logging.md#65-kubernetes-node-journal) §6.5.
 
 ## Context
 
