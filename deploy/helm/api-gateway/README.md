@@ -39,7 +39,9 @@ targets in trusted-header mode still point to the same-Pod proxy.
 Active listeners in the gateway Pod need distinct TCP addresses. In
 trusted-header mode, the public listeners bind to `127.0.0.1`. To share
 a port with one of them, configure a distinct numeric metrics address.
-A disabled public listener reserves no port.
+A disabled public listener reserves no port. The internal Service always
+publishes both `ports.rest` and `ports.grpc`, so these port numbers must
+differ even when the external Service is disabled.
 
 With OpenTelemetry and metrics enabled, give
 `metricsTelemetry.serverEndpoint` a TCP port between 1 and 65535. Replace

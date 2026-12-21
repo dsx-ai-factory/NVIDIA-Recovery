@@ -1,6 +1,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+{{- if eq (int .Values.ports.rest) (int .Values.ports.grpc) }}
+{{- fail "ports.rest and ports.grpc must differ because the internal Service publishes both TCP ports" }}
+{{- end }}
+
 ---
 {{ if .Values.externalService.enabled }}
 apiVersion: v1

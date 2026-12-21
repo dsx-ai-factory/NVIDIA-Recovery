@@ -225,6 +225,21 @@ class GatewayListenerPortsTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("metricsTelemetry.port", result.stderr)
 
+    def test_rest_and_grpc_service_ports_must_differ(self):
+        for external in (
+            {"enabled": False},
+            {"enabled": True, "targetPorts": {"rest": 8080, "grpc": 9090}},
+        ):
+            with self.subTest(external=external):
+                result = render(
+                    {
+                        "ports": {"rest": 18080, "grpc": 18080},
+                        "externalService": external,
+                    }
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("ports.rest and ports.grpc must differ", result.stderr)
+
     def test_inactive_listeners_do_not_reserve_ports(self):
         for otel, metrics in ((False, True), (True, False)):
             for endpoint in ("0.0.0.0:9091", "localhost"):
