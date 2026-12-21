@@ -74,8 +74,16 @@ restInternal: {{ include "api-gateway.listenerPort" (list $ports.restInternal .V
 grpcInternal: {{ include "api-gateway.listenerPort" (list $ports.grpcInternal .Values.internalService.targetPorts "grpc" 9091) }}
 {{- if and .Values.otel.enabled .Values.metricsTelemetry.enabled }}
   {{- $endpoint := .Values.metricsTelemetry.serverEndpoint }}
-  {{- $metricsBindPort := regexFind ":[0-9]+$" $endpoint | trimPrefix ":" | atoi }}
-  {{- $host := regexReplaceAll ":[^:]+$" $endpoint "" | trimAll "[]" | lower }}
+  {{- $portSuffix := regexFind ":[0-9]+$" $endpoint }}
+  {{- $endpointHost := trimSuffix $portSuffix $endpoint }}
+  {{- if or (eq $portSuffix "") (not (regexMatch `^([^\[\]:[:space:]]*|\[[^\[\][:space:]]+\])$` $endpointHost)) }}
+    {{- fail "metricsTelemetry.serverEndpoint must be a TCP listen address with a numeric port, such as :9092 or [::]:9092" }}
+  {{- end }}
+  {{- $metricsBindPort := trimPrefix ":" $portSuffix | atoi }}
+  {{- if or (lt $metricsBindPort 1) (gt $metricsBindPort 65535) }}
+    {{- fail "metricsTelemetry.serverEndpoint port must be between 1 and 65535" }}
+  {{- end }}
+  {{- $host := trimAll "[]" $endpointHost | lower }}
   {{- $ip := regexReplaceAll "%[^%]+$" $host "" }}
   {{- $mapped := regexReplaceAll "^(0{0,4}:){2,5}ffff:" $ip "" }}
   {{- $ipv4Loopback := regexMatch "^127([.][0-9]{1,3}){3}$" $mapped }}
@@ -86,9 +94,7 @@ grpcInternal: {{ include "api-gateway.listenerPort" (list $ports.grpcInternal .V
   {{- $numericAddress := or (regexMatch "^[0-9]{1,3}([.][0-9]{1,3}){3}$" $ip) (and (contains ":" $ip) (regexMatch "^[0-9a-f:.]+$" $ip)) }}
 metricsLocal: {{ or $ipv4Loopback $mappedLoopback $ipv6Loopback (eq (trimSuffix "." $host) "localhost") }}
 metricsDistinctFromPublic: {{ and $numericAddress (not $wildcard) (not $publicLoopback) }}
-  {{- if $metricsBindPort }}
 metrics: {{ $metricsBindPort }}
-  {{- end }}
 {{- end }}
 {{- end -}}
 
@@ -126,7 +132,7 @@ listener. Kubernetes keys container ports by number and protocol.
 */}}
 {{- define "api-gateway.metricsTargetPort" -}}
 {{- $listeners := .listeners -}}
-{{- $port := int (default .root.Values.metricsTelemetry.port $listeners.metrics) -}}
+{{- $port := int $listeners.metrics -}}
 {{- $internal := or (eq $port (int $listeners.restInternal)) (eq $port (int $listeners.grpcInternal)) -}}
 {{- $public := and .root.Values.externalService.enabled (or (eq $port (int $listeners.rest)) (eq $port (int $listeners.grpc))) -}}
 {{- if or $internal $public -}}

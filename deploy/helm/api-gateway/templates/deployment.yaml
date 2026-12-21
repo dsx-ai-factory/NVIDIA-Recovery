@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 {{- $listeners := include "api-gateway.listenerPorts" . | fromYaml -}}
-{{- $metricsPodPort := default .Values.metricsTelemetry.port $listeners.metrics -}}
+{{- $metricsPodPort := $listeners.metrics -}}
 {{- $metricsTarget := include "api-gateway.metricsTargetPort" (dict "root" . "listeners" $listeners) -}}
 {{- include "api-gateway.validateListenerPorts" (dict "root" . "listeners" $listeners) }}
 {{- include "api-gateway.validate" . }}

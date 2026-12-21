@@ -41,8 +41,11 @@ trusted-header mode, the public listeners bind to `127.0.0.1`. To share
 a port with one of them, configure a distinct numeric metrics address.
 A disabled public listener reserves no port.
 
-For example, set `metricsTelemetry.serverEndpoint: "[::]:19092"` to bind
-metrics on port `19092` in the Pod. Scrape annotations and the Service
+With OpenTelemetry and metrics enabled, give
+`metricsTelemetry.serverEndpoint` a TCP port between 1 and 65535. Replace
+any service name in the endpoint with its numeric port. For example,
+`metricsTelemetry.serverEndpoint: "[::]:19092"` binds metrics on port
+`19092` in the Pod. Scrape annotations and the Service
 target follow that port. `metricsTelemetry.port` sets the Service port that
 clients use and must differ from the Service's REST and gRPC ports. An
 endpoint on loopback or `localhost` is Pod-local, so the chart omits the

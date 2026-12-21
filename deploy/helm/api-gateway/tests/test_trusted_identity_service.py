@@ -110,7 +110,13 @@ class GatewayListenerPortsTest(unittest.TestCase):
 
     def test_metrics_routes_follow_bind_port_without_changing_service_port(self):
         """Service clients and Pod scrapers reach the same process listener."""
-        for endpoint in ("0.0.0.0:19092", "[::]:19092", ":19092"):
+        for endpoint, bind_port in (
+            ("0.0.0.0:19092", 19092),
+            ("[::]:19092", 19092),
+            (":19092", 19092),
+            (":1", 1),
+            ("gateway.example.test:65535", 65535),
+        ):
             with self.subTest(endpoint=endpoint):
                 result = render(
                     {
@@ -131,8 +137,21 @@ class GatewayListenerPortsTest(unittest.TestCase):
 
                 self.assertEqual(env["HEIMDALL_METRICS_TELEMETRY_SERVER_ENDPOINT"], endpoint)
                 self.assertEqual(service_port["port"], 9092)
-                self.assertEqual(ports[service_port["targetPort"]], 19092)
-                self.assertEqual(pod["metadata"]["annotations"]["prometheus.io/port"], "19092")
+                self.assertEqual(ports[service_port["targetPort"]], bind_port)
+                self.assertEqual(pod["metadata"]["annotations"]["prometheus.io/port"], str(bind_port))
+
+    def test_rejects_invalid_active_metrics_endpoints(self):
+        """An invalid process bind must stop rendering before creating metrics routes."""
+        for endpoint in ("0.0.0.0", "localhost:", ":http", "::1:19092", ":0", ":65536"):
+            with self.subTest(endpoint=endpoint):
+                result = render(
+                    {
+                        "otel": {"enabled": True},
+                        "metricsTelemetry": {"enabled": True, "serverEndpoint": endpoint},
+                    }
+                )
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("metricsTelemetry.serverEndpoint", result.stderr)
 
     def test_trusted_gateway_can_share_public_port_on_distinct_addresses(self):
         values = {
@@ -207,14 +226,18 @@ class GatewayListenerPortsTest(unittest.TestCase):
                 self.assertIn("metricsTelemetry.port", result.stderr)
 
     def test_inactive_listeners_do_not_reserve_ports(self):
-        result = render(
-            {
-                "ports": {"grpc": 9091},
-                "externalService": {"enabled": False},
-                "metricsTelemetry": {"enabled": True, "serverEndpoint": "0.0.0.0:9091"},
-            }
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
+        for otel, metrics in ((False, True), (True, False)):
+            for endpoint in ("0.0.0.0:9091", "localhost"):
+                with self.subTest(otel=otel, metrics=metrics, endpoint=endpoint):
+                    result = render(
+                        {
+                            "ports": {"grpc": 9091},
+                            "externalService": {"enabled": False},
+                            "otel": {"enabled": otel},
+                            "metricsTelemetry": {"enabled": metrics, "serverEndpoint": endpoint},
+                        }
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
 
 
 class TrustedIdentityServiceTest(unittest.TestCase):
