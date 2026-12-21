@@ -1,10 +1,31 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# NVIDIA Recovery's cluster identifier, used as the `cluster` label on node
+# journal streams; install-pod-logs.sh sets it to the Kind cluster's name.
+# Pod log streams do not carry it yet.
+recovery:
+  cluster: nvr-kubernetes-dev
+
 controller:
   type: daemonset
+  volumes:
+    extra:
+      # Kind nodes keep a volatile journal only. A host with a persistent
+      # journal uses /var/log/journal here, in the mount, and in `path` below.
+      # Type Directory refuses to start rather than create a missing journal
+      # directory, which would change journald's storage on Storage=auto hosts.
+      - name: node-journal
+        hostPath:
+          path: /run/log/journal
+          type: Directory
 
 alloy:
+  mounts:
+    extra:
+      - name: node-journal
+        mountPath: /run/log/journal
+        readOnly: true
   extraEnv:
     - name: NODE_NAME
       valueFrom:
@@ -14,7 +35,7 @@ alloy:
     create: true
     content: |
       // Each DaemonSet Pod tails only enrolled Pods on its own node through
-      // the Kubernetes API, so collection needs no host log mounts.
+      // the Kubernetes API, so Pod collection needs no host log mounts.
       discovery.kubernetes "pods" {
         role = "pod"
         selectors {
@@ -64,6 +85,39 @@ alloy:
           values = { appName = "kubernetes-app-log" }
         }
         forward_to = [loki.write.local.receiver]
+      }
+
+      // Each DaemonSet Pod reads its own node's journal through the read-only
+      // mount. An explicit path opens that directory's journal files directly,
+      // so the container needs no host machine-id. Alloy keeps MESSAGE as the
+      // line and __REALTIME_TIMESTAMP as the entry time, and parses nothing,
+      // so message content cannot set labels. The node's name comes from the
+      // downward API, never from the journal or the collector's hostname.
+      //
+      // Read positions live under Alloy's storage path, which this profile
+      // keeps in the container's ephemeral filesystem. A restarted or
+      // replaced collector has no saved cursor and rereads journal entries
+      // up to max_age old, so each restart can replay up to the last hour.
+      loki.source.journal "node" {
+        path          = "/run/log/journal"
+        max_age       = "1h"
+        labels        = {
+          cluster   = {{ required "recovery.cluster is required" .Values.recovery.cluster | quote }},
+          component = "journal",
+          node_name = sys.env("NODE_NAME"),
+        }
+        relabel_rules = loki.relabel.node_journal.rules
+        forward_to    = [loki.write.local.receiver]
+      }
+
+      // The source labels every entry with job="loki.source.journal.node".
+      // Node system streams carry no workload identity (ADR 0006), so drop it.
+      loki.relabel "node_journal" {
+        forward_to = []
+        rule {
+          action = "labeldrop"
+          regex  = "job"
+        }
       }
 
       loki.write "local" {

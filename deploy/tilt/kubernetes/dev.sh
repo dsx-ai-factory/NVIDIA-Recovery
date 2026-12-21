@@ -34,6 +34,8 @@ case "${1:-}" in
     else
       rm -f "$state/owned"
       create_status=0
+      # Keep this node image's tag in step with INJECTOR_IMAGE in
+      # tests/e2e_harness/node_journal.py, which must match the node's journald.
       kind create cluster --name "$KUBERNETES_DEV_CLUSTER" \
         --kubeconfig "$KUBECONFIG" --image kindest/node:v1.35.0 \
         --config "${KUBERNETES_DEV_KIND_CONFIG:-$script_dir/kind.yaml}" --wait 180s \
