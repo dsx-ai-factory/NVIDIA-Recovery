@@ -1052,43 +1052,47 @@ label yet, so a cluster-scoped selector does not find them.
 
 **Direct install.** The supported combination is the upstream `grafana/alloy`
 chart `1.10.1` (Alloy v1.17.1) with the
-[Recovery values file](../../deploy/tilt/kubernetes/alloy-values.yaml). Set
-the cluster identifier and Loki push endpoint explicitly; the chart renders
-both into the configuration:
+[Recovery values file](../../deploy/tilt/kubernetes/alloy-values.yaml). The
+`-f` path is relative to the repository root. The namespace is an example.
+Choose a release name distinct from other Alloy releases because cluster-scoped
+RBAC names follow the release name. Avoid running this release on the same
+nodes as another Recovery node-log collector, since each journal entry would
+be pushed twice.
 
 ```bash
-helm upgrade --install alloy alloy --repo https://grafana.github.io/helm-charts \
+helm upgrade --install recovery-node-logs alloy --repo https://grafana.github.io/helm-charts \
   --version 1.10.1 --namespace recovery-telemetry --create-namespace \
   -f deploy/tilt/kubernetes/alloy-values.yaml \
   --set-string recovery.cluster=site-a \
   --set-string recovery.lokiPushURL=https://loki.example.com/loki/api/v1/push \
+  --set-string 'controller.volumes.extra[0].hostPath.path=/var/log/journal' \
   --wait --timeout 5m
 ```
 
-`recovery.lokiPushURL` defaults to the development profile's in-cluster
-gateway. Explicitly clearing either `recovery.cluster` or
-`recovery.lokiPushURL` fails rendering with a "required" error. Both Pod-log and journal streams use this
-one endpoint. The values set no `tenant_id`, so Alloy sends no
-`X-Scope-OrgID` header. The endpoint must be a single-tenant Loki
-(`auth_enabled: false`) or a gateway that sets the tenant itself. A
-multi-tenant Loki without such a gateway needs `tenant_id` or that header in
-`loki.write`, which these values do not provide. Other release settings, such
-as the namespace, the enrolled-Pod selector, Kind's volatile `/run/log/journal`
-mount, root user, and ephemeral positions, are unchanged. Only that
-development-profile shape is qualified; the persistent-journal, non-root, and
-file-only variants below are not.
+Supply all three settings explicitly. An omitted or empty setting fails
+rendering with a "required" error. Pod-log and journal streams share one
+endpoint. These values configure no credentials, custom CA, or `tenant_id`,
+so Alloy sends no `X-Scope-OrgID` header. Use single-tenant Loki
+(`auth_enabled: false`) or a gateway that sets the tenant. Do not embed
+credentials in the URL because Helm renders it into a plain-text ConfigMap.
 
 Loki may return its own fields with a stream. With default limits, Loki 3.7
 adds `service_name` copied from the first matching label, here `component`, and
 `detected_level` from level detection. These come from the backend, not the
 collector. Neither field may be used as node or workload identity.
 
-Choose the mounted directory and `path` from the host's journald storage:
+On a target node, run `journalctl -k -n 1` to confirm that the journal
+contains kernel entries. Check the active files with `journalctl --header`,
+and check `Storage=` in the effective journald configuration. With
+`Storage=auto`, the existence of `/var/log/journal` determines whether
+journald uses persistent storage. Set the host directory to the location
+actually in use. Both variants mount it read-only at `/run/log/journal`
+inside Alloy, where the journal source reads it.
 
-| Host journal | hostPath, mounted read-only at the same path | `path` |
+| Host journal | `controller.volumes.extra[0].hostPath.path` | Verification |
 | --- | --- | --- |
-| Volatile (`Storage=volatile`, or `auto` without `/var/log/journal`), including Kind | `/run/log/journal`, `type: Directory` | `/run/log/journal` |
-| Persistent (`/var/log/journal` exists) | `/var/log/journal`, `type: Directory` | `/var/log/journal` |
+| Volatile journal, including Kind | `/run/log/journal` | Live in Kind |
+| Persistent journal | `/var/log/journal` | Helm render only |
 
 An explicit `path` opens that directory's journal files, including the
 machine-ID subdirectory. The container therefore needs no host
