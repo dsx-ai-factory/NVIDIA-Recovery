@@ -8,7 +8,7 @@ dependencies = []
 [dependency-groups]
 dev = [
     "pre-commit==4.7.0",
-    "ruff==0.17.7",
+    "ruff==0.17.8",
 ]
 e2e = [
     "httpx==0.29.0",
