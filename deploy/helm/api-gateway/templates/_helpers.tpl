@@ -73,7 +73,19 @@ grpc: {{ include "api-gateway.listenerPort" (list $ports.grpc $publicTargets "gr
 restInternal: {{ include "api-gateway.listenerPort" (list $ports.restInternal .Values.internalService.targetPorts "rest" 8081) }}
 grpcInternal: {{ include "api-gateway.listenerPort" (list $ports.grpcInternal .Values.internalService.targetPorts "grpc" 9091) }}
 {{- if and .Values.otel.enabled .Values.metricsTelemetry.enabled }}
-  {{- $metricsBindPort := regexFind ":[0-9]+$" .Values.metricsTelemetry.serverEndpoint | trimPrefix ":" | atoi }}
+  {{- $endpoint := .Values.metricsTelemetry.serverEndpoint }}
+  {{- $metricsBindPort := regexFind ":[0-9]+$" $endpoint | trimPrefix ":" | atoi }}
+  {{- $host := regexReplaceAll ":[^:]+$" $endpoint "" | trimAll "[]" | lower }}
+  {{- $ip := regexReplaceAll "%[^%]+$" $host "" }}
+  {{- $mapped := regexReplaceAll "^(0{0,4}:){2,5}ffff:" $ip "" }}
+  {{- $ipv4Loopback := regexMatch "^127([.][0-9]{1,3}){3}$" $mapped }}
+  {{- $mappedLoopback := and (ne $mapped $ip) (regexMatch "^7f[0-9a-f]{2}:[0-9a-f]{1,4}$" $mapped) }}
+  {{- $ipv6Loopback := regexMatch "^[:0]+1$" $ip }}
+  {{- $wildcard := or (eq $mapped "0.0.0.0") (regexMatch "^[:0]+$" $mapped) }}
+  {{- $publicLoopback := or (eq $mapped "127.0.0.1") (and (ne $mapped $ip) (regexMatch "^7f00:0{0,3}1$" $mapped)) }}
+  {{- $numericAddress := or (regexMatch "^[0-9]{1,3}([.][0-9]{1,3}){3}$" $ip) (and (contains ":" $ip) (regexMatch "^[0-9a-f:.]+$" $ip)) }}
+metricsLocal: {{ or $ipv4Loopback $mappedLoopback $ipv6Loopback (eq (trimSuffix "." $host) "localhost") }}
+metricsDistinctFromPublic: {{ and $numericAddress (not $wildcard) (not $publicLoopback) }}
   {{- if $metricsBindPort }}
 metrics: {{ $metricsBindPort }}
   {{- end }}
@@ -99,12 +111,10 @@ metrics: {{ $metricsBindPort }}
   {{- $other := get $seen (toString .) -}}
   {{- if $other -}}
     {{- $trustedPublic := and $.root.Values.auth.trustHeaderBasedIdentity (or (eq $other "ports.rest") (eq $other "ports.grpc")) -}}
-    {{- $host := regexReplaceAll ":[0-9]+$" $.root.Values.metricsTelemetry.serverEndpoint "" | trimAll "[]" | lower -}}
-    {{- $wildcard := or (eq $host "") (eq $host "0.0.0.0") (regexMatch "^[:0]+$" $host) -}}
-    {{- $loopback := eq $host "127.0.0.1" -}}
-    {{- $mappedOverlap := regexMatch "^(0{0,4}:){2,5}ffff:(127[.]0[.]0[.]1|7f00:0{0,3}1|0[.]0[.]0[.]0|0{1,4}:0{1,4})$" $host -}}
-    {{- if or (not $trustedPublic) $wildcard $loopback $mappedOverlap -}}
+    {{- if not $trustedPublic -}}
       {{- fail (printf "metricsTelemetry.serverEndpoint and %s both bind port %v" $other .) -}}
+    {{- else if not $ports.metricsDistinctFromPublic -}}
+      {{- fail (printf "metricsTelemetry.serverEndpoint must use a distinct numeric address to share bind port %v with %s" . $other) -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}

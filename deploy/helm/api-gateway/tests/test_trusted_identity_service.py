@@ -141,20 +141,32 @@ class GatewayListenerPortsTest(unittest.TestCase):
             "otel": {"enabled": True},
             "metricsTelemetry": {"enabled": True, "port": 9092},
         }
-        for endpoint in ("127.0.0.2:8080", "[::1]:8080"):
+        endpoints = (
+            ("127.0.0.2:8080", True),
+            ("[::1]:8080", True),
+            ("[::ffff:7f00:2]:8080", True),
+            ("192.0.2.10:8080", False),
+        )
+        for endpoint, pod_local in endpoints:
             with self.subTest(endpoint=endpoint):
                 values["metricsTelemetry"]["serverEndpoint"] = endpoint
                 result = render(values)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 resources = [r for r in yaml.safe_load_all(result.stdout) if r]
                 gateway = gateway_container(resources)
+                pod = next(r["spec"]["template"] for r in resources if r["kind"] == "Deployment")
                 service = next(
                     r for r in resources if r["kind"] == "Service" and r["metadata"]["name"].endswith("-internal")
                 )
-                metrics = next(p for p in service["spec"]["ports"] if p["name"] == "metrics")
+                metrics = next((p for p in service["spec"]["ports"] if p["name"] == "metrics"), None)
                 ports = [p["containerPort"] for p in gateway["ports"]]
                 self.assertEqual(len(ports), len(set(ports)))
-                self.assertEqual((metrics["port"], metrics["targetPort"]), (9092, 8080))
+                self.assertEqual(pod["metadata"].get("annotations", {}).get("prometheus.io/port"),
+                                 None if pod_local else "8080")
+                if pod_local:
+                    self.assertIsNone(metrics)
+                else:
+                    self.assertEqual((metrics["port"], metrics["targetPort"]), (9092, 8080))
 
     def test_trusted_gateway_still_rejects_overlapping_metrics_addresses(self):
         endpoints = (
@@ -165,6 +177,8 @@ class GatewayListenerPortsTest(unittest.TestCase):
             "[::ffff:7f00:1]:8080",
             "[0:0:0:0:0:ffff:127.0.0.1]:8080",
             "[::ffff:0:0]:8080",
+            "localhost:8080",
+            "metrics.example.test:8080",
         )
         for endpoint in endpoints:
             with self.subTest(endpoint=endpoint):
@@ -178,6 +192,19 @@ class GatewayListenerPortsTest(unittest.TestCase):
                 )
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("bind port", result.stderr)
+
+    def test_metrics_service_port_cannot_overlap_other_service_ports(self):
+        """Kubernetes identifies TCP Service ports by their published number."""
+        for shared in (8080, 9090):
+            with self.subTest(service_port=shared):
+                result = render(
+                    {
+                        "otel": {"enabled": True},
+                        "metricsTelemetry": {"enabled": True, "port": shared, "serverEndpoint": ":19092"},
+                    }
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("metricsTelemetry.port", result.stderr)
 
     def test_inactive_listeners_do_not_reserve_ports(self):
         result = render(

@@ -37,14 +37,16 @@ use the named target and move the listener with `ports.grpc`. Public
 targets in trusted-header mode still point to the same-Pod proxy.
 
 Active listeners in the gateway Pod need distinct TCP addresses. In
-trusted-header mode, the public listeners bind to `127.0.0.1`. A metrics
-listener bound to a different address can use the same port. A disabled
-public listener reserves no port.
+trusted-header mode, the public listeners bind to `127.0.0.1`. To share
+a port with one of them, configure a distinct numeric metrics address.
+A disabled public listener reserves no port.
 
 For example, set `metricsTelemetry.serverEndpoint: "[::]:19092"` to bind
 metrics on port `19092` in the Pod. Scrape annotations and the Service
 target follow that port. `metricsTelemetry.port` sets the Service port that
-clients use.
+clients use and must differ from the Service's REST and gRPC ports. An
+endpoint on loopback or `localhost` is Pod-local, so the chart omits the
+metrics Service port and scrape annotations for it.
 
 ## Audit Trail API and event ingestion
 

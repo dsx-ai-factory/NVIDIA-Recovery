@@ -51,7 +51,13 @@ spec:
     targetPort: {{ include "api-gateway.targetPort" (list .Values.internalService.targetPorts "grpc" "grpc-internal") }}
   {{- if and .Values.otel.enabled .Values.metricsTelemetry.enabled }}
   {{- $listeners := include "api-gateway.listenerPorts" . | fromYaml }}
+  {{- if not $listeners.metricsLocal }}
+  {{- $servicePort := int .Values.metricsTelemetry.port }}
+  {{- if or (eq $servicePort (int .Values.ports.rest)) (eq $servicePort (int .Values.ports.grpc)) }}
+    {{- fail "metricsTelemetry.port must differ from the internal Service REST and gRPC ports" }}
+  {{- end }}
   - name: metrics
-    port: {{ .Values.metricsTelemetry.port }}
+    port: {{ $servicePort }}
     targetPort: {{ include "api-gateway.metricsTargetPort" (dict "root" . "listeners" $listeners) }}
+  {{- end }}
   {{- end }}

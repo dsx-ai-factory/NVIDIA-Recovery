@@ -20,7 +20,7 @@ spec:
       {{- include "api-gateway.selectorLabels" . | nindent 6 }}
   template:
     metadata:
-      {{- if and .Values.otel.enabled .Values.metricsTelemetry.enabled }}
+      {{- if and .Values.otel.enabled .Values.metricsTelemetry.enabled (not $listeners.metricsLocal) }}
       annotations:
         prometheus.io/port: {{ $metricsPodPort | quote }}
         prometheus.io/path: "/metrics"
