@@ -1,11 +1,15 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# NVIDIA Recovery's cluster identifier, used as the `cluster` label on node
-# journal streams; install-pod-logs.sh sets it to the Kind cluster's name.
-# Pod log streams do not carry it yet.
 recovery:
+  # NVIDIA Recovery's cluster identifier, used as the `cluster` label on node
+  # journal streams; install-pod-logs.sh sets it to the Kind cluster's name.
+  # Pod log streams do not carry it yet.
   cluster: nvr-kubernetes-dev
+  # Loki push endpoint for both Pod and journal streams. The default is this
+  # profile's in-cluster gateway. The endpoint sends no X-Scope-OrgID header,
+  # so it must be a single-tenant Loki or a gateway that sets the tenant.
+  lokiPushURL: http://loki-gateway.recovery-dev.svc.cluster.local/loki/api/v1/push
 
 controller:
   type: daemonset
@@ -122,6 +126,6 @@ alloy:
 
       loki.write "local" {
         endpoint {
-          url = "http://loki-gateway.recovery-dev.svc.cluster.local/loki/api/v1/push"
+          url = {{ required "recovery.lokiPushURL is required" .Values.recovery.lokiPushURL | quote }}
         }
       }

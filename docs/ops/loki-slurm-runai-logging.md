@@ -1050,6 +1050,34 @@ configuration. Only journal streams carry `cluster` so far. The profile's
 Kubernetes Pod-log streams (`appName="kubernetes-app-log"`) have no `cluster`
 label yet, so a cluster-scoped selector does not find them.
 
+**Direct install.** The supported combination is the upstream `grafana/alloy`
+chart `1.10.1` (Alloy v1.17.1) with the
+[Recovery values file](../../deploy/tilt/kubernetes/alloy-values.yaml). Set
+the cluster identifier and Loki push endpoint explicitly; the chart renders
+both into the configuration:
+
+```bash
+helm upgrade --install alloy alloy --repo https://grafana.github.io/helm-charts \
+  --version 1.10.1 --namespace recovery-telemetry --create-namespace \
+  -f deploy/tilt/kubernetes/alloy-values.yaml \
+  --set-string recovery.cluster=site-a \
+  --set-string recovery.lokiPushURL=https://loki.example.com/loki/api/v1/push \
+  --wait --timeout 5m
+```
+
+`recovery.lokiPushURL` defaults to the development profile's in-cluster
+gateway. Explicitly clearing either `recovery.cluster` or
+`recovery.lokiPushURL` fails rendering with a "required" error. Both Pod-log and journal streams use this
+one endpoint. The values set no `tenant_id`, so Alloy sends no
+`X-Scope-OrgID` header. The endpoint must be a single-tenant Loki
+(`auth_enabled: false`) or a gateway that sets the tenant itself. A
+multi-tenant Loki without such a gateway needs `tenant_id` or that header in
+`loki.write`, which these values do not provide. Other release settings, such
+as the namespace, the enrolled-Pod selector, Kind's volatile `/run/log/journal`
+mount, root user, and ephemeral positions, are unchanged. Only that
+development-profile shape is qualified; the persistent-journal, non-root, and
+file-only variants below are not.
+
 Loki may return its own fields with a stream. With default limits, Loki 3.7
 adds `service_name` copied from the first matching label, here `component`, and
 `detected_level` from level detection. These come from the backend, not the
