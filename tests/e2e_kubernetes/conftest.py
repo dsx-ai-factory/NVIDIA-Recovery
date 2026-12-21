@@ -13,15 +13,30 @@ from typing import Any
 
 import pytest
 from e2e_harness.advice_operator import AdviceOperatorServices
+from e2e_harness.kubernetes import ClusterNotOwned, OwnedCluster, owned_cluster_from_environment
+from e2e_harness.recovery_client import LogsApi, traced_http
+from recovery_libs.testing.kubernetes import port_forward
 from recovery_libs.testing.launch.jobs import Job, JobSpec
 from recovery_libs.testing.launch.kubernetes import KubectlJobSetClient
 from recovery_libs.testing.launch.launcher import Launcher, launcher_named
+
+LOG_SERVICE = ("recovery-dev", "loki-gateway", 80)
+"""The namespace, Service, and port of the profile's Loki, which every profile deploys."""
 
 pytest_plugins = [
     "recovery_libs.testing.launch.pytest_plugin",
     "recovery_libs.testing.scenario_plugin",
     "recovery_libs.testing.trace_export",
 ]
+
+
+@pytest.fixture(scope="session")
+def owned_cluster() -> OwnedCluster:
+    """The verified owned development cluster; every scenario's Kubernetes access goes through it."""
+    try:
+        return owned_cluster_from_environment()
+    except ClusterNotOwned as error:
+        raise pytest.UsageError(f"{error}; run through deploy/tilt/kubernetes/dev.sh test") from error
 
 
 class DiagnosticLauncher:
@@ -76,6 +91,17 @@ def launcher(pytestconfig: pytest.Config, tmp_path: Path) -> Iterator[Launcher]:
             errors.append(error)
     if errors:
         raise ExceptionGroup("owned Kubernetes workload cleanup failed", errors)
+
+
+@pytest.fixture
+def collected_logs(owned_cluster: OwnedCluster) -> Iterator[LogsApi]:
+    """Read the profile's Loki through a loopback port-forward, for tests that need no recovery stack."""
+    namespace, service, port = LOG_SERVICE
+    with (
+        port_forward(namespace=namespace, service=service, port=port, kubeconfig=str(owned_cluster.kubeconfig)) as url,
+        traced_http(url, timeout=30.0) as http,
+    ):
+        yield LogsApi(http, backend="loki")
 
 
 @pytest.fixture
