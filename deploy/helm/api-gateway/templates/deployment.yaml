@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 {{- $listeners := include "api-gateway.listenerPorts" . | fromYaml -}}
+{{- $metricsPodPort := default .Values.metricsTelemetry.port $listeners.metrics -}}
 {{- include "api-gateway.validateListenerPorts" (dict "root" . "listeners" $listeners) }}
 {{- include "api-gateway.validate" . }}
 apiVersion: apps/v1
@@ -20,7 +21,7 @@ spec:
     metadata:
       {{- if and .Values.otel.enabled .Values.metricsTelemetry.enabled }}
       annotations:
-        prometheus.io/port: "{{ .Values.metricsTelemetry.port }}"
+        prometheus.io/port: {{ $metricsPodPort | quote }}
         prometheus.io/path: "/metrics"
         prometheus.io/scrape: "true"
       {{- end }}
@@ -68,7 +69,7 @@ spec:
               protocol: TCP
           {{- if and .Values.otel.enabled .Values.metricsTelemetry.enabled }}
             - name: metrics
-              containerPort: {{ .Values.metricsTelemetry.port }}
+              containerPort: {{ $metricsPodPort }}
               protocol: TCP
           {{- end }}
           env:

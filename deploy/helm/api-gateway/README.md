@@ -42,6 +42,11 @@ metrics bind port in `metricsTelemetry.serverEndpoint` when metrics and
 OpenTelemetry are both enabled. A disabled public listener reserves no
 port.
 
+For example, set `metricsTelemetry.serverEndpoint: "[::]:19092"` to bind
+metrics on port `19092` in the Pod. Scrape annotations and the named Service
+target follow that port. `metricsTelemetry.port` sets the Service port that
+clients use.
+
 ## Audit Trail API and event ingestion
 
 The public gRPC Service exposes `heimdall.v1.AuditService/CreateAuditEvents`,

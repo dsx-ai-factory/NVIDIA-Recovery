@@ -72,6 +72,12 @@ rest: {{ include "api-gateway.listenerPort" (list $ports.rest $publicTargets "re
 grpc: {{ include "api-gateway.listenerPort" (list $ports.grpc $publicTargets "grpc" 9090) }}
 restInternal: {{ include "api-gateway.listenerPort" (list $ports.restInternal .Values.internalService.targetPorts "rest" 8081) }}
 grpcInternal: {{ include "api-gateway.listenerPort" (list $ports.grpcInternal .Values.internalService.targetPorts "grpc" 9091) }}
+{{- if and .Values.otel.enabled .Values.metricsTelemetry.enabled }}
+  {{- $metricsBindPort := regexFind ":[0-9]+$" .Values.metricsTelemetry.serverEndpoint | trimPrefix ":" | atoi }}
+  {{- if $metricsBindPort }}
+metrics: {{ $metricsBindPort }}
+  {{- end }}
+{{- end }}
 {{- end -}}
 
 {{- define "api-gateway.validateListenerPorts" -}}
@@ -81,13 +87,8 @@ grpcInternal: {{ include "api-gateway.listenerPort" (list $ports.grpcInternal .V
   {{- $_ := set $active "ports.rest" $ports.rest -}}
   {{- $_ := set $active "ports.grpc" $ports.grpc -}}
 {{- end -}}
-{{- with .root.Values }}
-  {{- if and .otel.enabled .metricsTelemetry.enabled -}}
-    {{- $metricsPort := last (splitList ":" .metricsTelemetry.serverEndpoint) -}}
-    {{- if regexMatch "^[0-9]+$" $metricsPort -}}
-      {{- $_ := set $active "metricsTelemetry.serverEndpoint" (atoi $metricsPort) -}}
-    {{- end -}}
-  {{- end -}}
+{{- with $ports.metrics -}}
+  {{- $_ := set $active "metricsTelemetry.serverEndpoint" . -}}
 {{- end -}}
 {{- $seen := dict -}}
 {{- range $source, $port := $active -}}

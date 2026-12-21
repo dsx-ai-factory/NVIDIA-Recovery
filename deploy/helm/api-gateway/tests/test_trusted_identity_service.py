@@ -108,6 +108,32 @@ class GatewayListenerPortsTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn("bind port", result.stderr)
 
+    def test_metrics_routes_follow_bind_port_without_changing_service_port(self):
+        """Service clients and Pod scrapers reach the same process listener."""
+        for endpoint in ("0.0.0.0:19092", "[::]:19092", ":19092"):
+            with self.subTest(endpoint=endpoint):
+                result = render(
+                    {
+                        "otel": {"enabled": True},
+                        "metricsTelemetry": {"enabled": True, "port": 9092, "serverEndpoint": endpoint},
+                    }
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                resources = [r for r in yaml.safe_load_all(result.stdout) if r]
+                pod = next(r["spec"]["template"] for r in resources if r["kind"] == "Deployment")
+                service = next(
+                    r for r in resources if r["kind"] == "Service" and r["metadata"]["name"].endswith("-internal")
+                )
+                service_port = next(p for p in service["spec"]["ports"] if p["name"] == "metrics")
+                gateway = gateway_container(resources)
+                ports = {p["name"]: p["containerPort"] for p in gateway["ports"]}
+                env = {e["name"]: e.get("value") for e in gateway["env"]}
+
+                self.assertEqual(env["HEIMDALL_METRICS_TELEMETRY_SERVER_ENDPOINT"], endpoint)
+                self.assertEqual(service_port["port"], 9092)
+                self.assertEqual(ports[service_port["targetPort"]], 19092)
+                self.assertEqual(pod["metadata"]["annotations"]["prometheus.io/port"], "19092")
+
     def test_inactive_listeners_do_not_reserve_ports(self):
         result = render(
             {
