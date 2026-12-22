@@ -66,9 +66,6 @@ _REQUEUE_FENCE_REASONS = {
     AdviceReconciliationReason.UNSUPPORTED_RECOMMENDATION.value,
 }
 
-SCHEMA_UPGRADE_LOCK_NAME = "heimdall_mysql_schema_upgrade_lock"
-SCHEMA_UPGRADE_TIMEOUT_SECS = 5
-SCHEMA_UPGRADE_WAIT_INTERVAL_SECS = 5
 # Maximum number of jobs to fetch in a single batch query.
 # This limit prevents excessive memory usage and protects against malicious/accidental
 # large requests while still supporting typical node analysis use cases (20-30 jobs).

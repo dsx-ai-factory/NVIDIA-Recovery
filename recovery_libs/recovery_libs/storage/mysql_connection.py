@@ -6,9 +6,8 @@ import hashlib
 import logging
 import os
 from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from io import StringIO
-from time import monotonic
 from typing import Any
 
 from alembic import command
@@ -20,8 +19,6 @@ from recovery_libs.storage.base import RecoveryStorageException
 
 logger = logging.getLogger(__name__)
 
-# Older replicas use only the server lock. Keep this lock for upgrades while those replicas can still start.
-LEGACY_SCHEMA_UPGRADE_LOCK_NAME = "heimdall_mysql_schema_upgrade_lock"
 # Allow time for Job Manager to start before the first liveness probe.
 SCHEMA_UPGRADE_LOCK_TIMEOUT_SECS = 60
 VERSION_TABLE = "alembic_version"
@@ -162,13 +159,10 @@ class MySQLConnection:
 
         alembic_cfg.attributes["configure_logger"] = False
 
-        with (
-            self.engine.connect() as conn,
-            self._locked_revisions(conn, alembic_cfg, output_buffer, schema_upgrade) as (
-                current_revision,
-                head_revision,
-            ),
-        ):
+        with self._locked_connection() as conn:
+            alembic_cfg.attributes["connection"] = conn
+            current_revision, head_revision = self._database_revisions(conn, alembic_cfg, output_buffer)
+
             # Alembic adds "(head)" to the latest revision. Check whether the output contains the current revision.
             if current_revision and current_revision in head_revision:
                 logger.info(
@@ -191,15 +185,13 @@ class MySQLConnection:
 
         return self.ready()
 
-    def _database_revisions(
-        self, conn: Connection, alembic_cfg: Config, output_buffer: StringIO, *, validate_unversioned: bool = True
-    ) -> tuple[str, str]:
+    def _database_revisions(self, conn: Connection, alembic_cfg: Config, output_buffer: StringIO) -> tuple[str, str]:
         """Check the Alembic revisions without changing the database."""
         table_names = set(inspect(conn).get_table_names())
         managed_tables = sorted(MANAGED_TABLES.intersection(table_names))
         has_version_table = VERSION_TABLE in table_names
 
-        if validate_unversioned and not has_version_table and managed_tables:
+        if not has_version_table and managed_tables:
             raise RecoveryStorageException(
                 f"{FRESH_DATABASE_REQUIRED} Found managed tables without {VERSION_TABLE}: {', '.join(managed_tables)}."
             )
@@ -219,7 +211,7 @@ class MySQLConnection:
         except Exception as exc:
             raise RecoveryStorageException(f"{FRESH_DATABASE_REQUIRED} Alembic reported: {exc}") from exc
 
-        if validate_unversioned and has_version_table and not current_revision and managed_tables:
+        if has_version_table and not current_revision and managed_tables:
             raise RecoveryStorageException(f"{FRESH_DATABASE_REQUIRED} The {VERSION_TABLE} table has no revision.")
 
         logger.info(f"Current database schema revision is: {current_revision or '<none>'}")
@@ -237,11 +229,13 @@ class MySQLConnection:
         return "heimdall:schema:" + hashlib.sha256(database.encode()).hexdigest()[:48]
 
     @contextmanager
-    def _bootstrap_locks(self) -> Iterator[ExitStack]:
-        """Report lock and migration errors to Job Manager. Preserve the original timeout."""
+    def _locked_connection(self) -> Iterator[Connection]:
+        """Hold the database lock from the first revision check until the replica commits the upgrade."""
         try:
-            with ExitStack() as locks:
-                yield locks
+            with self.engine.connect() as conn, self._schema_upgrade_lock(conn):
+                # A commit keeps the lock. The next read uses a new snapshot under REPEATABLE READ.
+                conn.commit()
+                yield conn
         except (TimeoutError, RecoveryStorageException):
             raise
         except Exception as exc:
@@ -249,52 +243,15 @@ class MySQLConnection:
             raise RecoveryStorageException(f"MySQL schema bootstrap failed: {exc}") from exc
 
     @contextmanager
-    def _locked_revisions(
-        self, conn: Connection, config: Config, output: StringIO, schema_upgrade: bool
-    ) -> Iterator[tuple[str, str]]:
-        """Hold the database lock during the revision check and until the replica commits any upgrade."""
-        config.attributes["connection"] = conn
-        with self._bootstrap_locks() as locks:
-            name = self._database_lock_name(conn)
-            start = monotonic()
-            locks.enter_context(self._schema_upgrade_lock(conn, name, SCHEMA_UPGRADE_LOCK_TIMEOUT_SECS))
-            try:
-                # A commit keeps the named lock. The next read uses a new snapshot under REPEATABLE READ.
-                conn.commit()
-                # An older replica can create tables before it records the first revision.
-                # For upgrades, acquire the server lock before rejecting a schema with no revision.
-                current, head = self._database_revisions(conn, config, output, validate_unversioned=not schema_upgrade)
-                if schema_upgrade and not (current and current in head):
-                    # Release the metadata locks first. An older replica may need them to change the schema.
-                    conn.commit()
-                    # Before MySQL 5.7.5, a second GET_LOCK call on the same session releases the first lock.
-                    legacy_conn = conn
-                    if (conn.dialect.server_version_info or ()) < (5, 7, 5):
-                        legacy_conn = locks.enter_context(self.engine.connect())
-                    remaining = max(0, int(SCHEMA_UPGRADE_LOCK_TIMEOUT_SECS - (monotonic() - start)))
-                    locks.enter_context(
-                        self._schema_upgrade_lock(legacy_conn, LEGACY_SCHEMA_UPGRADE_LOCK_NAME, remaining)
-                    )
-                    # Check the revision again. An older replica can complete the upgrade during the wait.
-                    conn.commit()
-                    current, head = self._database_revisions(conn, config, output)
-                yield current, head
-            except Exception:
-                # Complete the rollback before another replica can acquire either lock.
-                conn.rollback()
-                raise
-
-    @contextmanager
-    def _schema_upgrade_lock(self, connection: Connection, name: str, timeout: int) -> Iterator[None]:
-        """Use the same MySQL session to acquire and release the named lock."""
+    def _schema_upgrade_lock(self, connection: Connection) -> Iterator[None]:
+        """Use one MySQL session to acquire and release the lock for the selected database."""
+        name = self._database_lock_name(connection)
+        timeout = SCHEMA_UPGRADE_LOCK_TIMEOUT_SECS
         logger.info("Waiting up to %s seconds for the schema upgrade lock %s.", timeout, name)
         result = connection.scalar(text("SELECT GET_LOCK(:name, :timeout)"), {"name": name, "timeout": timeout})
         if result == 0:
             # Job Manager checks the schema again after a storage error. Use TimeoutError to prevent a second wait.
-            raise TimeoutError(
-                f"Timed out waiting for the schema upgrade lock {name} (shared budget of "
-                f"{SCHEMA_UPGRADE_LOCK_TIMEOUT_SECS} seconds)."
-            )
+            raise TimeoutError(f"Could not acquire the schema upgrade lock {name} within {timeout} seconds.")
         if result != 1:
             raise RecoveryStorageException(f"Failed to acquire the schema upgrade lock {name}.")
 
@@ -303,9 +260,12 @@ class MySQLConnection:
             logger.info("Acquired the schema upgrade lock %s.", name)
             yield
             completed = True
+        except Exception:
+            # Complete the rollback before another replica can acquire the lock.
+            connection.rollback()
+            raise
         finally:
             try:
-                # If the session holds both locks, a failure to release the server lock can invalidate the session.
                 if not connection.invalidated:
                     connection.scalar(text("SELECT RELEASE_LOCK(:name)"), {"name": name})
             except Exception:
