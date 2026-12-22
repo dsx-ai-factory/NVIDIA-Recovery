@@ -236,13 +236,18 @@ does not prove that an application can use it.
 
 ### Job Manager times out waiting for the schema upgrade lock
 
-At startup, each Job Manager replica waits up to 60 seconds for the MySQL
-schema upgrade lock before checking the database revision. A timeout ends
-that replica's startup attempt. The replica holding the lock can continue
-its migration.
+Each Job Manager replica locks its own MySQL database before checking the
+revision. A current database can start while another database on the same
+server is migrating. Pending upgrades also take the server-wide
+`heimdall_mysql_schema_upgrade_lock` to coordinate with older replicas
+during rolling upgrades. Two pending upgrades on the same server can
+therefore still wait for each other.
 
-Check the other replicas' logs for migration progress or errors. If timeouts
-continue, ask the database operator to check which session holds the lock.
+Both waits share a 60-second budget. A timeout ends that startup attempt
+while the lock holder continues. Check the other replicas' migration logs.
+If timeouts continue, ask the database operator to check the owner of the
+lock named in the error. For the server-wide lock, include other deployments
+that share the server.
 
 ### Slinky cannot load Slurm configuration
 

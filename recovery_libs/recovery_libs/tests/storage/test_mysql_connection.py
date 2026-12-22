@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from recovery_libs.storage.base import RecoveryStorageException
-from recovery_libs.storage.mysql_connection import SCHEMA_UPGRADE_LOCK_NAME, MySQLConnection
+from recovery_libs.storage.mysql_connection import LEGACY_SCHEMA_UPGRADE_LOCK_NAME, MySQLConnection
 
 
 @pytest.fixture
@@ -149,6 +149,8 @@ def test_ready_failure(connection):
 def db_session(connection):
     """Expose the actual mock session used by bootstrap, separate from its readiness check."""
     session = connection.engine.connect.return_value.__enter__.return_value
+    session.execute.return_value.scalar_one.return_value = "test_db"
+    session.dialect.server_version_info = (8, 0, 46)
     session.scalar.return_value = 1
     connection.ready = MagicMock(return_value=True)
     return session
@@ -186,24 +188,30 @@ def test_bootstrap_revision(connection, db_session, inspector, alembic, current,
 
     assert connection.bootstrap(schema_upgrade=schema_upgrade) is ready
 
-    acquire, release = db_session.scalar.call_args_list
+    acquire, *compatibility, release = db_session.scalar.call_args_list
     assert "GET_LOCK(" in str(acquire.args[0])
     assert "RELEASE_LOCK(" in str(release.args[0])
-    assert acquire.args[1]["name"] == release.args[1]["name"] == SCHEMA_UPGRADE_LOCK_NAME
+    assert acquire.args[1]["name"] == release.args[1]["name"]
+    assert len(acquire.args[1]["name"]) <= 64
+    assert acquire.args[1]["name"] != LEGACY_SCHEMA_UPGRADE_LOCK_NAME
     operations = [call[0] for call in calls.mock_calls]
-    start, end = [i for i, name in enumerate(operations) if name == "db.scalar"]
+    start, *inner, end = [i for i, name in enumerate(operations) if name == "db.scalar"]
     assert start < operations.index("inspector.get_table_names") < end
     cfg = alembic.heads.call_args.args[0]
     assert cfg.attributes["connection"] is db_session
     if current is None:
         alembic.current.assert_not_called()
     else:
-        alembic.current.assert_called_once_with(cfg)
+        alembic.current.assert_called_with(cfg)
         assert start < operations.index("alembic.current") < end
     if upgrade:
+        assert [call.args[1]["name"] for call in compatibility] == [LEGACY_SCHEMA_UPGRADE_LOCK_NAME] * 2
+        start, end = inner
+        assert start < operations.index("inspector.get_table_names", start) < operations.index("alembic.upgrade")
         alembic.upgrade.assert_called_once_with(cfg, "head")
         assert "db.commit" in operations[operations.index("alembic.upgrade") + 1 : end]
     else:
+        assert not compatibility
         alembic.upgrade.assert_not_called()
 
 
@@ -261,4 +269,40 @@ def test_failed_release_invalidates_session(connection, db_session, alembic):
         connection.bootstrap()
 
     db_session.invalidate.assert_called_once()
+    connection.ready.assert_not_called()
+
+
+def test_missing_database_fails_before_acquisition(connection, db_session, alembic):
+    """Never accidentally share a fallback lock for sessions without a selected database."""
+    db_session.execute.return_value.scalar_one.return_value = None
+    with pytest.raises(RecoveryStorageException, match="database"):
+        connection.bootstrap()
+    db_session.scalar.assert_not_called()
+    assert not alembic.mock_calls
+
+
+@pytest.mark.parametrize("start", ["older", ""])
+def test_legacy_migrator_finished_while_waiting(connection, db_session, inspector, alembic, start):
+    """An older installer can be between its first DDL and version stamp when we arrive."""
+    inspector.get_table_names.return_value = ["alembic_version", "job_execution_records"]
+    revisions = iter([start, "latest (head)"])
+    alembic.current.side_effect = lambda cfg: cfg.print_stdout(next(revisions))
+    assert connection.bootstrap()
+    alembic.upgrade.assert_not_called()
+
+
+def test_legacy_lock_uses_remaining_budget(connection, db_session, alembic):
+    """The two waits share one deadline and a legacy timeout releases the database lock."""
+    alembic.current.side_effect = lambda cfg: cfg.print_stdout("older")
+    db_session.scalar.side_effect = [1, 0, 1]
+    with (
+        patch("recovery_libs.storage.mysql_connection.monotonic", side_effect=[10, 55]),
+        pytest.raises(TimeoutError),
+    ):
+        connection.bootstrap()
+    acquire, legacy, release = db_session.scalar.call_args_list
+    assert legacy.args[1] == {"name": "heimdall_mysql_schema_upgrade_lock", "timeout": 15}
+    assert "RELEASE_LOCK(" in str(release.args[0])
+    assert release.args[1]["name"] == acquire.args[1]["name"]
+    alembic.upgrade.assert_not_called()
     connection.ready.assert_not_called()

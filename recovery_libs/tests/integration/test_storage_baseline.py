@@ -159,6 +159,49 @@ def test_concurrent_bootstrap(
         waiter.engine.dispose()
 
 
+@pytest.mark.regression
+def test_current_database_does_not_wait_for_other_database(migration_connection, db_config, monkeypatch):
+    """A migration on the same server must not block startup on a separate, current database."""
+    config = {**db_config, "database_name": migration_connection.engine.url.database, "write_pool_enabled": False}
+    app = MySQLConnection(**config)
+    other = MySQLConnection(**db_config, write_pool_enabled=False)
+    try:
+        assert app.bootstrap()
+        monkeypatch.setattr("recovery_libs.storage.mysql_connection.SCHEMA_UPGRADE_LOCK_TIMEOUT_SECS", 0)
+        with other.engine.connect() as owner, other.engine.connect() as legacy:
+            name = other._database_lock_name(owner)
+            with (
+                other._schema_upgrade_lock(owner, name, 0),
+                other._schema_upgrade_lock(legacy, "heimdall_mysql_schema_upgrade_lock", 0),
+            ):
+                assert app.bootstrap()
+                assert app.bootstrap(schema_upgrade=False)
+    finally:
+        app.engine.dispose()
+        other.engine.dispose()
+
+
+@pytest.mark.regression
+def test_legacy_writer_blocks_schema_creation(migration_connection, db_config, monkeypatch):
+    """A replica that only holds the old lock must exclude all DDL, including version table creation."""
+    config = {**db_config, "database_name": migration_connection.engine.url.database, "write_pool_enabled": False}
+    app = MySQLConnection(**config)
+    monkeypatch.setattr("recovery_libs.storage.mysql_connection.SCHEMA_UPGRADE_LOCK_TIMEOUT_SECS", 0)
+    try:
+        with app.engine.connect() as owner:
+            assert owner.scalar(text("SELECT GET_LOCK('heimdall_mysql_schema_upgrade_lock', 0)")) == 1
+            try:
+                with pytest.raises(TimeoutError):
+                    app.bootstrap()
+                assert not inspect(owner).get_table_names()
+                assert app.bootstrap(schema_upgrade=False) is False
+            finally:
+                assert owner.scalar(text("SELECT RELEASE_LOCK('heimdall_mysql_schema_upgrade_lock')")) == 1
+        assert app.bootstrap()
+    finally:
+        app.engine.dispose()
+
+
 def test_storage_baseline_matches_metadata_and_round_trips(migration_connection: Connection) -> None:
     connection = migration_connection
     config = _alembic_config(connection)
