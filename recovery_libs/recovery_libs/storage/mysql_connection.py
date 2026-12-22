@@ -20,9 +20,9 @@ from recovery_libs.storage.base import RecoveryStorageException
 
 logger = logging.getLogger(__name__)
 
-# Older replicas only take this server-wide lock. Keep it for writes until they can no longer join a rollout.
+# Older replicas use only the server lock. Keep this lock for upgrades while those replicas can still start.
 LEGACY_SCHEMA_UPGRADE_LOCK_NAME = "heimdall_mysql_schema_upgrade_lock"
-# Bound contention during startup, leaving time before the Job Manager liveness probe.
+# Allow time for Job Manager to start before the first liveness probe.
 SCHEMA_UPGRADE_LOCK_TIMEOUT_SECS = 60
 VERSION_TABLE = "alembic_version"
 MANAGED_TABLES = frozenset(
@@ -140,22 +140,20 @@ class MySQLConnection:
             self.alembic_directory = os.path.join(os.path.dirname(__file__), "alembic")
 
     def bootstrap(self, schema_upgrade: bool = True) -> bool:
-        """
-        Bootstrap the database by either upgrading the schema or checking if the schema is up-to-date.
+        """Check the schema revision. Apply migrations only if the caller permits upgrades.
 
         Args:
-            schema_upgrade (bool): Run schema upgrade (if needed) through Alembic during bootstrap, default is True.
-            If False, just check if the schema is up-to-date.
+            schema_upgrade (bool): If True, Alembic upgrades the schema when necessary.
+                If False, this method only checks the revision. The default is True.
 
         Raises:
-            TimeoutError: The schema lock was unavailable throughout the startup wait.
-            RecoveryStorageException: The schema is unsupported or the upgrade failed.
+            TimeoutError: The replica did not acquire a lock within the time limit.
+            RecoveryStorageException: A lock operation, schema check, or upgrade failed.
         """
         logger.info("Checking if database schema is up-to-date using Alembic.")
         logger.info(f"Alembic directory is set to be: {self.alembic_directory}.")
 
-        # The way how Alembic's command module works is that it will print the result to stdout instead of directly
-        # returning it. Therefore we need to use an output buffer to capture the output and then process it.
+        # Alembic prints the revisions to stdout. Use a buffer to read the output.
         output_buffer = StringIO()
         alembic_cfg = Config(file_=os.path.join(self.alembic_directory, "alembic.ini"), stdout=output_buffer)
 
@@ -171,8 +169,7 @@ class MySQLConnection:
                 head_revision,
             ),
         ):
-            # Use "in" instead of "==" because in addition to the revision SHA, the head_revision also contains a
-            # "(head)" substring at the end.
+            # Alembic adds "(head)" to the latest revision. Check whether the output contains the current revision.
             if current_revision and current_revision in head_revision:
                 logger.info(
                     f"Database schema is already up-to-date at revision {current_revision}, no upgrade is needed."
@@ -197,7 +194,7 @@ class MySQLConnection:
     def _database_revisions(
         self, conn: Connection, alembic_cfg: Config, output_buffer: StringIO, *, validate_unversioned: bool = True
     ) -> tuple[str, str]:
-        """Read and validate the shared-storage Alembic state without mutating it."""
+        """Check the Alembic revisions without changing the database."""
         table_names = set(inspect(conn).get_table_names())
         managed_tables = sorted(MANAGED_TABLES.intersection(table_names))
         has_version_table = VERSION_TABLE in table_names
@@ -231,9 +228,9 @@ class MySQLConnection:
 
     @staticmethod
     def _database_lock_name(conn: Connection) -> str:
-        """Identify the database selected by this session, including any server-side case folding."""
-        # MySQL lock names are server-wide and limited to 64 characters. Respect the
-        # server's database name case rules, including aliases on case-insensitive hosts.
+        """Return the lock name for the database that this session uses."""
+        # MySQL uses one set of lock names per server. Each name can contain up to 64 characters.
+        # If the server ignores case, use the same lock for all forms of the database name.
         database = conn.execute(text("SELECT IF(@@lower_case_table_names, LOWER(DATABASE()), DATABASE())")).scalar_one()
         if not database:
             raise RecoveryStorageException("No MySQL database selected for schema upgrade.")
@@ -241,7 +238,7 @@ class MySQLConnection:
 
     @contextmanager
     def _bootstrap_locks(self) -> Iterator[ExitStack]:
-        """Report errors from acquisition, migration and lock cleanup to Job Manager's storage handler."""
+        """Report lock and migration errors to Job Manager. Preserve the original timeout."""
         try:
             with ExitStack() as locks:
                 yield locks
@@ -255,22 +252,22 @@ class MySQLConnection:
     def _locked_revisions(
         self, conn: Connection, config: Config, output: StringIO, schema_upgrade: bool
     ) -> Iterator[tuple[str, str]]:
-        """Protect revision checks and any subsequent DDL through the migration commit."""
+        """Hold the database lock during the revision check and until the replica commits any upgrade."""
         config.attributes["connection"] = conn
         with self._bootstrap_locks() as locks:
             name = self._database_lock_name(conn)
             start = monotonic()
             locks.enter_context(self._schema_upgrade_lock(conn, name, SCHEMA_UPGRADE_LOCK_TIMEOUT_SECS))
             try:
-                # Named locks survive commit. Read from a fresh REPEATABLE READ snapshot.
+                # A commit keeps the named lock. The next read uses a new snapshot under REPEATABLE READ.
                 conn.commit()
-                # An older installer may have created managed tables but not yet stamped its
-                # first revision. Validate an empty revision after excluding that writer.
+                # An older replica can create tables before it records the first revision.
+                # For upgrades, acquire the server lock before rejecting a schema with no revision.
                 current, head = self._database_revisions(conn, config, output, validate_unversioned=not schema_upgrade)
                 if schema_upgrade and not (current and current in head):
-                    # Release metadata locks before waiting for an older migrator's DDL.
+                    # Release the metadata locks first. An older replica may need them to change the schema.
                     conn.commit()
-                    # Before MySQL 5.7.5 a second GET_LOCK releases the first one.
+                    # Before MySQL 5.7.5, a second GET_LOCK call on the same session releases the first lock.
                     legacy_conn = conn
                     if (conn.dialect.server_version_info or ()) < (5, 7, 5):
                         legacy_conn = locks.enter_context(self.engine.connect())
@@ -278,22 +275,22 @@ class MySQLConnection:
                     locks.enter_context(
                         self._schema_upgrade_lock(legacy_conn, LEGACY_SCHEMA_UPGRADE_LOCK_NAME, remaining)
                     )
-                    # A legacy replica may have migrated while we waited.
+                    # Check the revision again. An older replica can complete the upgrade during the wait.
                     conn.commit()
                     current, head = self._database_revisions(conn, config, output)
                 yield current, head
             except Exception:
-                # Roll back before releasing either lock to the next replica.
+                # Complete the rollback before another replica can acquire either lock.
                 conn.rollback()
                 raise
 
     @contextmanager
     def _schema_upgrade_lock(self, connection: Connection, name: str, timeout: int) -> Iterator[None]:
-        """Acquire and release one named lock on the same physical MySQL session."""
+        """Use the same MySQL session to acquire and release the named lock."""
         logger.info("Waiting up to %s seconds for the schema upgrade lock %s.", timeout, name)
         result = connection.scalar(text("SELECT GET_LOCK(:name, :timeout)"), {"name": name, "timeout": timeout})
         if result == 0:
-            # Job Manager retries storage exceptions, which would start another full wait.
+            # Job Manager checks the schema again after a storage error. Use TimeoutError to prevent a second wait.
             raise TimeoutError(
                 f"Timed out waiting for the schema upgrade lock {name} (shared budget of "
                 f"{SCHEMA_UPGRADE_LOCK_TIMEOUT_SECS} seconds)."
@@ -308,15 +305,15 @@ class MySQLConnection:
             completed = True
         finally:
             try:
-                # A failed inner release may already have discarded this session and both locks.
+                # If the session holds both locks, a failure to release the server lock can invalidate the session.
                 if not connection.invalidated:
                     connection.scalar(text("SELECT RELEASE_LOCK(:name)"), {"name": name})
             except Exception:
-                # A pooled session can retain a named lock across checkouts.
+                # Discard the session. It can still hold the lock when the pool reuses it.
                 connection.invalidate()
                 if completed:
                     raise
-                # A secondary cleanup failure must not mask a timeout and restart the wait.
+                # Keep the original error. If a timeout occurred, Job Manager must not wait again.
                 logger.exception("Failed to release lock %s while handling a bootstrap error", name)
 
     def ready(self) -> bool:

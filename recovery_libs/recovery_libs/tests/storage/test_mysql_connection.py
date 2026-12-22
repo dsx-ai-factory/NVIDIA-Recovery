@@ -147,7 +147,7 @@ def test_ready_failure(connection):
 
 @pytest.fixture
 def db_session(connection):
-    """Expose the actual mock session used by bootstrap, separate from its readiness check."""
+    """Use a mock session for startup. Simulate the readiness check separately."""
     session = connection.engine.connect.return_value.__enter__.return_value
     session.execute.return_value.scalar_one.return_value = "test_db"
     session.dialect.server_version_info = (8, 0, 46)
@@ -159,7 +159,7 @@ def db_session(connection):
 
 @pytest.fixture
 def alembic():
-    """Use Alembic's real config and simulate only the migration commands."""
+    """Use the Alembic configuration. Simulate only the migration commands."""
     with patch("recovery_libs.storage.mysql_connection.command") as commands:
         commands.heads.side_effect = lambda cfg: cfg.print_stdout("latest (head)")
         yield commands
@@ -177,7 +177,7 @@ def alembic():
     ],
 )
 def test_bootstrap_revision(connection, db_session, inspector, alembic, current, schema_upgrade, ready, upgrade):
-    """Check-only starts must validate under the same lock and never change the schema."""
+    """The replica must hold the database lock for each check. Only an upgrade can change the schema."""
     if current is None:
         inspector.get_table_names.return_value = []
     else:
@@ -218,7 +218,7 @@ def test_bootstrap_revision(connection, db_session, inspector, alembic, current,
 
 @pytest.mark.parametrize(("result", "error"), [(0, TimeoutError), (None, RecoveryStorageException)])
 def test_lock_acquisition_failure(connection, db_session, inspector, alembic, result, error):
-    """A timeout or lock error must not inspect the schema, retry or release another session's lock."""
+    """If the lock request fails, the replica must stop before the schema check. It must not release the lock."""
     db_session.scalar.return_value = result
     with pytest.raises(error, match="lock"):
         connection.bootstrap()
@@ -231,7 +231,7 @@ def test_lock_acquisition_failure(connection, db_session, inspector, alembic, re
 
 @pytest.mark.parametrize("version_state", ["missing", "empty", "unknown"])
 def test_rejects_unsupported_schema(connection, db_session, inspector, alembic, version_state):
-    """Keep unversioned or incompatible managed data intact and release the lock on rejection."""
+    """If the replica rejects the schema, it must preserve the data and release the lock."""
     tables = ["job_execution_records"]
     if version_state != "missing":
         tables.append("alembic_version")
@@ -249,7 +249,7 @@ def test_rejects_unsupported_schema(connection, db_session, inspector, alembic, 
 
 
 def test_failed_upgrade_releases_lock(connection, db_session, alembic):
-    """An upgrade error must leave the session available for the next bootstrap."""
+    """If the upgrade fails, the replica must request a rollback and release the lock."""
     alembic.current.side_effect = lambda cfg: cfg.print_stdout("older")
     alembic.upgrade.side_effect = RuntimeError("migration failed")
 
@@ -262,7 +262,7 @@ def test_failed_upgrade_releases_lock(connection, db_session, alembic):
 
 
 def test_lock_acquisition_exception(connection, db_session, alembic):
-    """A driver error before the first lock must reach Job Manager's storage recovery handler."""
+    """If the driver cannot acquire the first lock, Job Manager must receive a storage error."""
     failure = RuntimeError("acquisition failed")
     db_session.scalar.side_effect = failure
 
@@ -277,7 +277,7 @@ def test_lock_acquisition_exception(connection, db_session, alembic):
 
 @pytest.mark.parametrize("legacy", [False, True], ids=["database", "legacy"])
 def test_failed_release_invalidates_session(connection, db_session, alembic, legacy):
-    """Both release callbacks must discard the failed session and report a recoverable storage error."""
+    """If either lock release fails, the replica must discard the session and report a storage error."""
     failure = RuntimeError("release failed")
     alembic.current.side_effect = lambda cfg: cfg.print_stdout("older" if legacy else "latest (head)")
     db_session.invalidate.side_effect = lambda: setattr(db_session, "invalidated", True)
@@ -293,7 +293,7 @@ def test_failed_release_invalidates_session(connection, db_session, alembic, leg
 
 
 def test_legacy_timeout_survives_release_error(connection, db_session, alembic):
-    """Cleanup must not turn an expired wait into another startup attempt."""
+    """If a lock release fails after a timeout, the replica must still report the timeout."""
     alembic.current.side_effect = lambda cfg: cfg.print_stdout("older")
     db_session.scalar.side_effect = [1, 0, RuntimeError("release failed")]
 
@@ -306,7 +306,7 @@ def test_legacy_timeout_survives_release_error(connection, db_session, alembic):
 
 
 def test_missing_database_fails_before_acquisition(connection, db_session, alembic):
-    """Never accidentally share a fallback lock for sessions without a selected database."""
+    """If the session has no database, the replica must stop before it requests a lock."""
     db_session.execute.return_value.scalar_one.return_value = None
     with pytest.raises(RecoveryStorageException, match="database"):
         connection.bootstrap()
@@ -316,7 +316,7 @@ def test_missing_database_fails_before_acquisition(connection, db_session, alemb
 
 @pytest.mark.parametrize("start", ["older", ""])
 def test_legacy_migrator_finished_while_waiting(connection, db_session, inspector, alembic, start):
-    """An older installer can be between its first DDL and version stamp when we arrive."""
+    """An older replica can finish the upgrade during the wait. The next replica must skip the upgrade."""
     inspector.get_table_names.return_value = ["alembic_version", "job_execution_records"]
     revisions = iter([start, "latest (head)"])
     alembic.current.side_effect = lambda cfg: cfg.print_stdout(next(revisions))
@@ -325,7 +325,7 @@ def test_legacy_migrator_finished_while_waiting(connection, db_session, inspecto
 
 
 def test_legacy_lock_uses_remaining_budget(connection, db_session, alembic):
-    """The two waits share one deadline and a legacy timeout releases the database lock."""
+    """Both waits share one time limit. A timeout on the server lock must free the database lock."""
     alembic.current.side_effect = lambda cfg: cfg.print_stdout("older")
     db_session.scalar.side_effect = [1, 0, 1]
     with (

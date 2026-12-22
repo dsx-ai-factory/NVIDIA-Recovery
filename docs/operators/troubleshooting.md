@@ -234,20 +234,25 @@ Check dependency DNS, network policies, endpoint URLs, TLS trust, Secret names
 and keys, database migrations, and resource pressure. A running dependency Pod
 does not prove that an application can use it.
 
-### Job Manager times out waiting for the schema upgrade lock
+### Job Manager reports a timeout for a schema lock
 
-Each Job Manager replica locks its own MySQL database before checking the
-revision. A current database can start while another database on the same
-server is migrating. Pending upgrades also take the server-wide
-`heimdall_mysql_schema_upgrade_lock` to coordinate with older replicas
-during rolling upgrades. Two pending upgrades on the same server can
-therefore still wait for each other.
+A replica can wait up to 60 seconds in total for both MySQL locks.
+If the wait exceeds this limit, the replica stops that startup attempt.
+The replica that holds the lock can continue the migration.
 
-Both waits share a 60-second budget. A timeout ends that startup attempt
-while the lock holder continues. Check the other replicas' migration logs.
-If timeouts continue, ask the database operator to check the owner of the
-lock named in the error. For the server-wide lock, include other deployments
-that share the server.
+Each replica acquires the database lock before it checks the schema.
+If the schema is current, the replica can start during an upgrade of
+another database on the same server.
+
+For an upgrade, the replica also acquires the server lock
+`heimdall_mysql_schema_upgrade_lock`. Older replicas use only this lock.
+If two databases on the same server need an upgrade, one upgrade can
+delay the other.
+
+1. Find the lock name in the error message.
+2. Check the logs of the other replicas for migration progress or errors.
+3. For the server lock, also check other deployments on the same MySQL server.
+4. If the timeout occurs again, ask the database operator which session holds the lock.
 
 ### Slinky cannot load Slurm configuration
 

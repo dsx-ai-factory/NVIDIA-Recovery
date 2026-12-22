@@ -118,7 +118,7 @@ def _upgrade(connection: Connection) -> None:
 def test_concurrent_bootstrap(
     migration_connection: Connection, db_config: dict[str, Any], start_revision: str | None
 ) -> None:
-    """A second replica must wait for the first and observe its committed schema without replaying DDL."""
+    """The second replica must read the new revision without repeating the migration."""
     cfg = _alembic_config(migration_connection)
     if start_revision:
         command.upgrade(cfg, start_revision)
@@ -133,14 +133,14 @@ def test_concurrent_bootstrap(
 
     @event.listens_for(owner.engine, "after_cursor_execute")
     def hold_lock(conn, cursor, statement, parameters, context, executemany):
-        """Pause the owner at the lock boundary until the waiter requests the same lock."""
+        """Hold the lock until the second session requests it."""
         if "GET_LOCK(" in statement:
             acquired.set()
             assert waiting.wait(timeout=15)
 
     @event.listens_for(waiter.engine, "before_cursor_execute")
     def observe_waiter(conn, cursor, statement, parameters, context, executemany):
-        """Signal the second session's request and record any attempted schema changes."""
+        """Signal the lock request. Record each attempt by the second replica to change the schema."""
         if "GET_LOCK(" in statement:
             waiting.set()
         if context.isddl:
@@ -161,7 +161,7 @@ def test_concurrent_bootstrap(
 
 @pytest.mark.regression
 def test_current_database_does_not_wait_for_other_database(migration_connection, db_config, monkeypatch):
-    """A migration on the same server must not block startup on a separate, current database."""
+    """An upgrade on the same server must not delay a replica that uses a different, current schema."""
     config = {**db_config, "database_name": migration_connection.engine.url.database, "write_pool_enabled": False}
     app = MySQLConnection(**config)
     other = MySQLConnection(**db_config, write_pool_enabled=False)
@@ -183,7 +183,7 @@ def test_current_database_does_not_wait_for_other_database(migration_connection,
 
 @pytest.mark.regression
 def test_legacy_writer_blocks_schema_creation(migration_connection, db_config, monkeypatch):
-    """A replica that only holds the old lock must exclude all DDL, including version table creation."""
+    """The server lock alone must prevent schema changes, including creation of the version table."""
     config = {**db_config, "database_name": migration_connection.engine.url.database, "write_pool_enabled": False}
     app = MySQLConnection(**config)
     monkeypatch.setattr("recovery_libs.storage.mysql_connection.SCHEMA_UPGRADE_LOCK_TIMEOUT_SECS", 0)
