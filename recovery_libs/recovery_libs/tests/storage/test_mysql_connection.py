@@ -5,8 +5,8 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
-from recovery_libs.storage.mysql_connection import MySQLConnection
-from recovery_libs.storage.mysql_storage import RecoveryStorageException
+from recovery_libs.storage.base import RecoveryStorageException
+from recovery_libs.storage.mysql_connection import SCHEMA_UPGRADE_LOCK_NAME, MySQLConnection
 
 
 @pytest.fixture
@@ -145,248 +145,120 @@ def test_ready_failure(connection):
     assert result is False
 
 
-@patch("recovery_libs.storage.mysql_connection.command")
-@patch("recovery_libs.storage.mysql_connection.Config")
-@patch("recovery_libs.storage.mysql_connection.StringIO")
-def test_bootstrap_different_revision(mock_stringio, mock_config, mock_command, connection):
-    # 3 return values for the execute function that correspond to 3 database queries:
-    #   1. acquire the lock (return 1 to indicate lock acquired)
-    #   2. release the lock (return 1 to indicate lock released)
-    #   3. ping the database in the ready() function.
-    scalar_mock = MagicMock(scalar=MagicMock(side_effect=[1, 1]))
-    mock_conn = MagicMock(execute=MagicMock(side_effect=[scalar_mock, scalar_mock, None]))
-    connection.engine.connect.return_value.__enter__.return_value = mock_conn
-
-    mock_output_buffer = mock_stringio.return_value
-    mock_output_buffer.getvalue.side_effect = [
-        "revision_sha1",
-        "revision_sha2 (head)",
-        "revision_sha1",
-        "revision_sha2 (head)",
-        "revision_history",
-    ]
-
-    mock_config.return_value = mock_config
-    mock_config.attributes = {}
-
-    assert connection.bootstrap(schema_upgrade=True)
-
-    assert mock_command.current.call_count == 2
-    assert mock_command.heads.call_count == 2
-    mock_command.history.assert_called_once()
-    mock_command.upgrade.assert_called_once_with(mock_config, "head")
+@pytest.fixture
+def db_session(connection):
+    """Expose the actual mock session used by bootstrap, separate from its readiness check."""
+    session = connection.engine.connect.return_value.__enter__.return_value
+    session.scalar.return_value = 1
+    connection.ready = MagicMock(return_value=True)
+    return session
 
 
-@patch("recovery_libs.storage.mysql_connection.command")
-@patch("recovery_libs.storage.mysql_connection.Config")
-@patch("recovery_libs.storage.mysql_connection.StringIO")
-def test_bootstrap_no_schema_upgrade_different_revision(mock_stringio, mock_config, mock_command, connection):
-    # 3 return values for the execute function that correspond to 3 database queries:
-    #   1. acquire the lock (return 1 to indicate lock acquired)
-    #   2. release the lock (return 1 to indicate lock released)
-    #   3. ping the database in the ready() function.
-    scalar_mock = MagicMock(scalar=MagicMock(side_effect=[1, 1]))
-    mock_conn = MagicMock(execute=MagicMock(side_effect=[scalar_mock, scalar_mock, None]))
-    connection.engine.connect.return_value.__enter__.return_value = mock_conn
-
-    mock_output_buffer = mock_stringio.return_value
-    mock_output_buffer.getvalue.side_effect = ["revision_sha1", "revision_sha2 (head)", "revision_history"]
-
-    mock_config.return_value = mock_config
-    mock_config.attributes = {}
-
-    assert not connection.bootstrap(schema_upgrade=False)
-
-    mock_command.current.assert_called_once()
-    mock_command.heads.assert_called_once()
-    mock_command.history.assert_not_called()
-    mock_command.upgrade.assert_not_called()
+@pytest.fixture
+def alembic():
+    """Use Alembic's real config and simulate only the migration commands."""
+    with patch("recovery_libs.storage.mysql_connection.command") as commands:
+        commands.heads.side_effect = lambda cfg: cfg.print_stdout("latest (head)")
+        yield commands
 
 
-@patch("recovery_libs.storage.mysql_connection.command")
-@patch("recovery_libs.storage.mysql_connection.Config")
-@patch("recovery_libs.storage.mysql_connection.StringIO")
-def test_bootstrap_latest_revision_reached(mock_stringio, mock_config, mock_command, connection):
-    # Only one return value for the execution function that corresponds to pinging the database.
-    mock_conn = MagicMock(execute=MagicMock(return_value=None))
-    connection.engine.connect.return_value.__enter__.return_value = mock_conn
+@pytest.mark.parametrize(
+    ("current", "schema_upgrade", "ready", "upgrade"),
+    [
+        (None, True, True, True),
+        (None, False, False, False),
+        ("older", True, True, True),
+        ("older", False, False, False),
+        ("latest (head)", True, True, False),
+        ("latest (head)", False, True, False),
+    ],
+)
+def test_bootstrap_revision(connection, db_session, inspector, alembic, current, schema_upgrade, ready, upgrade):
+    """Check-only starts must validate under the same lock and never change the schema."""
+    if current is None:
+        inspector.get_table_names.return_value = []
+    else:
+        alembic.current.side_effect = lambda cfg: cfg.print_stdout(current)
+    calls = MagicMock()
+    calls.attach_mock(db_session, "db")
+    calls.attach_mock(inspector, "inspector")
+    calls.attach_mock(alembic, "alembic")
 
-    mock_output_buffer = mock_stringio.return_value
-    #  head revision is the same as the current revision.
-    mock_output_buffer.getvalue.side_effect = ["revision_sha1", "revision_sha1 (head)"]
+    assert connection.bootstrap(schema_upgrade=schema_upgrade) is ready
 
-    mock_config.return_value = mock_config
-    mock_config.attributes = {}
-
-    assert connection.bootstrap(schema_upgrade=True)
-
-    mock_command.current.assert_called_once()
-    mock_command.heads.assert_called_once()
-    mock_command.upgrade.assert_not_called()
-
-
-@patch("recovery_libs.storage.mysql_connection.command")
-@patch("recovery_libs.storage.mysql_connection.Config")
-@patch("recovery_libs.storage.mysql_connection.StringIO")
-def test_bootstrap_no_schema_upgrade_latest_revision_reached(mock_stringio, mock_config, mock_command, connection):
-    # Only one return value for the execution function that corresponds to pinging the database.
-    mock_conn = MagicMock(execute=MagicMock(return_value=None))
-    connection.engine.connect.return_value.__enter__.return_value = mock_conn
-
-    mock_output_buffer = mock_stringio.return_value
-    #  head revision is the same as the current revision.
-    mock_output_buffer.getvalue.side_effect = ["revision_sha1", "revision_sha1 (head)"]
-
-    mock_config.return_value = mock_config
-    mock_config.attributes = {}
-
-    assert connection.bootstrap(schema_upgrade=False)
-
-    mock_command.current.assert_called_once()
-    mock_command.heads.assert_called_once()
-    mock_command.upgrade.assert_not_called()
-
-
-@patch("recovery_libs.storage.mysql_connection.command")
-@patch("recovery_libs.storage.mysql_connection.Config")
-@patch("recovery_libs.storage.mysql_connection.StringIO")
-def test_bootstrap_schema_upgrade_empty_current_revision(
-    mock_stringio, mock_config, mock_command, connection, inspector
-):
-    # 3 return values for the execute function that correspond to 3 database queries:
-    #   1. acquire the lock (return 1 to indicate lock acquired)
-    #   2. release the lock (return 1 to indicate lock released)
-    #   3. ping the database in the ready() function.
-    scalar_mock = MagicMock(scalar=MagicMock(side_effect=[1, 1]))
-    mock_conn = MagicMock(execute=MagicMock(side_effect=[scalar_mock, scalar_mock, None]))
-    connection.engine.connect.return_value.__enter__.return_value = mock_conn
-
-    mock_output_buffer = mock_stringio.return_value
-    inspector.get_table_names.return_value = []
-    mock_output_buffer.getvalue.side_effect = ["revision_sha2 (head)", "revision_sha2 (head)", "revision_history"]
-
-    mock_config.return_value = mock_config
-    mock_config.attributes = {}
-
-    assert connection.bootstrap()
-
-    mock_command.current.assert_not_called()
-    assert mock_command.heads.call_count == 2
-    mock_command.history.assert_called_once()
-    mock_command.upgrade.assert_called_once_with(mock_config, "head")
+    acquire, release = db_session.scalar.call_args_list
+    assert "GET_LOCK(" in str(acquire.args[0])
+    assert "RELEASE_LOCK(" in str(release.args[0])
+    assert acquire.args[1]["name"] == release.args[1]["name"] == SCHEMA_UPGRADE_LOCK_NAME
+    operations = [call[0] for call in calls.mock_calls]
+    start, end = [i for i, name in enumerate(operations) if name == "db.scalar"]
+    assert start < operations.index("inspector.get_table_names") < end
+    cfg = alembic.heads.call_args.args[0]
+    assert cfg.attributes["connection"] is db_session
+    if current is None:
+        alembic.current.assert_not_called()
+    else:
+        alembic.current.assert_called_once_with(cfg)
+        assert start < operations.index("alembic.current") < end
+    if upgrade:
+        alembic.upgrade.assert_called_once_with(cfg, "head")
+        assert "db.commit" in operations[operations.index("alembic.upgrade") + 1 : end]
+    else:
+        alembic.upgrade.assert_not_called()
 
 
-@patch("recovery_libs.storage.mysql_connection.command")
-@patch("recovery_libs.storage.mysql_connection.Config")
-@patch("recovery_libs.storage.mysql_connection.StringIO")
-def test_bootstrap_schema_upgrade_lock_not_acquired(mock_stringio, mock_config, mock_command, connection, inspector):
-    # 3 return values for the execute function that correspond to 3 database queries:
-    #   1. acquire the lock (return 0 to indicate lock not acquired)
-    #   2. check if the lock is free when waiting for the upgrade to be completed (return 1 as success)
-    #   3. ping the database in the ready() function.
-    mock_scalar = MagicMock(scalar=MagicMock(side_effect=[0, 1]))
-    mock_conn = MagicMock(execute=MagicMock(side_effect=[mock_scalar, mock_scalar, None]))
-    connection.engine.connect.return_value.__enter__.return_value = mock_conn
-
-    inspector.get_table_names.return_value = ["alembic_version"]
-    mock_output_buffer = mock_stringio.return_value
-    mock_output_buffer.getvalue.side_effect = [
-        "revision_sha1",
-        "revision_sha2 (head)",
-        "revision_sha2",
-        "revision_sha2 (head)",
-    ]
-
-    mock_config.return_value = mock_config
-    mock_config.attributes = {}
-
-    assert connection.bootstrap()
-
-    assert mock_command.current.call_count == 2
-    assert mock_command.heads.call_count == 2
-    mock_command.upgrade.assert_not_called()
+@pytest.mark.parametrize(("result", "error"), [(0, TimeoutError), (None, RecoveryStorageException)])
+def test_lock_acquisition_failure(connection, db_session, inspector, alembic, result, error):
+    """A timeout or lock error must not inspect the schema, retry or release another session's lock."""
+    db_session.scalar.return_value = result
+    with pytest.raises(error, match="lock"):
+        connection.bootstrap()
+    db_session.scalar.assert_called_once()
+    assert db_session.scalar.call_args.args[1]["timeout"] == 60
+    inspector.get_table_names.assert_not_called()
+    assert not alembic.mock_calls
+    connection.ready.assert_not_called()
 
 
-@patch("recovery_libs.storage.mysql_connection.command")
-@patch("recovery_libs.storage.mysql_connection.Config")
-@patch("recovery_libs.storage.mysql_connection.StringIO")
-def test_bootstrap_schema_upgrade_with_exception(mock_stringio, mock_config, mock_command, connection):
-    # 3 return values for the execute function that correspond to 3 database queries:
-    #   1. acquire the lock (return 1 to indicate lock acquired)
-    #   2. release the lock (return 1 to indicate lock released)
-    #   3. ping the database in the ready() function.
-    mock_scalar = MagicMock(scalar=MagicMock(side_effect=[1, 1]))
-    mock_conn = MagicMock(execute=MagicMock(side_effect=[mock_scalar, mock_scalar, None]))
-    connection.engine.connect.return_value.__enter__.return_value = mock_conn
-
-    mock_output_buffer = mock_stringio.return_value
-    mock_output_buffer.getvalue.side_effect = [
-        "revision_sha1",
-        "revision_sha2 (head)",
-        "revision_sha1",
-        "revision_sha2 (head)",
-        "revision_history",
-    ]
-
-    mock_config.return_value = mock_config
-    mock_config.attributes = {}
-
-    mock_command.upgrade.side_effect = Exception("Error during schema upgrade")
-
-    with pytest.raises(RecoveryStorageException):
-        assert connection.bootstrap()
-
-    mock_command.upgrade.assert_called_once_with(mock_config, "head")
-
-
-@patch("recovery_libs.storage.mysql_connection.command")
-@patch("recovery_libs.storage.mysql_connection.Config")
-@patch("recovery_libs.storage.mysql_connection.StringIO")
-def test_bootstrap_rejects_unversioned_managed_tables(mock_stringio, mock_config, mock_command, connection, inspector):
-    inspector.get_table_names.return_value = ["job_execution_records"]
-    mock_config.return_value = mock_config
-    mock_config.attributes = {}
+@pytest.mark.parametrize("version_state", ["missing", "empty", "unknown"])
+def test_rejects_unsupported_schema(connection, db_session, inspector, alembic, version_state):
+    """Keep unversioned or incompatible managed data intact and release the lock on rejection."""
+    tables = ["job_execution_records"]
+    if version_state != "missing":
+        tables.append("alembic_version")
+    inspector.get_table_names.return_value = tables
+    if version_state == "unknown":
+        alembic.current.side_effect = RuntimeError("Unknown revision")
 
     with pytest.raises(RecoveryStorageException, match="fresh empty database/schema"):
         connection.bootstrap()
 
-    mock_command.current.assert_not_called()
-    mock_command.upgrade.assert_not_called()
-    connection.engine.connect.return_value.__enter__.return_value.execute.assert_not_called()
+    alembic.upgrade.assert_not_called()
+    db_session.rollback.assert_called_once()
+    assert "RELEASE_LOCK(" in str(db_session.scalar.call_args.args[0])
+    connection.ready.assert_not_called()
 
 
-@patch("recovery_libs.storage.mysql_connection.command")
-@patch("recovery_libs.storage.mysql_connection.Config")
-@patch("recovery_libs.storage.mysql_connection.StringIO")
-def test_bootstrap_rejects_unknown_revision_without_upgrading(
-    mock_stringio, mock_config, mock_command, connection, inspector
-):
-    inspector.get_table_names.return_value = ["alembic_version", "job_execution_records"]
-    mock_config.return_value = mock_config
-    mock_config.attributes = {}
-    mock_command.current.side_effect = Exception("Can't locate revision identified by 'legacy_revision'")
+def test_failed_upgrade_releases_lock(connection, db_session, alembic):
+    """An upgrade error must leave the session available for the next bootstrap."""
+    alembic.current.side_effect = lambda cfg: cfg.print_stdout("older")
+    alembic.upgrade.side_effect = RuntimeError("migration failed")
 
-    with pytest.raises(RecoveryStorageException, match="fresh empty database/schema"):
+    with pytest.raises(RecoveryStorageException, match="migration failed"):
         connection.bootstrap()
 
-    mock_command.upgrade.assert_not_called()
-    connection.engine.connect.return_value.__enter__.return_value.execute.assert_not_called()
+    db_session.rollback.assert_called_once()
+    assert "RELEASE_LOCK(" in str(db_session.scalar.call_args.args[0])
+    connection.ready.assert_not_called()
 
 
-@patch("recovery_libs.storage.mysql_connection.command")
-@patch("recovery_libs.storage.mysql_connection.Config")
-@patch("recovery_libs.storage.mysql_connection.StringIO")
-def test_bootstrap_check_only_does_not_mutate_empty_database(
-    mock_stringio, mock_config, mock_command, connection, inspector
-):
-    inspector.get_table_names.return_value = []
-    mock_output_buffer = mock_stringio.return_value
-    mock_output_buffer.getvalue.return_value = "revision_sha2 (head)"
-    mock_config.return_value = mock_config
-    mock_config.attributes = {}
+def test_failed_release_invalidates_session(connection, db_session, alembic):
+    """A pooled session must never retain the schema lock for another caller."""
+    db_session.scalar.side_effect = [1, RuntimeError("release failed")]
+    alembic.current.side_effect = lambda cfg: cfg.print_stdout("latest (head)")
 
-    assert not connection.bootstrap(schema_upgrade=False)
+    with pytest.raises(RuntimeError, match="release failed"):
+        connection.bootstrap()
 
-    mock_command.current.assert_not_called()
-    mock_command.upgrade.assert_not_called()
-    connection.engine.connect.return_value.__enter__.return_value.execute.assert_not_called()
+    db_session.invalidate.assert_called_once()
+    connection.ready.assert_not_called()

@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import pytest
@@ -20,7 +22,7 @@ from recovery_libs.storage.dataclass import (
 )
 from recovery_libs.storage.mysql_connection import MySQLConnection
 from recovery_libs.storage.mysql_storage import MySQLStorage
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import URL, Connection
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -109,6 +111,52 @@ def _alembic_config(connection: Connection) -> Config:
 def _upgrade(connection: Connection) -> None:
     command.upgrade(_alembic_config(connection), "head")
     connection.commit()
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("start_revision", [None, BASELINE_REVISION], ids=["fresh", "upgrade"])
+def test_concurrent_bootstrap(
+    migration_connection: Connection, db_config: dict[str, Any], start_revision: str | None
+) -> None:
+    """A second replica must wait for the first and observe its committed schema without replaying DDL."""
+    cfg = _alembic_config(migration_connection)
+    if start_revision:
+        command.upgrade(cfg, start_revision)
+        migration_connection.commit()
+
+    config = {**db_config, "database_name": migration_connection.engine.url.database, "write_pool_enabled": False}
+    owner = MySQLConnection(**config)
+    waiter = MySQLConnection(**config)
+    acquired = Event()
+    waiting = Event()
+    waiter_ddl: list[str] = []
+
+    @event.listens_for(owner.engine, "after_cursor_execute")
+    def hold_lock(conn, cursor, statement, parameters, context, executemany):
+        """Pause the owner at the lock boundary until the waiter requests the same lock."""
+        if "GET_LOCK(" in statement:
+            acquired.set()
+            assert waiting.wait(timeout=15)
+
+    @event.listens_for(waiter.engine, "before_cursor_execute")
+    def observe_waiter(conn, cursor, statement, parameters, context, executemany):
+        """Signal the second session's request and record any attempted schema changes."""
+        if "GET_LOCK(" in statement:
+            waiting.set()
+        if context.isddl:
+            waiter_ddl.append(statement)
+
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            first = pool.submit(owner.bootstrap)
+            assert acquired.wait(timeout=15)
+            assert waiter.bootstrap()
+            assert first.result()
+        assert not waiter_ddl
+        command.current(cfg, check_heads=True)
+    finally:
+        owner.engine.dispose()
+        waiter.engine.dispose()
 
 
 def test_storage_baseline_matches_metadata_and_round_trips(migration_connection: Connection) -> None:

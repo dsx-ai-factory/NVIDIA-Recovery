@@ -4,13 +4,14 @@
 
 import logging
 import os
-import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from io import StringIO
 from typing import Any
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import Connection, create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker
 
 from recovery_libs.storage.base import RecoveryStorageException
@@ -18,8 +19,8 @@ from recovery_libs.storage.base import RecoveryStorageException
 logger = logging.getLogger(__name__)
 
 SCHEMA_UPGRADE_LOCK_NAME = "heimdall_mysql_schema_upgrade_lock"
-SCHEMA_UPGRADE_TIMEOUT_SECS = 5
-SCHEMA_UPGRADE_WAIT_INTERVAL_SECS = 5
+# Bound contention during startup, leaving time before the Job Manager liveness probe.
+SCHEMA_UPGRADE_LOCK_TIMEOUT_SECS = 60
 VERSION_TABLE = "alembic_version"
 MANAGED_TABLES = frozenset(
     {
@@ -142,6 +143,10 @@ class MySQLConnection:
         Args:
             schema_upgrade (bool): Run schema upgrade (if needed) through Alembic during bootstrap, default is True.
             If False, just check if the schema is up-to-date.
+
+        Raises:
+            TimeoutError: The schema lock was unavailable throughout the startup wait.
+            RecoveryStorageException: The schema is unsupported or the upgrade failed.
         """
         logger.info("Checking if database schema is up-to-date using Alembic.")
         logger.info(f"Alembic directory is set to be: {self.alembic_directory}.")
@@ -151,7 +156,7 @@ class MySQLConnection:
         output_buffer = StringIO()
         alembic_cfg = Config(file_=os.path.join(self.alembic_directory, "alembic.ini"), stdout=output_buffer)
 
-        with self.engine.connect() as conn:
+        with self.engine.connect() as conn, self._schema_upgrade_lock(conn):
             alembic_cfg.set_main_option("sqlalchemy.url", self.url)
             alembic_cfg.set_main_option("script_location", self.alembic_directory)
 
@@ -166,60 +171,22 @@ class MySQLConnection:
                 logger.info(
                     f"Database schema is already up-to-date at revision {current_revision}, no upgrade is needed."
                 )
-                return self.ready()
-
-            if not schema_upgrade:
+            elif not schema_upgrade:
                 logger.error(
-                    f"Schema upgrade is disabled but current revision {current_revision} not head revision {head_revision}, aborting."
+                    "Schema upgrade is disabled but current revision %s differs from head %s, aborting.",
+                    current_revision,
+                    head_revision,
                 )
                 return False
-
-            if self._acquire_schema_upgrade_lock(conn):
-                try:
-                    # Another replica may have completed the upgrade while this one was waiting for the lock.
-                    current_revision, head_revision = self._database_revisions(conn, alembic_cfg, output_buffer)
-                    if current_revision and current_revision in head_revision:
-                        logger.info("Database schema reached the head revision while waiting for the upgrade lock.")
-                        return self.ready()
-
-                    logger.info(
-                        "Current replica acquired the schema upgrade lock, upgrading the database schema to "
-                        "the latest revision."
-                    )
-                    command.history(config=alembic_cfg)
-                    history = output_buffer.getvalue().rstrip("\n").split("\n")
-                    logger.debug(f"Database schema history: {';'.join(history)}")
-                    output_buffer.truncate(0)
-
-                    logger.info("Upgrading the database schema to the latest revision.")
-                    command.upgrade(alembic_cfg, "head")
-                    logger.info("Database schema upgrade is completed.")
-                    conn.commit()
-                except Exception as e:
-                    logger.exception("Failure happened when upgrading database schema", extra={"error": str(e)})
-                    raise RecoveryStorageException(f"Failure happened when upgrading database schema: {e}") from e
-                finally:
-                    logger.info("Releasing the schema upgrade lock.")
-                    self._release_schema_upgrade_lock(conn)
             else:
-                logger.info(
-                    "Another replica is currently holding the schema upgrade database lock and running the "
-                    "upgrade, waiting for it to complete before continuing service startup."
-                )
-                while True:
-                    result = conn.execute(text(f"SELECT IS_FREE_LOCK('{SCHEMA_UPGRADE_LOCK_NAME}');")).scalar()
-                    if result == 1:
-                        logger.info("Database schema upgrade is completed. Continuing service startup.")
-                        break
-                    time.sleep(SCHEMA_UPGRADE_WAIT_INTERVAL_SECS)
+                command.history(config=alembic_cfg)
+                logger.debug("Database schema history: %s", output_buffer.getvalue().splitlines())
+                logger.info("Upgrading the database schema to the latest revision.")
+                command.upgrade(alembic_cfg, "head")
+                conn.commit()
+                logger.info("Database schema upgrade is completed.")
 
-                current_revision, head_revision = self._database_revisions(conn, alembic_cfg, output_buffer)
-                if not current_revision or current_revision not in head_revision:
-                    raise RecoveryStorageException(
-                        "Another replica released the schema upgrade lock, but the database is not at the Alembic head."
-                    )
-
-            return self.ready()
+        return self.ready()
 
     def _database_revisions(self, conn, alembic_cfg: Config, output_buffer: StringIO) -> tuple[str, str]:
         """Read and validate the shared-storage Alembic state without mutating it."""
@@ -254,31 +221,41 @@ class MySQLConnection:
         logger.info(f"Latest database schema revision is: {head_revision}")
         return current_revision, head_revision
 
-    def _acquire_schema_upgrade_lock(self, connection) -> int:
-        """
-        Acquire a schema upgrade lock to prevent multiple instances from running schema upgrade at the same time.
-        The lock is a per-connection lock and it will be automatically released when the connection is closed.
-
-        Official documentation: https://dev.mysql.com/doc/refman/8.4/en/locking-functions.html
-
-        Args:
-            connection: SQLAlchemy connection object.
-        """
-        return (
-            connection.execute(
-                text(f"SELECT GET_LOCK('{SCHEMA_UPGRADE_LOCK_NAME}', {SCHEMA_UPGRADE_TIMEOUT_SECS})")
-            ).scalar()
-            == 1
+    @contextmanager
+    def _schema_upgrade_lock(self, connection: Connection) -> Iterator[None]:
+        """Hold a single MySQL session lock from schema inspection through the migration commit."""
+        logger.info("Waiting up to %s seconds for the schema upgrade lock.", SCHEMA_UPGRADE_LOCK_TIMEOUT_SECS)
+        result = connection.scalar(
+            text("SELECT GET_LOCK(:name, :timeout)"),
+            {"name": SCHEMA_UPGRADE_LOCK_NAME, "timeout": SCHEMA_UPGRADE_LOCK_TIMEOUT_SECS},
         )
+        if result == 0:
+            # Job Manager retries RecoveryStorageException, which would start another full wait.
+            raise TimeoutError(
+                f"Timed out after {SCHEMA_UPGRADE_LOCK_TIMEOUT_SECS} seconds waiting for the schema upgrade lock."
+            )
+        if result != 1:
+            raise RecoveryStorageException("Failed to acquire the schema upgrade lock.")
 
-    def _release_schema_upgrade_lock(self, connection) -> int | None:
-        """
-        Release the schema upgrade lock.
-
-        Args:
-            connection: SQLAlchemy connection object.
-        """
-        return connection.execute(text(f"SELECT RELEASE_LOCK('{SCHEMA_UPGRADE_LOCK_NAME}')")).scalar()
+        try:
+            # The named lock survives commit. Read the schema in a new REPEATABLE READ
+            # snapshot so the previous owner's changes are visible to all validation checks.
+            connection.commit()
+            logger.info("Acquired the schema upgrade lock.")
+            yield
+        except Exception as exc:
+            connection.rollback()
+            if isinstance(exc, RecoveryStorageException):
+                raise
+            logger.exception("Failure happened when upgrading database schema")
+            raise RecoveryStorageException(f"Failure happened when upgrading database schema: {exc}") from exc
+        finally:
+            try:
+                connection.scalar(text("SELECT RELEASE_LOCK(:name)"), {"name": SCHEMA_UPGRADE_LOCK_NAME})
+            except Exception:
+                # A pooled session can retain a named lock across checkouts.
+                connection.invalidate()
+                raise
 
     def ready(self) -> bool:
         """
