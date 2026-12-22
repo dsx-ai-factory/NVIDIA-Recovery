@@ -234,6 +234,30 @@ Check dependency DNS, network policies, endpoint URLs, TLS trust, Secret names
 and keys, database migrations, and resource pressure. A running dependency Pod
 does not prove that an application can use it.
 
+### Job Manager reports a timeout for a schema lock
+
+Each replica waits up to 60 seconds for the lock on its MySQL database.
+The replica acquires the lock before it checks the schema. If the wait
+expires, the replica stops that startup attempt. The replica that holds
+the lock can continue the migration.
+
+Replicas can upgrade different databases on the same MySQL server at
+the same time.
+
+1. Find the lock name in the error message.
+2. Check the logs of the other replicas that use the same database.
+3. If the timeout occurs again, ask the database operator which session holds the lock.
+
+### Upgrades from an older version
+
+Older versions use one lock for the entire MySQL server. This version
+uses a separate lock for each database. The two locks do not prevent
+concurrent changes to the same schema.
+
+Do not run migrations from both versions on the same database at the
+same time. Before you start the new version, let the older version
+finish any migration on that database.
+
 ### Slinky cannot load Slurm configuration
 
 Inspect the `prepare-slurm-key` init container and `sackd` sidecar:
