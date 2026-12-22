@@ -240,13 +240,25 @@ class MySQLConnection:
         return "heimdall:schema:" + hashlib.sha256(database.encode()).hexdigest()[:48]
 
     @contextmanager
+    def _bootstrap_locks(self) -> Iterator[ExitStack]:
+        """Report errors from acquisition, migration and lock cleanup to Job Manager's storage handler."""
+        try:
+            with ExitStack() as locks:
+                yield locks
+        except (TimeoutError, RecoveryStorageException):
+            raise
+        except Exception as exc:
+            logger.exception("MySQL schema bootstrap failed")
+            raise RecoveryStorageException(f"MySQL schema bootstrap failed: {exc}") from exc
+
+    @contextmanager
     def _locked_revisions(
         self, conn: Connection, config: Config, output: StringIO, schema_upgrade: bool
     ) -> Iterator[tuple[str, str]]:
         """Protect revision checks and any subsequent DDL through the migration commit."""
         config.attributes["connection"] = conn
-        name = self._database_lock_name(conn)
-        with ExitStack() as locks:
+        with self._bootstrap_locks() as locks:
+            name = self._database_lock_name(conn)
             start = monotonic()
             locks.enter_context(self._schema_upgrade_lock(conn, name, SCHEMA_UPGRADE_LOCK_TIMEOUT_SECS))
             try:
@@ -270,12 +282,10 @@ class MySQLConnection:
                     conn.commit()
                     current, head = self._database_revisions(conn, config, output)
                 yield current, head
-            except Exception as exc:
+            except Exception:
+                # Roll back before releasing either lock to the next replica.
                 conn.rollback()
-                if isinstance(exc, (TimeoutError, RecoveryStorageException)):
-                    raise
-                logger.exception("Failure happened when upgrading database schema")
-                raise RecoveryStorageException(f"Failure happened when upgrading database schema: {exc}") from exc
+                raise
 
     @contextmanager
     def _schema_upgrade_lock(self, connection: Connection, name: str, timeout: int) -> Iterator[None]:
@@ -291,16 +301,23 @@ class MySQLConnection:
         if result != 1:
             raise RecoveryStorageException(f"Failed to acquire the schema upgrade lock {name}.")
 
+        completed = False
         try:
             logger.info("Acquired the schema upgrade lock %s.", name)
             yield
+            completed = True
         finally:
             try:
-                connection.scalar(text("SELECT RELEASE_LOCK(:name)"), {"name": name})
+                # A failed inner release may already have discarded this session and both locks.
+                if not connection.invalidated:
+                    connection.scalar(text("SELECT RELEASE_LOCK(:name)"), {"name": name})
             except Exception:
                 # A pooled session can retain a named lock across checkouts.
                 connection.invalidate()
-                raise
+                if completed:
+                    raise
+                # A secondary cleanup failure must not mask a timeout and restart the wait.
+                logger.exception("Failed to release lock %s while handling a bootstrap error", name)
 
     def ready(self) -> bool:
         """

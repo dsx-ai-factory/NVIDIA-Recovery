@@ -151,6 +151,7 @@ def db_session(connection):
     session = connection.engine.connect.return_value.__enter__.return_value
     session.execute.return_value.scalar_one.return_value = "test_db"
     session.dialect.server_version_info = (8, 0, 46)
+    session.invalidated = False
     session.scalar.return_value = 1
     connection.ready = MagicMock(return_value=True)
     return session
@@ -260,15 +261,47 @@ def test_failed_upgrade_releases_lock(connection, db_session, alembic):
     connection.ready.assert_not_called()
 
 
-def test_failed_release_invalidates_session(connection, db_session, alembic):
-    """A pooled session must never retain the schema lock for another caller."""
-    db_session.scalar.side_effect = [1, RuntimeError("release failed")]
-    alembic.current.side_effect = lambda cfg: cfg.print_stdout("latest (head)")
+def test_lock_acquisition_exception(connection, db_session, alembic):
+    """A driver error before the first lock must reach Job Manager's storage recovery handler."""
+    failure = RuntimeError("acquisition failed")
+    db_session.scalar.side_effect = failure
 
-    with pytest.raises(RuntimeError, match="release failed"):
+    with pytest.raises(RecoveryStorageException) as caught:
+        connection.bootstrap()
+
+    assert caught.value.__cause__ is failure
+    db_session.scalar.assert_called_once()
+    assert not alembic.mock_calls
+    connection.ready.assert_not_called()
+
+
+@pytest.mark.parametrize("legacy", [False, True], ids=["database", "legacy"])
+def test_failed_release_invalidates_session(connection, db_session, alembic, legacy):
+    """Both release callbacks must discard the failed session and report a recoverable storage error."""
+    failure = RuntimeError("release failed")
+    alembic.current.side_effect = lambda cfg: cfg.print_stdout("older" if legacy else "latest (head)")
+    db_session.invalidate.side_effect = lambda: setattr(db_session, "invalidated", True)
+    db_session.scalar.side_effect = [1, 1, failure] if legacy else [1, failure]
+
+    with pytest.raises(RecoveryStorageException) as caught:
+        connection.bootstrap(schema_upgrade=legacy)
+
+    assert caught.value.__cause__ is failure
+    db_session.invalidate.assert_called_once()
+    assert db_session.scalar.call_count == (3 if legacy else 2)
+    connection.ready.assert_not_called()
+
+
+def test_legacy_timeout_survives_release_error(connection, db_session, alembic):
+    """Cleanup must not turn an expired wait into another startup attempt."""
+    alembic.current.side_effect = lambda cfg: cfg.print_stdout("older")
+    db_session.scalar.side_effect = [1, 0, RuntimeError("release failed")]
+
+    with pytest.raises(TimeoutError):
         connection.bootstrap()
 
     db_session.invalidate.assert_called_once()
+    alembic.upgrade.assert_not_called()
     connection.ready.assert_not_called()
 
 
