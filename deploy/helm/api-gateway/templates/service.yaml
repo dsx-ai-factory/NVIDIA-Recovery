@@ -1,6 +1,11 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+{{- $ports := include "api-gateway.servicePorts" . | fromYaml }}
+{{- if eq (int $ports.rest) (int $ports.grpc) }}
+{{- fail "The published REST and gRPC ports must differ because the internal Service publishes both TCP ports" }}
+{{- end }}
+
 ---
 {{ if .Values.externalService.enabled }}
 apiVersion: v1
@@ -20,10 +25,10 @@ spec:
     {{- include "api-gateway.selectorLabels" . | nindent 4 }}
   ports:
   - name: rest
-    port: {{ .Values.ports.rest }}
+    port: {{ $ports.rest }}
     targetPort: {{ include "api-gateway.targetPort" (list .Values.externalService.targetPorts "rest" "rest") }}
   - name: grpc
-    port: {{ .Values.ports.grpc }}
+    port: {{ $ports.grpc }}
     targetPort: {{ include "api-gateway.targetPort" (list .Values.externalService.targetPorts "grpc" "grpc") }}
 {{ end }}
 ---
@@ -44,13 +49,20 @@ spec:
     {{- include "api-gateway.selectorLabels" . | nindent 4 }}
   ports:
   - name: rest
-    port: {{ .Values.ports.rest }}
+    port: {{ $ports.rest }}
     targetPort: {{ include "api-gateway.targetPort" (list .Values.internalService.targetPorts "rest" "rest-internal") }}
   - name: grpc
-    port: {{ .Values.ports.grpc }}
+    port: {{ $ports.grpc }}
     targetPort: {{ include "api-gateway.targetPort" (list .Values.internalService.targetPorts "grpc" "grpc-internal") }}
   {{- if and .Values.otel.enabled .Values.metricsTelemetry.enabled }}
+  {{- $listeners := include "api-gateway.listenerPorts" . | fromYaml }}
+  {{- if not $listeners.metricsLocal }}
+  {{- $servicePort := int .Values.metricsTelemetry.port }}
+  {{- if or (eq $servicePort (int $ports.rest)) (eq $servicePort (int $ports.grpc)) }}
+    {{- fail "metricsTelemetry.port must differ from the internal Service REST and gRPC ports" }}
+  {{- end }}
   - name: metrics
-    port: {{ .Values.metricsTelemetry.port }}
-    targetPort: metrics
+    port: {{ $servicePort }}
+    targetPort: {{ include "api-gateway.metricsTargetPort" (dict "root" . "listeners" $listeners) }}
+  {{- end }}
   {{- end }}

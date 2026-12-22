@@ -47,16 +47,101 @@ Create the name of the service account to use
 {{- end }}
 {{- end }}
 
+{{- define "api-gateway.servicePorts" -}}
+{{- $servicePorts := .Values.servicePorts | default dict -}}
+rest: {{ get $servicePorts "rest" | default .Values.ports.rest }}
+grpc: {{ get $servicePorts "grpc" | default .Values.ports.grpc }}
+{{- end -}}
+
+{{- define "api-gateway.listenerPorts" -}}
+{{- /* Existing trusted-header proxies may use custom loopback ports from ports.*. */}}
+rest: {{ ternary .Values.ports.rest 8080 .Values.auth.trustHeaderBasedIdentity }}
+grpc: {{ ternary .Values.ports.grpc 9090 .Values.auth.trustHeaderBasedIdentity }}
+restInternal: 8081
+grpcInternal: 9091
+{{- if and .Values.otel.enabled .Values.metricsTelemetry.enabled }}
+  {{- $endpoint := .Values.metricsTelemetry.serverEndpoint }}
+  {{- $portSuffix := regexFind ":[0-9]+$" $endpoint }}
+  {{- $endpointHost := trimSuffix $portSuffix $endpoint }}
+  {{- if or (eq $portSuffix "") (not (regexMatch `^([^\[\]:[:space:]]*|\[[^\[\][:space:]]+\])$` $endpointHost)) }}
+    {{- fail "metricsTelemetry.serverEndpoint must be a TCP listen address with a numeric port, such as :9092 or [::]:9092" }}
+  {{- end }}
+  {{- $metricsBindPort := trimPrefix ":" $portSuffix | atoi }}
+  {{- if or (lt $metricsBindPort 1) (gt $metricsBindPort 65535) }}
+    {{- fail "metricsTelemetry.serverEndpoint port must be between 1 and 65535" }}
+  {{- end }}
+  {{- $host := trimAll "[]" $endpointHost | lower }}
+  {{- $ip := regexReplaceAll "%[^%]+$" $host "" }}
+  {{- $mapped := regexReplaceAll "^(0{0,4}:){2,5}ffff:" $ip "" }}
+  {{- $ipv4Loopback := regexMatch "^127([.][0-9]{1,3}){3}$" $mapped }}
+  {{- $mappedLoopback := and (ne $mapped $ip) (regexMatch "^7f[0-9a-f]{2}:[0-9a-f]{1,4}$" $mapped) }}
+  {{- $ipv6Loopback := regexMatch "^[:0]+1$" $ip }}
+  {{- $wildcard := or (eq $mapped "0.0.0.0") (regexMatch "^[:0]+$" $mapped) }}
+  {{- $publicLoopback := or (eq $mapped "127.0.0.1") (and (ne $mapped $ip) (regexMatch "^7f00:0{0,3}1$" $mapped)) }}
+  {{- $numericAddress := or (regexMatch "^[0-9]{1,3}([.][0-9]{1,3}){3}$" $ip) (and (contains ":" $ip) (regexMatch "^[0-9a-f:.]+$" $ip)) }}
+metricsLocal: {{ or $ipv4Loopback $mappedLoopback $ipv6Loopback (eq (trimSuffix "." $host) "localhost") }}
+metricsDistinctFromPublic: {{ and $numericAddress (not $wildcard) (not $publicLoopback) }}
+metrics: {{ $metricsBindPort }}
+{{- end }}
+{{- end -}}
+
+{{- define "api-gateway.validateListenerPorts" -}}
+{{- $ports := .listeners -}}
+{{- $active := dict "internal REST listener" $ports.restInternal "internal gRPC listener" $ports.grpcInternal -}}
+{{- if .root.Values.externalService.enabled -}}
+  {{- $_ := set $active "public REST listener" $ports.rest -}}
+  {{- $_ := set $active "public gRPC listener" $ports.grpc -}}
+{{- end -}}
+{{- $seen := dict -}}
+{{- range $source, $port := $active -}}
+  {{- $key := toString $port -}}
+  {{- if hasKey $seen $key -}}
+    {{- fail (printf "%s and %s both bind port %s" (get $seen $key) $source $key) -}}
+  {{- end -}}
+  {{- $_ := set $seen $key $source -}}
+{{- end -}}
+{{- with $ports.metrics -}}
+  {{- $other := get $seen (toString .) -}}
+  {{- if $other -}}
+    {{- $trustedPublic := and $.root.Values.auth.trustHeaderBasedIdentity (has $other (list "public REST listener" "public gRPC listener")) -}}
+    {{- if not $trustedPublic -}}
+      {{- fail (printf "metricsTelemetry.serverEndpoint and %s both bind port %v" $other .) -}}
+    {{- else if not $ports.metricsDistinctFromPublic -}}
+      {{- fail (printf "metricsTelemetry.serverEndpoint must use a distinct numeric address to share bind port %v with %s" . $other) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Use a numeric Service target when metrics share a port number with a gateway
+listener. Kubernetes keys container ports by number and protocol.
+*/}}
+{{- define "api-gateway.metricsTargetPort" -}}
+{{- $listeners := .listeners -}}
+{{- $port := int $listeners.metrics -}}
+{{- $internal := or (eq $port (int $listeners.restInternal)) (eq $port (int $listeners.grpcInternal)) -}}
+{{- $public := and .root.Values.externalService.enabled (or (eq $port (int $listeners.rest)) (eq $port (int $listeners.grpc))) -}}
+{{- if or $internal $public -}}
+  {{- $port -}}
+{{- else -}}
+  {{- "metrics" -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "api-gateway.validate" -}}
 {{/* The Service connects to the Pod IP, never to the gateway's loopback address. */}}
 {{- if and .Values.auth.trustHeaderBasedIdentity .Values.externalService.enabled }}
 {{- $targets := .Values.externalService.targetPorts | default dict }}
-{{- $rest := toString .Values.ports.rest }}
-{{- $grpc := toString .Values.ports.grpc }}
+{{- $listeners := include "api-gateway.listenerPorts" . | fromYaml }}
+{{- $loopback := list "rest" "grpc" (toString $listeners.rest) (toString $listeners.grpc) }}
 {{- range $protocol := list "rest" "grpc" }}
 {{- $target := default $protocol (get $targets $protocol) | toString }}
-{{- if or (eq $target "rest") (eq $target "grpc") (eq $target $rest) (eq $target $grpc) }}
+{{- if has $target $loopback }}
 {{- fail (printf "externalService.targetPorts.%s must target a distinct same-Pod proxy port when auth.trustHeaderBasedIdentity=true; %q targets a loopback-only gateway listener" $protocol $target) }}
+{{- end }}
+{{- if has $target (list "rest-internal" "grpc-internal" (toString $listeners.restInternal) (toString $listeners.grpcInternal)) }}
+{{- fail (printf "externalService.targetPorts.%s must target the same-Pod proxy, not the internal gateway listener %q" $protocol $target) }}
 {{- end }}
 {{- end }}
 {{- end }}

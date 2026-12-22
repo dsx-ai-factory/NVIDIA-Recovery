@@ -1,7 +1,11 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-{{ include "api-gateway.validate" . }}
+{{- $listeners := include "api-gateway.listenerPorts" . | fromYaml -}}
+{{- $metricsPodPort := $listeners.metrics -}}
+{{- $metricsTarget := include "api-gateway.metricsTargetPort" (dict "root" . "listeners" $listeners) -}}
+{{- include "api-gateway.validateListenerPorts" (dict "root" . "listeners" $listeners) }}
+{{- include "api-gateway.validate" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -16,9 +20,9 @@ spec:
       {{- include "api-gateway.selectorLabels" . | nindent 6 }}
   template:
     metadata:
-      {{- if and .Values.otel.enabled .Values.metricsTelemetry.enabled }}
+      {{- if and .Values.otel.enabled .Values.metricsTelemetry.enabled (not $listeners.metricsLocal) }}
       annotations:
-        prometheus.io/port: "{{ .Values.metricsTelemetry.port }}"
+        prometheus.io/port: {{ $metricsPodPort | quote }}
         prometheus.io/path: "/metrics"
         prometheus.io/scrape: "true"
       {{- end }}
@@ -52,21 +56,21 @@ spec:
           ports:
           {{- if .Values.externalService.enabled }}
             - name: rest
-              containerPort: {{ .Values.ports.rest }}
+              containerPort: {{ $listeners.rest }}
               protocol: TCP
             - name: grpc
-              containerPort: {{ .Values.ports.grpc }}
+              containerPort: {{ $listeners.grpc }}
               protocol: TCP
           {{- end }}
             - name: rest-internal
-              containerPort: {{ .Values.ports.restInternal }}
+              containerPort: {{ $listeners.restInternal }}
               protocol: TCP
             - name: grpc-internal
-              containerPort: {{ .Values.ports.grpcInternal }}
+              containerPort: {{ $listeners.grpcInternal }}
               protocol: TCP
-          {{- if and .Values.otel.enabled .Values.metricsTelemetry.enabled }}
+          {{- if and .Values.otel.enabled .Values.metricsTelemetry.enabled (eq $metricsTarget "metrics") }}
             - name: metrics
-              containerPort: {{ .Values.metricsTelemetry.port }}
+              containerPort: {{ $metricsPodPort }}
               protocol: TCP
           {{- end }}
           env:
@@ -101,10 +105,19 @@ spec:
             - name: HEIMDALL_TRUST_HEADER_BASED_IDENTITY
               value: "true"
             - name: HEIMDALL_HTTP_SERVER_ENDPOINT
-              value: {{ printf "127.0.0.1:%v" .Values.ports.rest | quote }}
+              value: {{ printf "127.0.0.1:%v" $listeners.rest | quote }}
             - name: HEIMDALL_GRPC_SERVER_ENDPOINT
-              value: {{ printf "127.0.0.1:%v" .Values.ports.grpc | quote }}
+              value: {{ printf "127.0.0.1:%v" $listeners.grpc | quote }}
+          {{- else if .Values.externalService.enabled }}
+            - name: HEIMDALL_HTTP_SERVER_ENDPOINT
+              value: {{ printf "0.0.0.0:%v" $listeners.rest | quote }}
+            - name: HEIMDALL_GRPC_SERVER_ENDPOINT
+              value: {{ printf "0.0.0.0:%v" $listeners.grpc | quote }}
           {{- end }}
+            - name: HEIMDALL_INTERNAL_HTTP_SERVER_ENDPOINT
+              value: {{ printf "0.0.0.0:%v" $listeners.restInternal | quote }}
+            - name: HEIMDALL_INTERNAL_GRPC_SERVER_ENDPOINT
+              value: {{ printf "0.0.0.0:%v" $listeners.grpcInternal | quote }}
             - name: HEIMDALL_JOB_SOURCE
               value: {{ .Values.jobs.source | quote }}
             - name: HEIMDALL_JOB_MANAGER_ENDPOINT

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 {{ if and .Values.ingress.enabled (eq (default "ingress" ((.Values.global).routing).type) "gateway") }}
+{{- $ports := include "api-gateway.servicePorts" . | fromYaml -}}
 {{- $parentRefName := default "" (default (dict) (default (dict) (.Values.global).gateway).parentRef).name -}}
 {{- $parentRefNs := default "" (default (dict) (default (dict) (.Values.global).gateway).parentRef).namespace -}}
 {{- $parentRefSection := default "" (default (dict) (default (dict) (.Values.global).gateway).parentRef).sectionName -}}
@@ -33,5 +34,5 @@ spec:
   rules:
     - backendRefs:
         - name: {{ include "api-gateway.fullname" . }}
-          port: {{ .Values.ports.grpc }}
+          port: {{ $ports.grpc }}
 {{- end }}
