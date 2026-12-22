@@ -36,33 +36,44 @@ def gateway_container(resources):
 class GatewayListenerPortsTest(unittest.TestCase):
     """Ensure the gateway listens where the Pod exposes its ports."""
 
-    def test_custom_listener_ports(self):
-        """Changing ports must move the listeners as well as the health probes."""
+    def test_custom_service_ports_keep_listeners_and_probes_fixed(self):
+        """Named targets and probes resolve to the Gateway's fixed sockets."""
         for public in (True, False):
             with self.subTest(public=public):
                 result = render(
                     {
                         "ports": {"rest": 18080, "grpc": 19090, "restInternal": 18081, "grpcInternal": 19091},
+                        "servicePorts": {"grpc": 9091},
                         "externalService": {"enabled": public},
                     }
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
-                gateway = gateway_container(yaml.safe_load_all(result.stdout))
+                resources = [r for r in yaml.safe_load_all(result.stdout) if r]
+                gateway = gateway_container(resources)
                 env = {e["name"]: e.get("value") for e in gateway["env"]}
                 ports = {p["name"]: p["containerPort"] for p in gateway["ports"]}
                 for probe in ("livenessProbe", "readinessProbe"):
                     target = gateway[probe]["httpGet"]["port"]
-                    self.assertEqual(ports.get(target, target), 18081)
-                self.assertEqual(env.get("HEIMDALL_INTERNAL_HTTP_SERVER_ENDPOINT"), "0.0.0.0:18081")
-                self.assertEqual(env.get("HEIMDALL_INTERNAL_GRPC_SERVER_ENDPOINT"), "0.0.0.0:19091")
+                    self.assertEqual(ports.get(target, target), 8081)
+                self.assertEqual(env.get("HEIMDALL_INTERNAL_HTTP_SERVER_ENDPOINT"), "0.0.0.0:8081")
+                self.assertEqual(env.get("HEIMDALL_INTERNAL_GRPC_SERVER_ENDPOINT"), "0.0.0.0:9091")
                 self.assertEqual(env["HEIMDALL_ENABLE_EXTERNAL_ENDPOINTS"], str(public).lower())
                 if public:
-                    self.assertEqual(env.get("HEIMDALL_HTTP_SERVER_ENDPOINT"), "0.0.0.0:18080")
-                    self.assertEqual(env.get("HEIMDALL_GRPC_SERVER_ENDPOINT"), "0.0.0.0:19090")
+                    self.assertEqual(env.get("HEIMDALL_HTTP_SERVER_ENDPOINT"), "0.0.0.0:8080")
+                    self.assertEqual(env.get("HEIMDALL_GRPC_SERVER_ENDPOINT"), "0.0.0.0:9090")
+                services = [r for r in resources if r["kind"] == "Service"]
+                self.assertEqual(len(services), 2 if public else 1)
+                for service in services:
+                    internal = service["metadata"]["name"].endswith("-internal")
+                    published = {p["name"]: p for p in service["spec"]["ports"]}
+                    self.assertEqual(published["rest"]["port"], 18080)
+                    self.assertEqual(published["grpc"]["port"], 9091)
+                    self.assertEqual(ports[published["rest"]["targetPort"]], 8081 if internal else 8080)
+                    self.assertEqual(ports[published["grpc"]["targetPort"]], 9091 if internal else 9090)
 
 
     def test_existing_numeric_targets_still_reach_gateway(self):
-        """An existing numeric target can pin a listener to the old process port."""
+        """Existing numeric targets still reach the process defaults."""
         result = render(
             {
                 "ports": {"rest": 18080, "grpc": 19090, "restInternal": 18081, "grpcInternal": 19091},
@@ -91,10 +102,8 @@ class GatewayListenerPortsTest(unittest.TestCase):
 
     def test_rejects_overlapping_active_listeners(self):
         for options in (
-            {"ports": {"grpc": 9091}},
-            {"ports": {"restInternal": 9091}, "externalService": {"enabled": False}},
             {
-                "ports": {"restInternal": 8080},
+                "ports": {"rest": 8081},
                 "auth": {"trustHeaderBasedIdentity": True},
                 "externalService": {"targetPorts": {"rest": 4180, "grpc": 4181}},
             },
@@ -233,12 +242,24 @@ class GatewayListenerPortsTest(unittest.TestCase):
             with self.subTest(external=external):
                 result = render(
                     {
-                        "ports": {"rest": 18080, "grpc": 18080},
+                        "ports": {"rest": 18080},
+                        "servicePorts": {"grpc": 18080},
                         "externalService": external,
                     }
                 )
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("ports.rest and ports.grpc must differ", result.stderr)
+                self.assertIn("published REST and gRPC ports must differ", result.stderr)
+
+    def test_metrics_cannot_share_an_overridden_service_port(self):
+        result = render(
+            {
+                "servicePorts": {"grpc": 19090},
+                "otel": {"enabled": True},
+                "metricsTelemetry": {"enabled": True, "port": 19090, "serverEndpoint": ":19092"},
+            }
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("metricsTelemetry.port", result.stderr)
 
     def test_inactive_listeners_do_not_reserve_ports(self):
         for otel, metrics in ((False, True), (True, False)):
@@ -302,6 +323,39 @@ class TrustedIdentityServiceTest(unittest.TestCase):
                     {p["name"]: (p["port"], p["targetPort"]) for p in service["spec"]["ports"]},
                     {"rest": (8080, targets["rest"]), "grpc": (9090, targets["grpc"])},
                 )
+
+    def test_service_override_preserves_custom_proxy_backend_ports(self):
+        """An existing sidecar keeps its loopback endpoints during upgrade."""
+        result = render(
+            {
+                "auth": {"trustHeaderBasedIdentity": True},
+                "ports": {"rest": 18080, "grpc": 19090},
+                "servicePorts": {"rest": 8080, "grpc": 9090},
+                "externalService": {"enabled": True, "targetPorts": {"rest": 4180, "grpc": 4181}},
+            }
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        resources = [r for r in yaml.safe_load_all(result.stdout) if r]
+        env = {e["name"]: e.get("value") for e in gateway_container(resources)["env"]}
+        self.assertEqual(env["HEIMDALL_HTTP_SERVER_ENDPOINT"], "127.0.0.1:18080")
+        self.assertEqual(env["HEIMDALL_GRPC_SERVER_ENDPOINT"], "127.0.0.1:19090")
+        service = next(r for r in resources if r["kind"] == "Service" and not r["metadata"]["name"].endswith("-internal"))
+        self.assertEqual(
+            {p["name"]: (p["port"], p["targetPort"]) for p in service["spec"]["ports"]},
+            {"rest": (8080, 4180), "grpc": (9090, 4181)},
+        )
+
+    def test_public_service_requires_proxy_targets_in_trusted_mode(self):
+        for target in ("rest-internal", "grpc-internal", 8081, 9091):
+            with self.subTest(target=target):
+                result = render(
+                    {
+                        "auth": {"trustHeaderBasedIdentity": True},
+                        "externalService": {"enabled": True, "targetPorts": {"rest": 4180, "grpc": target}},
+                    }
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("must target the same-Pod proxy", result.stderr)
 
     def test_default_targets_allowed_without_trust_or_public_service(self):
         """Ordinary deployments and externally managed Services remain valid."""

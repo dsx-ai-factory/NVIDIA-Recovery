@@ -47,31 +47,18 @@ Create the name of the service account to use
 {{- end }}
 {{- end }}
 
-{{/*
-Keep direct numeric targets that reached the old process defaults on
-upgrade. Other targetPorts can belong to a proxy and do not select bindings.
-*/}}
-{{- define "api-gateway.listenerPort" -}}
-{{- $port := index . 0 -}}
-{{- $target := get (default dict (index . 1)) (index . 2) -}}
-{{- $legacy := index . 3 -}}
-{{- if and (not (kindIs "string" $target)) (eq (int $target) $legacy) -}}
-{{- $legacy -}}
-{{- else -}}
-{{- $port -}}
-{{- end -}}
+{{- define "api-gateway.servicePorts" -}}
+{{- $servicePorts := .Values.servicePorts | default dict -}}
+rest: {{ get $servicePorts "rest" | default .Values.ports.rest }}
+grpc: {{ get $servicePorts "grpc" | default .Values.ports.grpc }}
 {{- end -}}
 
 {{- define "api-gateway.listenerPorts" -}}
-{{- $ports := .Values.ports -}}
-{{- $publicTargets := .Values.externalService.targetPorts -}}
-{{- if .Values.auth.trustHeaderBasedIdentity -}}
-  {{- $publicTargets = dict -}}
-{{- end -}}
-rest: {{ include "api-gateway.listenerPort" (list $ports.rest $publicTargets "rest" 8080) }}
-grpc: {{ include "api-gateway.listenerPort" (list $ports.grpc $publicTargets "grpc" 9090) }}
-restInternal: {{ include "api-gateway.listenerPort" (list $ports.restInternal .Values.internalService.targetPorts "rest" 8081) }}
-grpcInternal: {{ include "api-gateway.listenerPort" (list $ports.grpcInternal .Values.internalService.targetPorts "grpc" 9091) }}
+{{- /* Existing trusted-header proxies may use custom loopback ports from ports.*. */}}
+rest: {{ ternary .Values.ports.rest 8080 .Values.auth.trustHeaderBasedIdentity }}
+grpc: {{ ternary .Values.ports.grpc 9090 .Values.auth.trustHeaderBasedIdentity }}
+restInternal: 8081
+grpcInternal: 9091
 {{- if and .Values.otel.enabled .Values.metricsTelemetry.enabled }}
   {{- $endpoint := .Values.metricsTelemetry.serverEndpoint }}
   {{- $portSuffix := regexFind ":[0-9]+$" $endpoint }}
@@ -146,12 +133,15 @@ listener. Kubernetes keys container ports by number and protocol.
 {{/* The Service connects to the Pod IP, never to the gateway's loopback address. */}}
 {{- if and .Values.auth.trustHeaderBasedIdentity .Values.externalService.enabled }}
 {{- $targets := .Values.externalService.targetPorts | default dict }}
-{{- $rest := toString .Values.ports.rest }}
-{{- $grpc := toString .Values.ports.grpc }}
+{{- $listeners := include "api-gateway.listenerPorts" . | fromYaml }}
+{{- $loopback := list "rest" "grpc" (toString $listeners.rest) (toString $listeners.grpc) }}
 {{- range $protocol := list "rest" "grpc" }}
 {{- $target := default $protocol (get $targets $protocol) | toString }}
-{{- if or (eq $target "rest") (eq $target "grpc") (eq $target $rest) (eq $target $grpc) }}
+{{- if has $target $loopback }}
 {{- fail (printf "externalService.targetPorts.%s must target a distinct same-Pod proxy port when auth.trustHeaderBasedIdentity=true; %q targets a loopback-only gateway listener" $protocol $target) }}
+{{- end }}
+{{- if has $target (list "rest-internal" "grpc-internal" (toString $listeners.restInternal) (toString $listeners.grpcInternal)) }}
+{{- fail (printf "externalService.targetPorts.%s must target the same-Pod proxy, not the internal gateway listener %q" $protocol $target) }}
 {{- end }}
 {{- end }}
 {{- end }}

@@ -16,32 +16,32 @@ both Services and restrict access to the intended private networks. See
 for a values-file example and verification commands. With the umbrella chart,
 place these settings under `api-gateway`.
 
-## Listener ports
+## Gateway Service ports
 
-`ports.rest` and `ports.grpc` set the client-facing ports on both Services
-and the default public listener ports. If you change the Service ports,
-update clients such as the Slurm advisor controller's
-`controller.heimdallEndpoint`.
+Use `servicePorts.rest` and `servicePorts.grpc` to change the ports clients
+use on both Services. Omitted entries inherit `ports.rest` and `ports.grpc`.
+For example, set `servicePorts.grpc: 19090` to expose gRPC on Service port
+`19090`. The external Service normally targets the named Pod port `grpc`
+on `9090`. The internal Service targets `grpc-internal` on `9091`.
+Update clients such as the Slurm advisor controller's
+`controller.heimdallEndpoint` when their Service port changes.
 
-`ports.restInternal` and `ports.grpcInternal` set the default internal
-listener ports. Both health probes use the named internal REST port. For
-example, changing only `ports.grpcInternal` to `19091` keeps the internal
-Service on port `9090` and forwards traffic to port `19091` in the Pod.
+The public REST and gRPC listeners normally use `8080` and `9090`. The
+internal listeners use `8081` and `9091`, and both health probes use the
+named internal REST port. Update direct gateway targets to one of these
+names or its matching number. The chart accepts the deprecated
+`ports.restInternal` and `ports.grpcInternal` keys in saved release values.
 
-Existing direct numeric targets at the old process defaults keep their
-listener ports during upgrades. These defaults are `8080` and `9090` for
-public REST and gRPC, and `8081` and `9091` for internal REST and gRPC.
-For example, an existing `externalService.targetPorts.grpc: 9090` still
-reaches port `9090` when `ports.grpc` is `19090`. Clear that override to
-use the named target and move the listener with `ports.grpc`. Public
-targets in trusted-header mode still point to the same-Pod proxy.
+In trusted-header mode, the external Service targets a proxy in the same
+Pod. The proxy continues to reach the gateway over loopback at the ports
+configured in `ports.rest` and `ports.grpc` in existing releases. Change
+`servicePorts` alone to keep those connections intact.
 
-Active listeners in the gateway Pod need distinct TCP addresses. In
-trusted-header mode, the public listeners bind to `127.0.0.1`. To share
-a port with one of them, configure a distinct numeric metrics address.
-A disabled public listener reserves no port. The internal Service always
-publishes both `ports.rest` and `ports.grpc`, so these port numbers must
-differ even when the external Service is disabled.
+Active listeners in the gateway Pod need distinct TCP addresses. To share
+a port with a public loopback listener, configure a distinct numeric
+metrics address. A disabled public listener reserves no port. The
+internal Service always publishes REST and gRPC, so the effective
+Service ports must differ even when the external Service is disabled.
 
 With OpenTelemetry and metrics enabled, give
 `metricsTelemetry.serverEndpoint` a TCP port between 1 and 65535. Replace
