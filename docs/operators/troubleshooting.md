@@ -234,6 +234,16 @@ Check dependency DNS, network policies, endpoint URLs, TLS trust, Secret names
 and keys, database migrations, and resource pressure. A running dependency Pod
 does not prove that an application can use it.
 
+### Job Manager times out waiting for the schema upgrade lock
+
+At startup, each Job Manager replica waits up to 60 seconds for the MySQL
+schema upgrade lock before checking the database revision. A timeout ends
+that replica's startup attempt. The replica holding the lock can continue
+its migration.
+
+Check the other replicas' logs for migration progress or errors. If timeouts
+continue, ask the database operator to check which session holds the lock.
+
 ### Slinky cannot load Slurm configuration
 
 Inspect the `prepare-slurm-key` init container and `sackd` sidecar:
