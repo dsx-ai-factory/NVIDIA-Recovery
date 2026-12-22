@@ -87,10 +87,10 @@ metrics: {{ $metricsBindPort }}
 
 {{- define "api-gateway.validateListenerPorts" -}}
 {{- $ports := .listeners -}}
-{{- $active := dict "ports.restInternal" $ports.restInternal "ports.grpcInternal" $ports.grpcInternal -}}
+{{- $active := dict "internal REST listener" $ports.restInternal "internal gRPC listener" $ports.grpcInternal -}}
 {{- if .root.Values.externalService.enabled -}}
-  {{- $_ := set $active "ports.rest" $ports.rest -}}
-  {{- $_ := set $active "ports.grpc" $ports.grpc -}}
+  {{- $_ := set $active "public REST listener" $ports.rest -}}
+  {{- $_ := set $active "public gRPC listener" $ports.grpc -}}
 {{- end -}}
 {{- $seen := dict -}}
 {{- range $source, $port := $active -}}
@@ -103,7 +103,7 @@ metrics: {{ $metricsBindPort }}
 {{- with $ports.metrics -}}
   {{- $other := get $seen (toString .) -}}
   {{- if $other -}}
-    {{- $trustedPublic := and $.root.Values.auth.trustHeaderBasedIdentity (or (eq $other "ports.rest") (eq $other "ports.grpc")) -}}
+    {{- $trustedPublic := and $.root.Values.auth.trustHeaderBasedIdentity (has $other (list "public REST listener" "public gRPC listener")) -}}
     {{- if not $trustedPublic -}}
       {{- fail (printf "metricsTelemetry.serverEndpoint and %s both bind port %v" $other .) -}}
     {{- else if not $ports.metricsDistinctFromPublic -}}

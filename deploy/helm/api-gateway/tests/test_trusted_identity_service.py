@@ -261,6 +261,36 @@ class GatewayListenerPortsTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("metricsTelemetry.port", result.stderr)
 
+    def test_gateway_api_routes_use_the_published_service_ports(self):
+        for overrides, expected in (
+            ({}, {"rest": 8080, "grpc": 9090}),
+            ({"ports": {"rest": 18080, "grpc": 19090}}, {"rest": 18080, "grpc": 19090}),
+            ({"ports": {"grpc": 19090}, "servicePorts": {"rest": 19091}}, {"rest": 19091, "grpc": 19090}),
+            ({"servicePorts": {"rest": 18080, "grpc": 19090}}, {"rest": 18080, "grpc": 19090}),
+        ):
+            with self.subTest(overrides=overrides):
+                result = render(
+                    {
+                        "global": {"routing": {"type": "gateway"}, "gateway": {"parentRef": {"name": "gateway"}}},
+                        "ingress": {"enabled": True, "fqdn": "gateway.example.test"},
+                        "externalService": {"enabled": True},
+                        **overrides,
+                    }
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                resources = [r for r in yaml.safe_load_all(result.stdout) if r]
+                service = next(
+                    r for r in resources if r["kind"] == "Service" and not r["metadata"]["name"].endswith("-internal")
+                )
+                published = {p["name"]: p["port"] for p in service["spec"]["ports"]}
+                self.assertEqual(published, expected)
+                for kind, name in (("HTTPRoute", "rest"), ("GRPCRoute", "grpc")):
+                    with self.subTest(kind=kind):
+                        route = next(r for r in resources if r["kind"] == kind)
+                        backend = route["spec"]["rules"][0]["backendRefs"][0]
+                        self.assertEqual(backend["name"], service["metadata"]["name"])
+                        self.assertEqual(backend["port"], published[name])
+
     def test_inactive_listeners_do_not_reserve_ports(self):
         for otel, metrics in ((False, True), (True, False)):
             for endpoint in ("0.0.0.0:9091", "localhost"):
