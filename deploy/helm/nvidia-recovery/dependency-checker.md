@@ -256,7 +256,11 @@ The checker executes modular shell scripts (packaged into the ConfigMap from `fi
   Protocol, response, and tenant validation determine query health. Recent
   matching data is reported separately, so a successful empty response is
   healthy without claiming ingestion freshness.
-- prometheus: Runs a basic `up` query.
+- prometheus: Runs `count(up)` so the response stays small even for large
+  clusters. If the query endpoint uses an allowlist, permit `count(up)` before
+  upgrading. The checker requires a complete HTTP 200 response with a successful
+  instant vector. An empty vector is healthy because this checks the query API.
+  A missing URL, error payload or HTML response reports a failed check.
 - slack: Validates Slack token using `auth.test` when Slack notifications are enabled.
 - fqdn: GET request to the dashboard FQDN path.
 
