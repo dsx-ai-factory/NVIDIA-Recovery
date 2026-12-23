@@ -20,7 +20,7 @@ class LokiRetentionTest(unittest.TestCase):
     def test_log_volume_is_retained(self):
         """Uninstall/scale-down must not automatically delete filesystem logs."""
         chart = Path(__file__).resolve().parents[1]
-        provider_values = chart.parent / "scripts/fixtures/log-query-provider-values.yaml"
+        provider_values = chart.parent / "scripts/fixtures/umbrella-provider-values.yaml"
         rendered = subprocess.check_output(
             [
                 "helm",
