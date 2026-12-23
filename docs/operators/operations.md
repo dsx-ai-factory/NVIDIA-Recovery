@@ -157,6 +157,9 @@ kubectl --context "$HEIMDALL_KUBE_CONTEXT" \
   3001:3001
 ```
 
+If you set a custom `dashboard.port`, replace the right-hand `3001` in
+`3001:3001` with the Dashboard Service port.
+
 Keep that command running and open the following URL in your browser. If port
 3001 is already in use on your workstation, change both the local port in the
 `port-forward` command and the port in the URL:

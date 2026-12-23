@@ -78,6 +78,8 @@ spec:
               protocol: TCP
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
+            - name: PORT
+              value: {{ .Values.port | quote }}
             - name: NEXTAUTH_SECRET
               valueFrom:
                 secretKeyRef:
