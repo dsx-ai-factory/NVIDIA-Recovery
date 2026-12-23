@@ -93,6 +93,14 @@ the job Timeline. The dashboard environment variable `AUDIT_EVENTS_ENABLED` also
 defaults to on when omitted. This controls UI visibility only; producer delivery
 and ingestion remain active.
 
+With the default `dashboard.app.notificationsHostPostfix` of `notifications`,
+the Dashboard uses the same-release Notifications Service name, including
+its 63-character limit. For example, upgrading a release named
+`notifications-test` changes the Dashboard target from
+`notifications-test-notifications` to `notifications-test`. Other postfixes
+still select `<release>-<postfix>` literally. Set
+`dashboard.app.notificationsPort` to the Service port (default `8080`).
+
 ## Shared OTLP collector integration
 
 The `nvidia-recovery` umbrella chart injects one release-wide OTLP exporter

@@ -60,6 +60,21 @@ instead of silently invalidating sessions when existing keys cannot be recovered
 {{- end -}}
 
 {{/*
+Match the same-release Notifications Service name by default, including its
+DNS label limit. Keep custom postfixes literal for standalone deployments.
+*/}}
+{{- define "dashboard.notificationsServiceName" -}}
+{{- $postfix := .Values.app.notificationsHostPostfix -}}
+{{- if ne $postfix "notifications" -}}
+{{- printf "%s-%s" .Release.Name $postfix -}}
+{{- else if contains $postfix .Release.Name -}}
+{{- .Release.Name -}}
+{{- else -}}
+{{- printf "%s-%s" .Release.Name $postfix | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Resolve the canonical dashboard origin used by NextAuth.
 */}}
 {{- define "dashboard.nextAuthUrl" -}}
