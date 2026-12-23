@@ -349,6 +349,15 @@ It keeps KPI services, Grafana, OpenTelemetry, and the bundled
 Advisor Controller disabled. The scheduler controller is installed separately.
 Optional telemetry is described in [operations](operations.md#optional-external-otlp-collector).
 
+The Job Manager HTTP listener, Service and probes use `job-manager.port`
+(default `8080`). If you change it, update each enabled client in the same
+values file. For example, to use port `18080` with the default Service name,
+set `dashboard.app.jobManagerPort` and
+`anomaly-detection-isolator.job_manager.port` to `18080`. Set
+`api-gateway.jobs.endpoint` and `watcher.config.datasources.job_manager.endpoint`
+to `http://job-manager:18080`. Coordinate the Service change with client
+rollouts because clients on the previous port will lose connectivity.
+
 Job Manager, Watcher, and ADI discover the default Notifications Service in the
 same Helm release. Job Manager uses that URL for recovery notifications and,
 unless overridden, `/v1/audit/events` for audit delivery. A custom Notifications
