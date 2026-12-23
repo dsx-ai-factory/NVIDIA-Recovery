@@ -9,6 +9,7 @@ metadata:
     {{- include "notifications.labels" . | nindent 4 }}
 data:
   settings.toml: |
+    HTTP_PORT={{ .Values.port }}
     DATABASE_PROTOCOL="{{ .Values.db.protocol }}"
     DATABASE_USER="{{ .Values.db.user }}"
     DATABASE_HOST="{{ .Values.db.host }}"

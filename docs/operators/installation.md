@@ -351,12 +351,21 @@ Optional telemetry is described in [operations](operations.md#optional-external-
 
 Job Manager, Watcher, and ADI discover the default Notifications Service in the
 same Helm release. Job Manager uses that URL for recovery notifications and,
-unless overridden, `/v1/audit/events` for audit delivery. A custom Notifications
-name or port requires explicit URLs: `job-manager.service_config.notification_service_url`,
-`watcher.config.service.audit_trail.destination`, and
-`anomaly-detection-isolator.audit_trail.destination`. Job Manager's separate
-`service_config.audit_trail.destination` may override only its audit receiver;
-an explicit empty destination (`""`) selects logging-only audit output.
+unless overridden, `/v1/audit/events` for audit delivery. For a custom Notifications
+name or port, set `job-manager.service_config.notification_service_url` and
+`api-gateway.audit.endpoint` to the Notifications base URL. Set
+`watcher.config.service.audit_trail.destination` and
+`anomaly-detection-isolator.audit_trail.destination` to the full URL including
+`/v1/audit/events`. Match `dashboard.app.notificationsPort` to the Service port.
+Job Manager's separate `service_config.audit_trail.destination` overrides only
+its audit receiver. An explicit empty destination (`""`) selects logging-only
+audit output.
+
+The Notifications chart sets `HTTP_PORT` in the mounted `settings.toml` from
+`notifications.port`. During an upgrade, deploy the updated Notifications
+image on port `8080` before switching to a custom port. Earlier images always
+listen on `8080`. Return the Service and clients to `8080` before rolling back
+to an earlier image. Custom startup commands must bind the selected port.
 
 The MySQL PVC contains persistent state and may survive uninstall. Review its
 StorageClass, sizing, retention, and backup policy before retaining useful data.

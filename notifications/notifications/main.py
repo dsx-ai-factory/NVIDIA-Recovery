@@ -104,8 +104,12 @@ use_route_names_as_operation_ids(app)
 app.middleware("http")(middlewares.log_http_requests)
 
 
-def main():
-    uvicorn.run(app=app, host="0.0.0.0", port=8080)
+def main() -> None:
+    """Start Notifications on the configured HTTP port."""
+    port = Config.get("HTTP_PORT", 8080)
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise ValueError("HTTP_PORT must be an integer between 1 and 65535")
+    uvicorn.run(app=app, host="0.0.0.0", port=port)
 
 
 if __name__ == "__main__":
