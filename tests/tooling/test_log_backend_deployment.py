@@ -152,6 +152,20 @@ def test_victorialogs_deployment_is_disposable_and_ready_before_collection() -> 
     assert service["spec"]["ports"][0]["port"] == 9428
 
 
+def _gateway_services(release: str) -> str:
+    # A custom name and port distinguish discovery from a hard-coded default.
+    public = f"{release}-custom"
+    labels = {"helm.sh/chart": "api-gateway-1.0.0", "app.kubernetes.io/full-name": public}
+    return yaml.safe_dump_all(
+        {
+            "kind": "Service",
+            "metadata": {"name": name, "labels": labels},
+            "spec": {"ports": [{"name": "rest", "port": 8080}, {"name": "grpc", "port": 9443}]},
+        }
+        for name in (public, f"{public}-internal")
+    )
+
+
 @pytest.mark.parametrize("backend", ["loki", "victorialogs"])
 @pytest.mark.parametrize("attribution", ["unavailable", "available"])
 @pytest.mark.parametrize("release", ["nvidia-recovery", "recovery-qualification", "notifications-e2e"])
@@ -165,6 +179,8 @@ def test_tilt_graph_selects_one_store_and_applies_effective_backend_last(
     def record(name: str):
         def stub(*args, **kwargs):
             calls.append((name, args, kwargs))
+            if name == "helm" and args[0] == "deploy/helm/nvidia-recovery":
+                return _gateway_services(kwargs["name"])
             return ""
 
         return stub
@@ -199,6 +215,11 @@ def test_tilt_graph_selects_one_store_and_applies_effective_backend_last(
     symbols["os"] = SimpleNamespace(environ=environment)
     symbols["read_file"] = lambda path: (ROOT / path).read_text()
     symbols["blob"] = lambda text: text
+    gateway = runpy.run_path(
+        str(ROOT / "deploy/tilt/gateway.star"),
+        init_globals={"decode_yaml_stream": yaml.safe_load_all, "fail": symbols["fail"]},
+    )
+    symbols["advisor_gateway_endpoint"] = gateway["advisor_gateway_endpoint"]
     runpy.run_path(str(ROOT / "Tiltfile"), init_globals=symbols)
     assert not any(name == "fail" for name, _, _ in calls)
     resources = {
@@ -238,7 +259,7 @@ def test_tilt_graph_selects_one_store_and_applies_effective_backend_last(
     advisor = next(
         kwargs for name, args, kwargs in calls if name == "helm" and args[0] == "deploy/helm/slurm-advisor-controller"
     )
-    assert f"controller.heimdallEndpoint={release}-api-gateway-internal:9090" in advisor["set"]
+    assert f"controller.heimdallEndpoint={release}-custom-internal:9443" in advisor["set"]
     assert resources[f"{release}-dashboard"]["port_forwards"] == ["3001:3001"]
     assert notifications in resources
     dependencies = resources["slurm-advisor-controller"]["resource_deps"]
