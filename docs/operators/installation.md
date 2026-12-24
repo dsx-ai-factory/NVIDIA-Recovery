@@ -365,7 +365,9 @@ For a Service named `<release>-<suffix>`, set
 `dashboard.app.notificationsHostPostfix` to `<suffix>`. For other names, use
 `dashboard.app.notificationsHost` only if your Dashboard chart exposes that
 setting. On postfix-only versions, keep a compatible Service name or provide
-a matching DNS alias before changing `notifications.fullnameOverride`.
+a matching DNS alias. The bundled Notifications schema rejects
+`notifications.fullnameOverride`. Use the actual rendered Service name when
+configuring clients for this chart.
 
 Job Manager's separate `service_config.audit_trail.destination` overrides only
 its audit receiver. An explicit empty destination (`""`) selects logging-only
