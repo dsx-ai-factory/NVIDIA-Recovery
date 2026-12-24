@@ -28,6 +28,8 @@ class JobManagerPortTest(unittest.TestCase):
         containers = deployment["spec"]["template"]["spec"]["containers"]
         container = next(c for c in containers if c["name"] == "job-manager")
         ports = {p["name"]: p["containerPort"] for p in container["ports"]}
+        self.assertEqual(http["port"], port)
+        self.assertEqual(ports["job-manager"], port)
         self.assertEqual(ports.get(http["targetPort"], http["targetPort"]), port)
         for probe in ("readinessProbe", "livenessProbe"):
             target = container[probe]["httpGet"]["port"]
