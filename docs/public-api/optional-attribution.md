@@ -10,9 +10,10 @@ complete stack.
 ## Source and release prerequisites
 
 The build source is [dsx-ai-factory/attribution](https://github.com/dsx-ai-factory/attribution).
-Authorized source access remains necessary; public CI receives no private
-provider credentials. Its explicitly degraded E2E lane does not qualify the
-default Attribution-enabled release.
+The pinned revision can be fetched anonymously over HTTPS. Builds using a
+private source override require access to that repository. Public CI receives
+no private provider credentials. Its explicitly degraded E2E lane does not
+qualify the default Attribution-enabled release.
 
 Release builds and attribution qualification both default to the revision in
 [`scripts/ci/attribution-source-ref`](../../scripts/ci/attribution-source-ref).
@@ -36,10 +37,10 @@ disabled metric collection queries remain disabled.
 Provider-boundary tests and local image checks do not constitute deployed GPU
 qualification.
 
-The adapter build temporarily installs the client from this pinned checkout as
-a named BuildKit context. Public source/client publication and conversion to a
-verified pinned dependency in `pyproject.toml` and `uv.lock` remain release
-prerequisites. No speculative package coordinate is used.
+The adapter build temporarily installs the generated client from the pinned
+checkout as a named BuildKit context. Publishing a standalone client package
+and using it as a verified pinned dependency in `pyproject.toml` and `uv.lock`
+remain release prerequisites.
 
 Default image publication targets `linux/amd64`. Both Attribution builds select
 amd64, including local loads; both Deployments select amd64 nodes.
@@ -48,7 +49,8 @@ qualification is pending. Emulated builds do not satisfy the native gate.
 
 ## Build and configure
 
-With authorized upstream access, the ordinary build includes both provider images:
+With access to the pinned source and the required registry, the ordinary build
+includes both provider images:
 
 ```bash
 make build-publish IMAGE_PREFIX="$IMAGE_PREFIX" IMAGE_TAG="$IMAGE_TAG"

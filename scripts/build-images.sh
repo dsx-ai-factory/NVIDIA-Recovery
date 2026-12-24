@@ -170,7 +170,7 @@ Usage:
 
 Builds every default service when no SERVICE is supplied.
 Advice Operator is supported through explicit selection: --load advice-operator.
-Attribution is enabled by default and requires upstream source access.
+Attribution is enabled by default and builds from pinned public source.
 Set ATTRIBUTION_ENABLED=false for an explicit degraded build without it.
 
 Modes:

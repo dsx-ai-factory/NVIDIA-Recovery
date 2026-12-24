@@ -11,9 +11,11 @@ include Advice Operator and its standalone Helm chart. Build its image separatel
 with `make build-local SERVICES=advice-operator`; it is not a dependency of the
 umbrella chart. Go module publication follows
 [ADR 0060](docs/decisions/0060-publish-all-go-modules.md) and remains pending.
-Private Attribution source remains excluded. Attribution is enabled by default;
-public source/client publication and native amd64 end-to-end qualification remain
-release prerequisites. See [Attribution](docs/public-api/optional-attribution.md).
+Attribution is enabled by default. Its pinned public checkout is fetched
+separately and excluded from the source archive. Release prerequisites
+include publishing and pinning the standalone client package and qualifying
+the enabled deployment end to end on native amd64. See the
+[Attribution release prerequisites](docs/public-api/optional-attribution.md#source-and-release-prerequisites).
 
 ## Version and support policy
 
