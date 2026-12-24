@@ -25,7 +25,7 @@ if [[ -n "${PROM_URL:-}" ]] &&
     (.data.result | type == "array" and all(.[];
       (.metric | type == "object") and
       (.value | type == "array" and length == 2 and
-        (.[0] | type == "number") and (.[1] | type == "string")))))' "$body" >/dev/null 2>&1; then
+        (.[0] | type == "number") and (.[1] | type == "string" and test("^[0-9]+([.]0+)?\\z"))))))' "$body" >/dev/null 2>&1; then
   write_prom_file dependency_checker_prometheus.prom <<<'dependency_checker_test_status{test="prometheus"} 1'
   exit 0
 else

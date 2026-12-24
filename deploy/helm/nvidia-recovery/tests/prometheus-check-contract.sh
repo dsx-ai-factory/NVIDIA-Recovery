@@ -47,6 +47,10 @@ check() {
 empty='{"status":"success","data":{"resultType":"vector","result":[]}}'
 check 1 "$empty"
 check 1 '{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1.25,"2"]}]}}'
+check 1 '{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1,"0.0"]}]}}'
+for count in invalid -1 0.5 NaN +Inf $'2\n'; do
+  check 0 "$(jq -cn --arg count "$count" '{status:"success",data:{resultType:"vector",result:[{metric:{},value:[1,$count]}]}}')"
+done
 check 0 '<html>not a query result</html>'
 check 0 '{"status":"error","error":"query timed out"}'
 check 0 '{"status":"success","data":{"resultType":"vector","result":[{}]}}'
