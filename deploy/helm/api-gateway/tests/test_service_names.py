@@ -3,7 +3,9 @@
 
 """Check the Service names exposed by the gateway chart."""
 
+import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -46,6 +48,32 @@ class GatewayServiceNameTest(unittest.TestCase):
             self.assertRegex(name, r"^[a-z]([-a-z0-9]*[a-z0-9])?$")
             self.assertNotIn(name, internal_names)
             internal_names.add(name)
+
+    @unittest.skipUnless(shutil.which("tilt"), "Tilt is needed to evaluate the advisor endpoint")
+    def test_tilt_uses_rendered_grpc_service(self):
+        """Check both sides of the shortening threshold and a non-default port."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shutil.copy(CHART.parents[1] / "tilt/gateway.star", root)
+            lines = [
+                "load('gateway.star', 'advisor_gateway_endpoint')",
+                "docker_prune_settings(disable=True)",
+            ]
+            for length in (42, 43, 53):
+                release = "a" * length
+                manifest = subprocess.check_output(
+                    ["helm", "template", release, str(CHART), "--set", "ports.grpc=19090"], text=True
+                )
+                docs = [doc for doc in yaml.safe_load_all(manifest) if doc and doc["kind"] == "Service"]
+                internal = next(doc for doc in docs if doc["metadata"]["name"].endswith("-internal"))
+                filename = f"gateway-{length}.yaml"
+                (root / filename).write_text(manifest)
+                expected = internal["metadata"]["name"] + ":19090"
+                lines.append(f"if advisor_gateway_endpoint(read_file('{filename}')) != '{expected}':")
+                lines.append(f"    fail('unexpected endpoint for release length {length}')")
+            lines.append("local_resource('check', 'true')")
+            (root / "Tiltfile").write_text("\n".join(lines) + "\n")
+            subprocess.run(["tilt", "ci", "--port=0", "--timeout=30s"], cwd=root, check=True)
 
     def test_internal_only_with_fullname_override(self):
         """Toggling the public Service must not rename the internal endpoint."""
