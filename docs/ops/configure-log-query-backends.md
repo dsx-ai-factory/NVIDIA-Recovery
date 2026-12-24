@@ -446,8 +446,8 @@ E2E_LOG_BACKEND=victorialogs make dev
 E2E_LOG_BACKEND=victorialogs DEPLOY_INFRA=1 DEPLOY_STACK=1 make e2e
 ```
 
-Direct Tilt enables attribution by default and requires upstream source access;
-use `E2E_ATTRIBUTION_MODE=unavailable` when that optional service is unnecessary.
+Direct Tilt enables Attribution by default and fetches the pinned public source.
+Use `E2E_ATTRIBUTION_MODE=unavailable` when that optional service is unnecessary.
 The E2E harness's standard lane keeps attribution unavailable by default.
 Backend choice does not change the Advisor profile or attribution availability.
 

@@ -58,6 +58,6 @@ private vulnerability reporting. [Governance](../GOVERNANCE.md),
 and the [release policy](../RELEASE.md) define the project's policies.
 
 NVIDIA Recovery is experimental and not ready for production use. Attribution
-is enabled by default and currently requires authorized upstream source access.
+is enabled by default and builds from a pinned public source revision.
 The [local tutorial](getting-started.md) explicitly selects degraded OFF mode
 to evaluate recovery without private provider credentials.

@@ -177,7 +177,7 @@ if ! git_with_source_auth -C "$staging_directory" fetch \
   --filter=blob:none \
   origin \
   "$source_commit"; then
-  echo "error: Attribution is enabled but its pinned source could not be fetched; provide authorized source access or explicitly select degraded OFF mode. Public source availability is a release prerequisite." >&2
+  echo "error: Could not fetch the pinned Attribution source. Check the repository, revision and network connection. Private overrides also require credentials." >&2
   exit 1
 fi
 git_with_source_auth -C "$staging_directory" checkout --quiet --detach FETCH_HEAD

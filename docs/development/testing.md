@@ -148,10 +148,10 @@ without acknowledgment. Select explicitly when it matters:
 E2E_PROFILE=advisor-observe make dev
 ```
 
-Attribution defaults to `E2E_ATTRIBUTION_MODE=available` and currently requires
-authorized source access. Explicit `E2E_ATTRIBUTION_MODE=unavailable` selects
-degraded operation without provider source. Public E2E CI remains explicitly
-degraded until upstream publication; it does not qualify Attribution ON.
+Direct Tilt defaults to `E2E_ATTRIBUTION_MODE=available` and uses the pinned
+public source. Set `E2E_ATTRIBUTION_MODE=unavailable` for degraded operation
+without provider source. Public E2E CI selects this degraded mode, so it
+does not qualify Attribution ON.
 
 Log-store selection is independent of the recovery profile. Loki remains the
 default; set `E2E_LOG_BACKEND=victorialogs` on `make dev`, `make dev-ci`, or the

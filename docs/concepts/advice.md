@@ -26,7 +26,7 @@ different questions:
 
 Job Manager combines the signal, available attribution evidence, and recovery
 policy into Advice. A confirmed hardware cause is not required for every
-restart: exclusions depend on evidence and policy, and private Attribution is
+restart: exclusions depend on evidence and policy, and Attribution is
 optional. An observed error, a suspected cause, and permission to act are not
 interchangeable.
 
