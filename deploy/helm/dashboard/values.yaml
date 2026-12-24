@@ -7,6 +7,7 @@ image:
   tag: ""
   pullPolicy: Always
 replicas: 1
+# Service port and PORT for the standalone Next.js server.
 port: 3001
 ingress_fqdn: ""
 # Set to "*" to deploy ingress without a host (paths-only). TLS hosts will be omitted.
