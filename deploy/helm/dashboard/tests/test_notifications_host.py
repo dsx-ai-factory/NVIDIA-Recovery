@@ -50,6 +50,32 @@ class NotificationsHostTest(unittest.TestCase):
             )
             self.assertEqual(url, "http://audit.ops.svc:19080")
 
+    def test_literal_host_dns_boundaries(self):
+        """An absolute name can include the DNS root dot after 253 characters."""
+        longest = ".".join(["a" * 63] * 3 + ["b" * 61])
+        for host in ("Audit.Ops", "audit.ops.svc.cluster.local.", longest, longest + "."):
+            with self.subTest(host=host):
+                url = notifications_host("prod", "--is-upgrade", "--set-string", f"app.notificationsHost={host}")
+                self.assertEqual(url, f"http://{host}:8080")
+
+        for host in ("a" * 64, longest + "b", "a..b", "a..", "http://audit", "audit:8080"):
+            with self.subTest(host=host):
+                result = subprocess.run(
+                    [
+                        "helm",
+                        "template",
+                        "prod",
+                        str(CHARTS / "dashboard"),
+                        "--set-string",
+                        f"app.notificationsHost={host}",
+                    ],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("notificationsHost", result.stderr)
+
     def test_umbrella_default_matches_service(self):
         """Avoid duplicating the chart name or exceeding the Service name limit."""
         defaults = yaml.safe_load((CHARTS / "nvidia-recovery" / "values.yaml").read_text())
