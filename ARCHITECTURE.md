@@ -91,10 +91,11 @@ RabbitMQ. The diagram shows the logical flow rather than individual queues.
 
 Job Manager owns the durable recovery intent. ADI returns attribution evidence
 and applies isolation policy; Job Manager combines the result with the job's
-recovery policy and persists Advice. The optional private NVIDIA Attribution
-provider is disabled by default. ADI remains in the core recovery path: with
-the provider disabled or unavailable, the fail-open path returns no provider
-attributions, allowing policy-driven recovery without inventing a diagnosis.
+recovery policy and persists Advice. Helm enables NVIDIA Attribution by
+default. The getting-started tutorial explicitly disables it. ADI remains in
+the core recovery path. When the provider is disabled or unavailable, the
+fail-open path returns no provider attributions. Recovery can proceed under
+the configured policy without inventing a diagnosis.
 
 ## Follow one failed attempt
 

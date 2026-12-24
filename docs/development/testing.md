@@ -63,8 +63,8 @@ health, HTTP contract, and schema tests run with:
 scripts/ci/test-python.sh --package attribution-adapter
 ```
 
-Private provider qualification in `attribution_adapter/tests/provider/` needs
-explicit selection, the private client, and the ADI workspace package. Missing
+Provider qualification in `attribution_adapter/tests/provider/` needs explicit
+selection, the generated client, and the ADI workspace package. Missing
 dependencies fail that selection rather than silently skipping it. See
 [NVIDIA Attribution](../public-api/optional-attribution.md).
 
