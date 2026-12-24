@@ -121,6 +121,7 @@
           "type": "string",
           "enum": ["debug", "info", "warn", "error"]
         },
+        "jobManagerPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "notificationsHostPostfix": { "type": "string", "minLength": 1 },
         "notificationsPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "apiGatewayBasePath": { "type": "string" },

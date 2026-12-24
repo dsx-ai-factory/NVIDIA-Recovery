@@ -26,6 +26,8 @@ app:
   # A non-empty value must match BASE_PATH used to build the dashboard image.
   base_path: ""
   loggingLevel: info
+  # Set this to match a custom Job Manager Service port.
+  # jobManagerPort: 8080
   notificationsHostPostfix: notifications
   notificationsPort: 8080
   apiGatewayBasePath: "/mission-control/recovery-engine-api"
