@@ -59,7 +59,7 @@ data:
     AGENT_API_URL={{ .Values.app.agent.apiURL | quote }}
     AGENT_WEB_URL={{ .Values.app.agent.webURL | quote }}
     {{ end }}
-    NOTIFICATIONS_HOST=http://{{ .Release.Name }}-{{ .Values.app.notificationsHostPostfix }}:{{ .Values.app.notificationsPort }}
+    NOTIFICATIONS_HOST=http://{{ include "dashboard.notificationsServiceName" . }}:{{ .Values.app.notificationsPort }}
     NEXT_TELEMETRY_DISABLED=1
     DATADOG_WATCHER_URL={{ .Values.app.datadogWatcherURL }}
     DATADOG_ENABLED={{ .Values.app.DATADOG_ENABLED }}
