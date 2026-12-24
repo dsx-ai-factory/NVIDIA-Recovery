@@ -399,12 +399,16 @@ restrictions. `service_type` applies to both API Gateway Services. The evaluatio
 gRPC transport is plaintext; restrict both Services to the intended private networks.
 
 During [render and install](#render-and-install), confirm both rendered Services
-carry the selected annotations. After installation, inspect both Services:
+carry the selected annotations. After installation, inspect both Services by their labels.
+For long release names, the chart shortens the internal Service name.
+If you set `api-gateway.nameOverride`, replace `api-gateway` in the selector
+below with the rendered `app.kubernetes.io/name` label. For example, use
+`app.kubernetes.io/name=recovery-edge` for `api-gateway.nameOverride=recovery-edge`.
 
 ```bash
 kubectl --context "$HEIMDALL_KUBE_CONTEXT" \
   --namespace "$RELEASE_NAMESPACE" \
-  get service "$RELEASE_NAME-api-gateway" "$RELEASE_NAME-api-gateway-internal" \
+  get services --selector "app.kubernetes.io/instance=$RELEASE_NAME,app.kubernetes.io/name=api-gateway" \
   -o json |
   jq '.items[] | {name: .metadata.name, type: .spec.type,
     annotations: .metadata.annotations, addresses: .status.loadBalancer.ingress}'

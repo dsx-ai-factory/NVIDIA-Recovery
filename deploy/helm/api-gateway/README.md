@@ -2,9 +2,15 @@
 
 ## Service annotations
 
-Set `externalService.annotations` for the Service named
-`<gateway-fullname>` and `internalService.annotations` for
-`<gateway-fullname>-internal`. Both accept maps of annotation keys to string
+The public Service uses the gateway's full name. The internal Service appends
+`-internal`. If the full name exceeds 54 characters, the chart shortens the
+internal Service prefix and adds an eight-character hash before `-internal`
+to stay within the 63-character DNS label limit. Use the rendered Service
+name when configuring clients such as the Slurm advisor controller.
+
+Set `externalService.annotations` for the public Service and
+`internalService.annotations` for the internal Service.
+Both accept maps of annotation keys to string
 values; quote values such as `"true"`. Empty maps omit the annotations field.
 `externalService.enabled` controls only the public-listener Service; the
 internal-listener Service is always rendered.

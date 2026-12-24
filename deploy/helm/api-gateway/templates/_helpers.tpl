@@ -29,6 +29,19 @@ If release name contains chart name it will be used as a full name.
 {{- end -}}
 
 {{/*
+Keep valid Service names stable. For longer names reserve 9 characters
+for "-internal" and 9 for a separator and hash of the full gateway name
+so releases sharing a prefix can coexist in one namespace.
+*/}}
+{{- define "api-gateway.internalServiceName" -}}
+  {{- $name := include "api-gateway.fullname" . -}}
+  {{- if gt (len $name) 54 -}}
+    {{- $name = printf "%s-%s" ($name | trunc 45 | trimSuffix "-") ($name | sha256sum | trunc 8) -}}
+  {{- end -}}
+  {{- printf "%s-internal" $name -}}
+{{- end -}}
+
+{{/*
 Create chart name and version as used by the chart label.
 */}}
 {{- define "api-gateway.chart" -}}
