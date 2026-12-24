@@ -351,12 +351,22 @@ Optional telemetry is described in [operations](operations.md#optional-external-
 
 Job Manager, Watcher, and ADI discover the default Notifications Service in the
 same Helm release. Job Manager uses that URL for recovery notifications and,
-unless overridden, `/v1/audit/events` for audit delivery. For a custom Notifications
-name or port, set `job-manager.service_config.notification_service_url` and
-`api-gateway.audit.endpoint` to the Notifications base URL. Set
+unless overridden, `/v1/audit/events` for audit delivery. API Gateway defaults
+to `http://notifications:8080`. Set `api-gateway.audit.endpoint` to the actual
+Notifications base URL even with default chart values if the names differ.
+For example, release `prod` uses `http://prod-notifications:8080`.
+
+For a custom Notifications name or port, also set
+`job-manager.service_config.notification_service_url` to that base URL. Set
 `watcher.config.service.audit_trail.destination` and
 `anomaly-detection-isolator.audit_trail.destination` to the full URL including
 `/v1/audit/events`. Match `dashboard.app.notificationsPort` to the Service port.
+For a Service named `<release>-<suffix>`, set
+`dashboard.app.notificationsHostPostfix` to `<suffix>`. For other names, use
+`dashboard.app.notificationsHost` only if your Dashboard chart exposes that
+setting. On postfix-only versions, keep a compatible Service name or provide
+a matching DNS alias before changing `notifications.fullnameOverride`.
+
 Job Manager's separate `service_config.audit_trail.destination` overrides only
 its audit receiver. An explicit empty destination (`""`) selects logging-only
 audit output.
