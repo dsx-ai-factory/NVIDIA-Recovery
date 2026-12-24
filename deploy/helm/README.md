@@ -93,13 +93,19 @@ the job Timeline. The dashboard environment variable `AUDIT_EVENTS_ENABLED` also
 defaults to on when omitted. This controls UI visibility only; producer delivery
 and ingestion remain active.
 
-With the default `dashboard.app.notificationsHostPostfix` of `notifications`,
-the Dashboard uses the same-release Notifications Service name, including
-its 63-character limit. For example, upgrading a release named
-`notifications-test` changes the Dashboard target from
-`notifications-test-notifications` to `notifications-test`. Other postfixes
-still select `<release>-<postfix>` literally. Set
-`dashboard.app.notificationsPort` to the Service port (default `8080`).
+The umbrella chart sets `dashboard.app.notificationsSameRelease=true`.
+With the default postfix, the Dashboard follows the Notifications Service
+name, including its 63-character limit. For example, release
+`notifications-test` now targets `notifications-test` instead of
+`notifications-test-notifications`. When reusing old values, set the flag
+explicitly to select this behavior.
+
+Standalone Dashboard installs and upgrades retain `<release>-<postfix>`.
+A custom `app.notificationsHostPostfix` always uses that format. For a separate
+release or a custom Service name, set `app.notificationsHost` to the exact
+hostname without a scheme or port. It overrides both naming rules. Set
+`app.notificationsPort` to the Service port (default `8080`). Prefix these
+settings with `dashboard.` in umbrella values.
 
 ## Shared OTLP collector integration
 

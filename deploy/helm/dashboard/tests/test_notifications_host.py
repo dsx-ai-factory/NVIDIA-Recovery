@@ -31,13 +31,36 @@ def notifications_host(release, *args):
 class NotificationsHostTest(unittest.TestCase):
     """Exercise same-release discovery and the existing custom postfix contract."""
 
-    def test_default_matches_service(self):
+    def test_standalone_upgrade_keeps_separate_release(self):
+        """A standalone release can already contain the postfix."""
+        release = "prod-notifications"
+        service = render(f"{release}-notifications", "notifications", "service")
+        expected = f"http://{service['metadata']['name']}:8080"
+        self.assertEqual(notifications_host(release, "--is-upgrade"), expected)
+
+    def test_literal_host_takes_precedence(self):
+        """A separate DNS name does not require a release prefix."""
+        for same_release in ("true", "false"):
+            url = notifications_host(
+                "prod",
+                "--is-upgrade",
+                "--set",
+                f"app.notificationsSameRelease={same_release},app.notificationsHost=audit.ops.svc,"
+                "app.notificationsHostPostfix=custom,app.notificationsPort=19080",
+            )
+            self.assertEqual(url, "http://audit.ops.svc:19080")
+
+    def test_umbrella_default_matches_service(self):
         """Avoid duplicating the chart name or exceeding the Service name limit."""
+        defaults = yaml.safe_load((CHARTS / "nvidia-recovery" / "values.yaml").read_text())
+        same_release = defaults["dashboard"]["app"]["notificationsSameRelease"]
+        self.assertIs(same_release, True)
         for release in ("heimdall", "notifications", "notifications-test", "x" * 49, "x" * 50, "x" * 53):
             with self.subTest(release=release):
                 service = render(release, "notifications", "service")
                 expected = f"http://{service['metadata']['name']}:{service['spec']['ports'][0]['port']}"
-                self.assertEqual(notifications_host(release), expected)
+                url = notifications_host(release, "--is-upgrade", "--set", "app.notificationsSameRelease=true")
+                self.assertEqual(url, expected)
 
     def test_upgrade_preserves_custom_postfix_and_port(self):
         """Custom postfixes remain literal even when already in the release name."""

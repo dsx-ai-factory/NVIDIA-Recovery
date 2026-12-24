@@ -60,12 +60,14 @@ instead of silently invalidating sessions when existing keys cannot be recovered
 {{- end -}}
 
 {{/*
-Match the same-release Notifications Service name by default, including its
-DNS label limit. Keep custom postfixes literal for standalone deployments.
+Use chart fullname rules only for the bundled Notifications Service.
+A standalone Dashboard can point at a separately released Service.
 */}}
 {{- define "dashboard.notificationsServiceName" -}}
 {{- $postfix := .Values.app.notificationsHostPostfix -}}
-{{- if ne $postfix "notifications" -}}
+{{- if .Values.app.notificationsHost -}}
+{{- .Values.app.notificationsHost -}}
+{{- else if or (not .Values.app.notificationsSameRelease) (ne $postfix "notifications") -}}
 {{- printf "%s-%s" .Release.Name $postfix -}}
 {{- else if contains $postfix .Release.Name -}}
 {{- .Release.Name -}}

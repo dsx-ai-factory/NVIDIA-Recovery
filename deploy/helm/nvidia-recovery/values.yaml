@@ -29,6 +29,8 @@ attribution-service:
   enabled: true
 dashboard:
   enabled: false
+  app:
+    notificationsSameRelease: true
 watcher:
   enabled: false
 notifications:
