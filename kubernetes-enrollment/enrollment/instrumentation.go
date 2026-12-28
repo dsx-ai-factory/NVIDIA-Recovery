@@ -55,9 +55,9 @@ func ExclusionKey(jobID string) string {
 // persists the policy, allocates a fresh job ID with allocate, labels the
 // workload and each Pod template with it, and adds a required DoesNotExist
 // expression for the exclusion key to every nonempty node selector term. The
-// expression is installed even when failed-node exclusion is disabled so that
-// a later Node label is the only step needed to activate it. Empty selectors
-// and terms already match no nodes and are left unchanged, as is all other
+// expression is installed regardless of policy so Verify can check the same
+// instrumentation shape for every enrolled workload. Empty selectors and
+// terms already match no nodes and are left unchanged, as is all other
 // placement.
 //
 // Every creation gets its own identity. A submitted workload that already

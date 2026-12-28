@@ -17,8 +17,8 @@
 # The mutating webhook uses failurePolicy Ignore. During an outage, opted-in
 # workloads start through native admission and stay unmanaged, and UPDATE
 # restoration of Recovery-owned fields is skipped. The validating webhook uses
-# failurePolicy Fail so an outage cannot be used to opt in late, enable
-# exclusion, or remove instrumentation; updates to opted-in workloads wait for
+# failurePolicy Fail so an outage cannot be used to opt in late, change
+# policy, or remove instrumentation; updates to opted-in workloads wait for
 # the webhook.
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingWebhookConfiguration

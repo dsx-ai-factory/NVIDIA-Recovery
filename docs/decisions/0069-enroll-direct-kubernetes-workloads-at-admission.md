@@ -42,20 +42,25 @@ allocates a fresh Recovery job UUID and a Recovery-owned exclusion key per
 creation, including for generated names.
 Reject conflicting Recovery instrumentation. For every enrolled workload, add
 a required `DoesNotExist` expression for that key to each nonempty node selector
-term, even when the workload opts out of failed-node exclusion.
+term, even when exclusion is disabled, so verification and restoration use
+one instrumentation shape regardless of policy.
 If required node affinity is absent, create a term containing the expression.
 Preserve empty selectors and terms, which already match no nodes, along with
 all other placement settings. Limit the patch to Recovery-owned additions and
-make repeated mutation idempotent. The recovery reconciler may activate the
-preinstalled rule through Node labels only when the workload's policy enables
-exclusion. Keep admission side-effect-free and
+make repeated mutation idempotent. The recovery reconciler labels Nodes with
+the exclusion key only for workloads whose policy enables exclusion.
+Keep admission side-effect-free and
 independent of reconciler and backend availability.
 
-Admission establishes enrollment at CREATE. Reject updates that enable
-exclusion after creation. Validate against late opt-in and protect the exclusion key and
-required instrumentation on updates. UPDATE validation must allow native
-suspend and resume operations that leave Recovery policy and instrumentation
-intact. Discovery records the persisted workload's Kubernetes UID as
+Admission establishes enrollment and policy at CREATE. Reject updates that
+add, remove, or change a policy annotation on an opted-in workload that carries
+a Recovery job ID. Changing policy for an enrolled workload requires a fresh
+submission. Removing the opt-in label permanently ends Recovery management and
+may include a policy edit in the same request. The workload cannot opt in
+again, and Recovery ignores its later edits. Reject late opt-in. Protect the
+exclusion key and required instrumentation on updates. UPDATE validation must
+allow native suspend and resume operations that leave Recovery policy and
+instrumentation intact. Discovery records the persisted workload's Kubernetes UID as
 `scheduler_metadata.workload_uid` on the corresponding job record. Before
 authorizing recovery, the reconciler verifies enrollment instrumentation,
 persisted policy, and every applicable template. It requires the live job UUID
@@ -66,6 +71,8 @@ Recovery treats an opted-in workload as unmanaged while its persisted
 instrumentation fails verification. The reconciler emits a workload-associated
 `RecoveryUnmanaged` Event explaining the verification failure. Submitting a
 fresh workload is the supported way to rerun CREATE enrollment.
+On an opted-in workload that carries a Recovery job ID, a persisted policy
+that fails verification cannot be corrected by UPDATE.
 
 Discovery retains attempt history for identifiable workloads even when
 verification fails. It uses that history to reconcile after a restart.
@@ -92,7 +99,7 @@ reason to deduplicate while the Event exists.
   acceptance of zero and omitted budgets, zero-budget Events, dry runs,
   generated names, and preserved placement on initial and replacement Pods.
   Verify that exclusion-disabled workloads receive the affinity at CREATE
-  and that an UPDATE cannot enable exclusion.
+  and that an UPDATE to an opted-in workload cannot change policy.
   Submit an opted-in workload without enrollment instrumentation during a
   webhook outage. After Recovery returns, verify the same UID remains
   unmanaged while instrumentation is missing and receives the unmanaged Event.
@@ -102,8 +109,7 @@ reason to deduplicate while the Event exists.
   Verify that a workload carrying an existing job UUID fails authorization
   when its Kubernetes UID differs from the recorded `workload_uid`.
 - **Policy.** Choose metadata keys, allowed controller settings, the cap
-  default and exhaustion behavior, and which other policy edits or opt-out
-  are allowed.
+  default and exhaustion behavior.
 - **Enrollment.** Choose the per-create key scheme and whether Event
   redelivery after expiry is acceptable. The
   reconciler must be able to observe opted-in workloads without admission
@@ -113,6 +119,8 @@ reason to deduplicate while the Event exists.
 
 ## Alternatives Rejected
 
+- Edit policy in place after CREATE, such as disabling exclusion. Submit a
+  fresh workload to change its policy.
 - Block opted-in CREATE requests while the webhook is unavailable. The
   availability contract allows these workloads to start unmanaged.
 - Mutate the parent after creation. The controller can create the first Pods

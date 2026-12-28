@@ -186,9 +186,8 @@ func TestAdmissionAgainstAPIServer(t *testing.T) {
 			"unknown key":        {"recovery.nvidia.com/max-restart": "1"},
 		} {
 			w := jobSet(enabledNamespace, "rejected", policy)
-			if err := c.kube.Create(t.Context(), w); err == nil {
-				t.Errorf("%s: API server accepted %v", name, policy)
-				c.cleanup(t, w)
+			if err := c.kube.Create(t.Context(), w); !apierrors.IsForbidden(err) {
+				t.Errorf("%s: creating with policy %v = %v, want forbidden", name, policy, err)
 			}
 		}
 	})
@@ -279,8 +278,8 @@ func TestAdmissionAgainstAPIServer(t *testing.T) {
 			}
 		}
 		enable := map[string]any{"metadata": map[string]any{"annotations": map[string]any{enrollment.FailedNodeExclusionAnnotation: "true"}}}
-		if err := c.mergePatch(t, disabled, enable); err == nil {
-			t.Error("enabled failed-node exclusion after creation")
+		if err := c.mergePatch(t, disabled, enable); !apierrors.IsForbidden(err) {
+			t.Errorf("enabling failed-node exclusion = %v, want forbidden", err)
 		}
 		strip := map[string]any{"spec": map[string]any{"pytorchReplicaSpecs": map[string]any{"Worker": map[string]any{
 			"template": map[string]any{"spec": map[string]any{"affinity": nil}}}}}}
@@ -303,47 +302,31 @@ func TestAdmissionAgainstAPIServer(t *testing.T) {
 			t.Error("accepted a late opt-in")
 		}
 		if err := c.patchLabels(t, disabled, map[string]any{enrollment.EnabledLabel: nil}); err != nil {
-			t.Errorf("opt-out: %v", err)
+			t.Fatalf("opt-out: %v", err)
+		}
+		if err := c.mergePatch(t, disabled, enable); err != nil {
+			t.Errorf("policy edit after opt-out: %v", err)
+		}
+		if err := c.patchLabels(t, disabled, map[string]any{enrollment.EnabledLabel: "true"}); !apierrors.IsForbidden(err) {
+			t.Errorf("opt back in = %v, want forbidden", err)
 		}
 	})
 
-	t.Run("malformed stored policy cannot be used to enable exclusion", func(t *testing.T) {
-		persistedExclusion := func() string {
-			return c.get(t, malformedBudget).GetAnnotations()[enrollment.FailedNodeExclusionAnnotation]
-		}
-		// Each update repairs the budget and supplies a valid cap, so only
-		// the exclusion value can make it unacceptable. A nil value removes
-		// the annotation, which parses as enabled.
-		for name, exclusion := range map[string]any{"explicit true": "true", "omitted": nil, "malformed": "yes"} {
-			patch := map[string]any{"metadata": map[string]any{"annotations": map[string]any{
-				enrollment.MaxRestartsAnnotation:         "1",
-				enrollment.FailedNodeExclusionAnnotation: exclusion,
-				enrollment.MaxExcludedNodesAnnotation:    "2",
-			}}}
-			// The validator's denial reaches the client as Forbidden; any
-			// other error, such as a transport failure, proves nothing.
-			if err := c.mergePatch(t, malformedBudget, patch); !apierrors.IsForbidden(err) {
-				t.Errorf("%s: update error = %v, want the validator's Forbidden denial", name, err)
-			}
-			if got := persistedExclusion(); got != "false" {
-				t.Fatalf("%s: persisted %s = %q, want \"false\"", name, enrollment.FailedNodeExclusionAnnotation, got)
-			}
-		}
-
+	t.Run("malformed stored policy is fixed at creation", func(t *testing.T) {
 		if err := c.mergePatch(t, malformedBudget, map[string]any{"spec": map[string]any{"suspend": true}}); err != nil {
 			t.Errorf("native suspend: %v", err)
 		}
-		if got := persistedExclusion(); got != "false" {
-			t.Errorf("after suspend, persisted %s = %q, want \"false\"", enrollment.FailedNodeExclusionAnnotation, got)
-		}
-
 		repair := map[string]any{"metadata": map[string]any{"annotations": map[string]any{enrollment.MaxRestartsAnnotation: "1"}}}
-		if err := c.mergePatch(t, malformedBudget, repair); err != nil {
-			t.Fatalf("repairing the budget with exclusion still disabled: %v", err)
+		if err := c.mergePatch(t, malformedBudget, repair); !apierrors.IsForbidden(err) {
+			t.Errorf("repairing the restart budget = %v, want forbidden", err)
 		}
-		policy, err := enrollment.ParsePolicy(c.get(t, malformedBudget).GetAnnotations())
-		if err != nil || policy.FailedNodeExclusion {
-			t.Errorf("policy after repair = %+v (%v), want a valid policy with exclusion disabled", policy, err)
+		remove := map[string]any{"metadata": map[string]any{"annotations": map[string]any{enrollment.FailedNodeExclusionAnnotation: nil}}}
+		if err := c.mergePatch(t, malformedBudget, remove); !apierrors.IsForbidden(err) {
+			t.Errorf("removing failed-node exclusion = %v, want forbidden", err)
+		}
+		annotations := c.get(t, malformedBudget).GetAnnotations()
+		if exclusion, budget := annotations[enrollment.FailedNodeExclusionAnnotation], annotations[enrollment.MaxRestartsAnnotation]; exclusion != "false" || budget != "oops" {
+			t.Errorf("stored exclusion and budget = %q, %q, want false, oops", exclusion, budget)
 		}
 	})
 
@@ -394,19 +377,18 @@ func TestAdmissionAgainstAPIServer(t *testing.T) {
 			t.Errorf("coordinator expressions = %v, want the user's zone expression and the exclusion", expressions)
 		}
 
-		// Restoration must not hide a policy change from validation, and
-		// a valid explicit request still applies.
+		// Explicit policy changes must be denied after restoration.
 		budget := map[string]string{enrollment.MaxRestartsAnnotation: "5"}
-		if err := c.tryApply(t, manifest(budget), owner); err == nil {
-			t.Error("reapply changed the restart budget after creation")
+		if err := c.tryApply(t, manifest(budget), owner); !apierrors.IsForbidden(err) {
+			t.Errorf("reapply changing the restart budget = %v, want forbidden", err)
 		}
 		disable := map[string]string{enrollment.FailedNodeExclusionAnnotation: "false"}
-		if err := c.tryApply(t, manifest(disable), owner); err != nil {
-			t.Fatalf("reapply disabling failed-node exclusion: %v", err)
+		if err := c.tryApply(t, manifest(disable), owner); !apierrors.IsForbidden(err) {
+			t.Fatalf("reapply disabling failed-node exclusion = %v, want forbidden", err)
 		}
-		disabled, err := enrollment.Verify(c.get(t, original))
-		if err != nil || disabled.JobID != before.JobID || disabled.Policy.FailedNodeExclusion {
-			t.Errorf("enrollment after disabling exclusion = %+v (%v), want job ID %s without exclusion", disabled, err, before.JobID)
+		afterDenial, err := enrollment.Verify(c.get(t, original))
+		if err != nil || !reflect.DeepEqual(afterDenial, before) {
+			t.Errorf("enrollment after denied policy change = %+v (%v), want %+v", afterDenial, err, before)
 		}
 	})
 }

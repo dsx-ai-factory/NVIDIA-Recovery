@@ -14,6 +14,7 @@ import (
 	"go.uber.org/zap/zaptest"
 	jsonpatch "gomodules.xyz/jsonpatch/v2"
 	admissionv1 "k8s.io/api/admission/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
@@ -91,7 +92,7 @@ func TestMutatorDeniesAResubmittedAdmittedManifest(t *testing.T) {
 func TestMutatorDeniesInvalidPolicyAndIgnoresUnlabeledWorkloads(t *testing.T) {
 	invalid := strings.Replace(pyTorchJobManifest, `"labels": {"recovery.nvidia.com/enabled": "true"}`,
 		`"labels": {"recovery.nvidia.com/enabled": "true"}, "annotations": {"recovery.nvidia.com/max-restarts": "-1"}`, 1)
-	if response := mutate(t, invalid); response.Allowed {
+	if response := mutate(t, invalid); response.Allowed || response.Result == nil || !apierrors.IsForbidden(&apierrors.StatusError{ErrStatus: *response.Result}) {
 		t.Error("allowed a workload with a negative restart budget")
 	}
 
@@ -119,8 +120,9 @@ func TestValidatorAllowsSuspendAndDeniesLateExclusion(t *testing.T) {
 	annotations := enabled.GetAnnotations()
 	annotations[enrollment.FailedNodeExclusionAnnotation] = "true"
 	enabled.SetAnnotations(annotations)
-	if response := validate(t, previous, enabled); response.Allowed {
-		t.Error("allowed enabling failed-node exclusion after creation")
+	response := validate(t, previous, enabled)
+	if response.Allowed || response.Result == nil || !apierrors.IsForbidden(&apierrors.StatusError{ErrStatus: *response.Result}) {
+		t.Errorf("enabling failed-node exclusion = %v, want forbidden", response.Result)
 	}
 }
 
@@ -170,7 +172,8 @@ func TestUpdateRestorationKeepsPolicyRequestsVisibleToValidation(t *testing.T) {
 			`"labels": {"recovery.nvidia.com/enabled": "true"}, "annotations": {`+annotations+`}`, 1)
 	}
 	defaults := enrollment.Policy{StopOnApplicationError: true, FailedNodeExclusion: true, MaxExcludedNodes: 2}
-	withoutExclusion := enrollment.Policy{StopOnApplicationError: true}
+	disabledManifest := withAnnotations(`"recovery.nvidia.com/failed-node-exclusion": "false"`)
+	disabledPolicy := enrollment.Policy{StopOnApplicationError: true}
 	tests := map[string]struct {
 		created, resubmitted string
 		// want is the stored policy, or nil when the update is denied.
@@ -179,23 +182,14 @@ func TestUpdateRestorationKeepsPolicyRequestsVisibleToValidation(t *testing.T) {
 		"omitting admission defaults keeps the policy": {
 			created: pyTorchJobManifest, resubmitted: pyTorchJobManifest, want: &defaults,
 		},
-		"explicitly disabling exclusion is allowed": {
+		"reapplying with exclusion disabled keeps the policy": {
+			created: disabledManifest, resubmitted: disabledManifest, want: &disabledPolicy,
+		},
+		"explicitly disabling exclusion is denied": {
 			created: pyTorchJobManifest, resubmitted: withAnnotations(`"recovery.nvidia.com/failed-node-exclusion": "false"`),
-			want: &withoutExclusion,
-		},
-		"disabling exclusion over the cap admission wrote is allowed": {
-			created: pyTorchJobManifest,
-			resubmitted: withAnnotations(`"recovery.nvidia.com/failed-node-exclusion": "false", ` +
-				`"recovery.nvidia.com/max-excluded-nodes": "2"`),
-			want: &withoutExclusion,
-		},
-		"disabling exclusion with a different cap is invalid": {
-			created: pyTorchJobManifest,
-			resubmitted: withAnnotations(`"recovery.nvidia.com/failed-node-exclusion": "false", ` +
-				`"recovery.nvidia.com/max-excluded-nodes": "3"`),
 		},
 		"omitting a disabled exclusion would enable it": {
-			created: withAnnotations(`"recovery.nvidia.com/failed-node-exclusion": "false"`), resubmitted: pyTorchJobManifest,
+			created: disabledManifest, resubmitted: pyTorchJobManifest,
 		},
 		"omitting a nondefault exclusion cap changes it": {
 			created: withAnnotations(`"recovery.nvidia.com/max-excluded-nodes": "4"`), resubmitted: pyTorchJobManifest,
@@ -326,7 +320,10 @@ func update(t *testing.T, previous, next *unstructured.Unstructured) *unstructur
 		t.Fatal(err)
 	}
 	stored := applyPatch(t, string(raw), response.Patches)
-	if !validate(t, previous, stored).Allowed {
+	if response := validate(t, previous, stored); !response.Allowed {
+		if response.Result == nil || !apierrors.IsForbidden(&apierrors.StatusError{ErrStatus: *response.Result}) {
+			t.Fatalf("UPDATE validation = %v, want forbidden", response.Result)
+		}
 		return nil
 	}
 	return stored

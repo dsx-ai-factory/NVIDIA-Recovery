@@ -35,12 +35,6 @@ func TestValidateUpdateAllowsNativeWritesThatKeepEnrollment(t *testing.T) {
 				map[string]any{"key": key, "operator": "DoesNotExist"},
 			}}))
 		},
-		"disable failed-node exclusion": func(t *testing.T, w *unstructured.Unstructured) {
-			annotations := w.GetAnnotations()
-			annotations[enrollment.FailedNodeExclusionAnnotation] = "false"
-			delete(annotations, enrollment.MaxExcludedNodesAnnotation)
-			w.SetAnnotations(annotations)
-		},
 		"opt out": func(t *testing.T, w *unstructured.Unstructured) {
 			labels := w.GetLabels()
 			delete(labels, enrollment.EnabledLabel)
@@ -61,6 +55,12 @@ func TestValidateUpdateAllowsNativeWritesThatKeepEnrollment(t *testing.T) {
 
 func TestValidateUpdateRejectsChangesToEnrollment(t *testing.T) {
 	tests := map[string]func(*testing.T, *unstructured.Unstructured){
+		"disable failed-node exclusion": func(t *testing.T, w *unstructured.Unstructured) {
+			annotations := w.GetAnnotations()
+			annotations[enrollment.FailedNodeExclusionAnnotation] = "false"
+			delete(annotations, enrollment.MaxExcludedNodesAnnotation)
+			w.SetAnnotations(annotations)
+		},
 		"enable exclusion after creation": func(t *testing.T, w *unstructured.Unstructured) {
 			// Starts from a workload admitted with exclusion disabled.
 			annotations := w.GetAnnotations()
@@ -109,86 +109,49 @@ func TestValidateUpdateRejectsChangesToEnrollment(t *testing.T) {
 	}
 }
 
-// TestValidateUpdateKeepsExclusionDisabledDespiteMalformedPolicy proves that a
-// stored policy that no longer parses, by default because of an invalid
-// restart budget, cannot be used to enable failed-node exclusion on a workload
-// whose stored policy disables it explicitly. The same workload stays editable
-// for native writes and for repairing the budget. Each update goes through Reinstrument and then
-// ValidateUpdate, as admission applies them.
-func TestValidateUpdateKeepsExclusionDisabledDespiteMalformedPolicy(t *testing.T) {
-	withAnnotations := func(changes map[string]*string) func(*testing.T, *unstructured.Unstructured) {
-		return func(_ *testing.T, w *unstructured.Unstructured) {
-			annotations := w.GetAnnotations()
-			for key, value := range changes {
-				if value == nil {
-					delete(annotations, key)
-				} else {
-					annotations[key] = *value
-				}
-			}
-			w.SetAnnotations(annotations)
-		}
-	}
-	value := func(s string) *string { return &s }
-	tests := map[string]struct {
-		// stored makes the admitted policy unparseable; nil means an
-		// invalid restart budget.
-		stored map[string]*string
-		update func(*testing.T, *unstructured.Unstructured)
-		allow  bool
+// TestValidateUpdateKeepsMalformedStoredPolicyFixed checks that policy is
+// compared as written, so a stored policy that fails verification can only be
+// fixed by submitting a new workload.
+func TestValidateUpdateKeepsMalformedStoredPolicyFixed(t *testing.T) {
+	tests := []struct {
+		name        string
+		exclusion   string
+		update      func(map[string]string)
+		suspend     bool
+		wantAllowed bool
 	}{
-		"repair the budget and enable exclusion explicitly": {update: withAnnotations(map[string]*string{
-			enrollment.MaxRestartsAnnotation:         value("1"),
-			enrollment.FailedNodeExclusionAnnotation: value("true"),
-			enrollment.MaxExcludedNodesAnnotation:    value("2"),
-		})},
-		"repair the budget and omit exclusion, which defaults to enabled": {update: withAnnotations(map[string]*string{
-			enrollment.MaxRestartsAnnotation:         value("1"),
-			enrollment.FailedNodeExclusionAnnotation: nil,
-		})},
-		"repair the budget and replace exclusion with a malformed value": {update: withAnnotations(map[string]*string{
-			enrollment.MaxRestartsAnnotation:         value("1"),
-			enrollment.FailedNodeExclusionAnnotation: value("yes"),
-		})},
-		// A cap is invalid while exclusion is disabled, so it makes the
-		// stored policy unparseable. Dropping the exclusion annotation then
-		// leaves a valid policy with exclusion enabled under that cap.
-		"stored cap and omit exclusion, which defaults to enabled": {
-			stored: map[string]*string{enrollment.MaxExcludedNodesAnnotation: value("2")},
-			update: withAnnotations(map[string]*string{enrollment.FailedNodeExclusionAnnotation: nil}),
-		},
-		"native suspend": {allow: true, update: func(t *testing.T, w *unstructured.Unstructured) {
-			if err := unstructured.SetNestedField(w.Object, true, "spec", "suspend"); err != nil {
-				t.Fatal(err)
-			}
+		{name: "repair the budget", exclusion: "false", update: func(annotations map[string]string) {
+			annotations[enrollment.MaxRestartsAnnotation] = "1"
 		}},
-		"repair the budget and keep exclusion disabled": {allow: true, update: withAnnotations(map[string]*string{
-			enrollment.MaxRestartsAnnotation: value("1"),
-		})},
+		{name: "native suspend", exclusion: "false", suspend: true, wantAllowed: true},
+		{name: "change noncanonical exclusion", exclusion: "False", update: func(annotations map[string]string) {
+			annotations[enrollment.FailedNodeExclusionAnnotation] = "true"
+		}},
 	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
 			previous := admittedWith(t, map[string]string{enrollment.FailedNodeExclusionAnnotation: "false"})
-			stored := tc.stored
-			if stored == nil {
-				stored = map[string]*string{enrollment.MaxRestartsAnnotation: value("oops")}
-			}
-			withAnnotations(stored)(t, previous)
-			if _, err := enrollment.ParsePolicy(previous.GetAnnotations()); err == nil {
-				t.Fatal("stored policy parses; the case needs a malformed stored policy")
-			}
+			annotations := previous.GetAnnotations()
+			annotations[enrollment.FailedNodeExclusionAnnotation] = tc.exclusion
+			annotations[enrollment.MaxRestartsAnnotation] = "oops"
+			previous.SetAnnotations(annotations)
+
 			next := previous.DeepCopy()
-			tc.update(t, next)
+			if tc.suspend {
+				if err := unstructured.SetNestedField(next.Object, true, "spec", "suspend"); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				annotations := next.GetAnnotations()
+				tc.update(annotations)
+				next.SetAnnotations(annotations)
+			}
 			if err := enrollment.Reinstrument(previous, next); err != nil {
 				t.Fatalf("Reinstrument: %v", err)
 			}
 			err := enrollment.ValidateUpdate(previous, next)
-			switch {
-			case tc.allow && err != nil:
-				t.Errorf("ValidateUpdate rejected the update: %v", err)
-			case !tc.allow && err == nil:
-				t.Errorf("ValidateUpdate accepted the update with exclusion annotation %q",
-					next.GetAnnotations()[enrollment.FailedNodeExclusionAnnotation])
+			if allowed := err == nil; allowed != tc.wantAllowed {
+				t.Errorf("ValidateUpdate allowed = %v (%v), want %v", allowed, err, tc.wantAllowed)
 			}
 		})
 	}
@@ -211,6 +174,11 @@ func TestValidateUpdateKeepsMissedAdmissionUnmanaged(t *testing.T) {
 	instrumented := admitted(t)
 	if err := enrollment.ValidateUpdate(missed, instrumented); err == nil {
 		t.Error("accepted adding admission instrumentation to a workload that missed admission")
+	}
+	editedPolicy := missed.DeepCopy()
+	editedPolicy.SetAnnotations(map[string]string{enrollment.MaxRestartsAnnotation: "5"})
+	if err := enrollment.ValidateUpdate(missed, editedPolicy); err != nil {
+		t.Errorf("rejected a policy edit on a workload that missed admission: %v", err)
 	}
 	suspended := missed.DeepCopy()
 	if err := unstructured.SetNestedField(suspended.Object, true, "spec", "suspend"); err != nil {

@@ -21,8 +21,8 @@ import (
 // still opted in. A late opt-in, a workload that missed admission, or an
 // opt-out therefore gains nothing here and is left to ValidateUpdate. Restored
 // values come from previous: the same job ID and exclusion key, and each
-// omitted policy annotation whose persisted value equals what omission would
-// parse to. Restoring that value cannot change what the request asks for, so
+// omitted policy annotation whose persisted value equals the default.
+// Restoring that value cannot change what the request asks for, so
 // ValidateUpdate still sees every real policy change, such as dropping an
 // explicit restart budget or a disabled exclusion. Values present in next,
 // including a different job ID or an explicit policy request, are never
@@ -53,20 +53,10 @@ func Reinstrument(previous, next *unstructured.Unstructured) error {
 		annotations = map[string]string{}
 	}
 	persisted := enrolled.Policy.Annotations()
-	// Disabling exclusion is the one allowed policy change. The exclusion cap
-	// admission wrote is valid only while exclusion is enabled, and a client
-	// that does not own it, such as a server-side applier, cannot remove it.
-	// Drop the unchanged cap so the request stays valid; a different cap is
-	// kept and rejected.
-	if enrolled.Policy.FailedNodeExclusion && annotations[FailedNodeExclusionAnnotation] == "false" &&
-		annotations[MaxExcludedNodesAnnotation] == persisted[MaxExcludedNodesAnnotation] {
-		delete(annotations, MaxExcludedNodesAnnotation)
-	}
-	if requestedPolicy, err := ParsePolicy(annotations); err == nil {
-		for key, value := range requestedPolicy.Annotations() {
-			if _, requested := annotations[key]; !requested && persisted[key] == value {
-				annotations[key] = value
-			}
+	defaultPolicy, _ := ParsePolicy(nil)
+	for key, value := range defaultPolicy.Annotations() {
+		if _, requested := annotations[key]; !requested && persisted[key] == value {
+			annotations[key] = value
 		}
 	}
 	next.SetAnnotations(annotations)
@@ -86,23 +76,23 @@ func Reinstrument(previous, next *unstructured.Unstructured) error {
 	return nil
 }
 
-// ValidateUpdate enforces that enrollment is fixed at creation. It rejects:
+// ValidateUpdate checks updates to workloads that stay opted in, with an
+// additional check for late opt-in. It rejects:
 //
 //   - late opt-in, where an update adds EnabledLabel=true;
 //   - adding a Recovery job ID to an opted-in workload that missed admission;
 //   - changing or removing an admitted workload's job ID;
-//   - any policy change other than disabling failed-node exclusion, and
-//     in particular enabling exclusion after creation, which is rejected
-//     even when another stored policy annotation is malformed;
+//   - adding, removing, or changing a policy annotation on an opted-in workload
+//     that carries a Recovery job ID;
 //   - an update that leaves an admitted workload without its complete
 //     Pod template instrumentation.
 //
 // Updates that preserve Recovery labels, policy, and instrumentation are
 // allowed, including native suspend and resume and placement edits that keep
-// the exclusion expression in every nonempty node selector term. Removing the
-// opt-in label is allowed; the workload is then unmanaged and cannot opt in
-// again. Admission applies Reinstrument before this check, so fields that an
-// update merely dropped have already been restored.
+// the exclusion expression in every nonempty node selector term. An update
+// that removes the opt-in label is allowed without further checks; the workload
+// is then permanently unmanaged and cannot opt in again. Admission applies
+// Reinstrument before this check to restore omitted fields.
 func ValidateUpdate(previous, next *unstructured.Unstructured) error {
 	wasEnabled := previous.GetLabels()[EnabledLabel] == "true"
 	isEnabled := next.GetLabels()[EnabledLabel] == "true"
@@ -125,46 +115,18 @@ func ValidateUpdate(previous, next *unstructured.Unstructured) error {
 		return errors.Newf("label %s is immutable", JobIDLabel)
 	}
 
-	previousPolicy, err := ParsePolicy(previous.GetAnnotations())
-	if err != nil {
-		// An unrelated malformed key, such as an invalid restart budget, must
-		// not open a path to enabling exclusion. When the stored exclusion is
-		// exactly "false", reject any next value other than exactly "false":
-		// "true", a malformed value, and omission, which parses as enabled.
-		// Reinstrument cannot hide omission, because it restores nothing for
-		// a stored object that does not verify.
-		//
-		// Only the canonical "false" that parseBool accepts counts as a
-		// disabled exclusion; this check must keep that spelling in step with
-		// parseBool. Any other stored value, such as "False", is not a
-		// disabled exclusion to ParsePolicy and is left to the deferred
-		// general UPDATE guard.
-		if previous.GetAnnotations()[FailedNodeExclusionAnnotation] == "false" &&
-			next.GetAnnotations()[FailedNodeExclusionAnnotation] != "false" {
-			return errors.Newf("failed-node exclusion cannot be enabled after creation: %s must remain \"false\"; submit a new workload instead",
-				FailedNodeExclusionAnnotation)
+	// Policy is fixed at creation. The annotations are compared as written, not
+	// parsed, so the rule also holds for a stored policy that does not parse.
+	// That state arises only when admission was bypassed; the workload stays
+	// unmanaged until it is resubmitted.
+	previousAnnotations := previous.GetAnnotations()
+	nextAnnotations := next.GetAnnotations()
+	for _, key := range policyAnnotations {
+		previousValue, wasPresent := previousAnnotations[key]
+		nextValue, isPresent := nextAnnotations[key]
+		if wasPresent != isPresent || previousValue != nextValue {
+			return errors.Newf("Recovery policy is fixed at creation: annotation %s cannot be added, removed, or changed; submit a new workload instead", key)
 		}
-		// Otherwise the stored policy was not produced by admission. Keep
-		// the object editable, including repairs of the malformed key;
-		// Verify already reports it as unmanaged.
-		return nil
-	}
-	nextPolicy, err := ParsePolicy(next.GetAnnotations())
-	if err != nil {
-		return err
-	}
-	if !previousPolicy.FailedNodeExclusion && nextPolicy.FailedNodeExclusion {
-		return errors.New("failed-node exclusion cannot be enabled after creation; submit a new workload instead")
-	}
-	disablesExclusion := previousPolicy.FailedNodeExclusion && !nextPolicy.FailedNodeExclusion
-	if disablesExclusion {
-		// Compare the remaining policy as if exclusion had been disabled at
-		// creation.
-		previousPolicy.FailedNodeExclusion = false
-		previousPolicy.MaxExcludedNodes = 0
-	}
-	if !equalPolicy(previousPolicy, nextPolicy) {
-		return errors.New("Recovery policy is immutable after creation except disabling failed-node exclusion")
 	}
 
 	if _, err := Verify(previous); err != nil {

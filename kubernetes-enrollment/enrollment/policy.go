@@ -158,20 +158,6 @@ func (p Policy) EffectiveMaxRestarts(defaultMaxRestarts int32) int32 {
 	return defaultMaxRestarts
 }
 
-// equalPolicy reports whether two parsed policies are identical, including
-// whether a restart budget was given.
-func equalPolicy(a, b Policy) bool {
-	if (a.MaxRestarts == nil) != (b.MaxRestarts == nil) {
-		return false
-	}
-	if a.MaxRestarts != nil && *a.MaxRestarts != *b.MaxRestarts {
-		return false
-	}
-	return a.StopOnApplicationError == b.StopOnApplicationError &&
-		a.FailedNodeExclusion == b.FailedNodeExclusion &&
-		a.MaxExcludedNodes == b.MaxExcludedNodes
-}
-
 func isPolicyAnnotation(key string) bool {
 	for _, known := range policyAnnotations {
 		if key == known {

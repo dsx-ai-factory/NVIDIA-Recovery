@@ -40,11 +40,12 @@ preserved.
 
 Admission establishes enrollment at CREATE. UPDATE validation rejects late
 opt-in, adding a job ID to a workload that missed admission, changing the job
-ID, enabling failed-node exclusion, and other policy changes except disabling
-exclusion. It also protects required instrumentation on enrolled workloads.
-Native writes that keep enrollment intact, such as suspend and resume, are
-allowed. Removing the opt-in label is allowed, but the workload cannot opt in
-again.
+ID, and adding, removing, or changing a policy annotation on an opted-in workload
+that carries a Recovery job ID. To change policy, submit a new workload. UPDATE
+validation also protects required instrumentation and allows native writes such
+as suspend and resume. Removing the opt-in label permanently ends Recovery
+management and may include a policy edit in the same request. The workload
+cannot opt in again, and Recovery ignores its later edits.
 
 Clients may resubmit their own manifest, for example by server-side apply with
 the same field manager or by a full replacement. Before validation, UPDATE
@@ -54,9 +55,7 @@ labels and exclusion expressions, and each omitted policy annotation whose
 value equals the default. Other placement is unchanged. Values in the request
 are never overwritten. Omitting a non-default policy value, such as a disabled
 exclusion or an explicit restart budget, is still a policy change and is
-rejected. When an update disables exclusion, the unchanged
-`max-excluded-nodes` value written at admission is dropped. Late opt-ins and
-workloads that missed admission get nothing restored.
+rejected. Late opt-ins and workloads that missed admission get nothing restored.
 
 The [`enrollment`](enrollment) package is the shared parser and verifier.
 Components that act on a workload must call `enrollment.AuthorizeRecovery`
@@ -78,7 +77,9 @@ Event per workload UID and reason.
 
 - `RecoveryUnmanaged` (Warning) explains why the persisted workload failed
   enrollment verification. Recovery stays inactive while verification fails.
-  Submit a new workload to rerun CREATE enrollment.
+  A policy annotation that fails verification cannot be corrected in place
+  on an opted-in workload that carries a Recovery job ID. Submit a new workload to rerun CREATE
+  enrollment.
 - `RecoveryRestartBudgetZero` (Normal) reports an effective restart budget of zero.
 
 The Event name is derived from the reason and UID, so the API server
