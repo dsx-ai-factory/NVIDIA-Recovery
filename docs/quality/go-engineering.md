@@ -7,7 +7,7 @@ must not replace them.
 
 ## Modules And Authority
 
-NVIDIA Recovery has three production Go modules and a test-only qualification module:
+NVIDIA Recovery has five production Go modules and a test-only qualification module:
 
 | Module | Role |
 | --- | --- |
@@ -15,6 +15,7 @@ NVIDIA Recovery has three production Go modules and a test-only qualification mo
 | `advice-operator/` | Kubernetes Advice CRD API and reconciliation controller. |
 | `slurm-advisor-controller/` | Slurm adapter and level-based recovery controller. |
 | `kubernetes-job-controller/` | Read-only Kubernetes workload discovery and metadata publication. |
+| `kubernetes-enrollment/` | Kubernetes workload admission, enrollment policy, and enrollment Events. |
 | `tests/workload_map/` | Offline Workload-Map SDK qualification probe; checked with `make verify-workload-map`. |
 
 Advice Operator is included in shared Go verification and release source archives.

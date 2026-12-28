@@ -208,6 +208,8 @@ jobs:
             slurm-advisor-controller/go.sum
             kubernetes-job-controller/go.mod
             kubernetes-job-controller/go.sum
+            kubernetes-enrollment/go.mod
+            kubernetes-enrollment/go.sum
 
       - name: Install pinned Go tools
         run: make install-go-tools
@@ -331,6 +333,8 @@ jobs:
             slurm-advisor-controller/go.sum
             kubernetes-job-controller/go.mod
             kubernetes-job-controller/go.sum
+            kubernetes-enrollment/go.mod
+            kubernetes-enrollment/go.sum
 
       - name: Install pinned Go tools
         run: make install-go-tools
@@ -362,6 +366,7 @@ jobs:
             advice-operator/coverage.out
             slurm-advisor-controller/coverage.out
             kubernetes-job-controller/coverage.out
+            kubernetes-enrollment/coverage.out
           if-no-files-found: warn
 
   advice-operator-image:
