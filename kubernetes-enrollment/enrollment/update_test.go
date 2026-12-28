@@ -109,6 +109,91 @@ func TestValidateUpdateRejectsChangesToEnrollment(t *testing.T) {
 	}
 }
 
+// TestValidateUpdateKeepsExclusionDisabledDespiteMalformedPolicy proves that a
+// stored policy that no longer parses, by default because of an invalid
+// restart budget, cannot be used to enable failed-node exclusion on a workload
+// whose stored policy disables it explicitly. The same workload stays editable
+// for native writes and for repairing the budget. Each update goes through Reinstrument and then
+// ValidateUpdate, as admission applies them.
+func TestValidateUpdateKeepsExclusionDisabledDespiteMalformedPolicy(t *testing.T) {
+	withAnnotations := func(changes map[string]*string) func(*testing.T, *unstructured.Unstructured) {
+		return func(_ *testing.T, w *unstructured.Unstructured) {
+			annotations := w.GetAnnotations()
+			for key, value := range changes {
+				if value == nil {
+					delete(annotations, key)
+				} else {
+					annotations[key] = *value
+				}
+			}
+			w.SetAnnotations(annotations)
+		}
+	}
+	value := func(s string) *string { return &s }
+	tests := map[string]struct {
+		// stored makes the admitted policy unparseable; nil means an
+		// invalid restart budget.
+		stored map[string]*string
+		update func(*testing.T, *unstructured.Unstructured)
+		allow  bool
+	}{
+		"repair the budget and enable exclusion explicitly": {update: withAnnotations(map[string]*string{
+			enrollment.MaxRestartsAnnotation:         value("1"),
+			enrollment.FailedNodeExclusionAnnotation: value("true"),
+			enrollment.MaxExcludedNodesAnnotation:    value("2"),
+		})},
+		"repair the budget and omit exclusion, which defaults to enabled": {update: withAnnotations(map[string]*string{
+			enrollment.MaxRestartsAnnotation:         value("1"),
+			enrollment.FailedNodeExclusionAnnotation: nil,
+		})},
+		"repair the budget and replace exclusion with a malformed value": {update: withAnnotations(map[string]*string{
+			enrollment.MaxRestartsAnnotation:         value("1"),
+			enrollment.FailedNodeExclusionAnnotation: value("yes"),
+		})},
+		// A cap is invalid while exclusion is disabled, so it makes the
+		// stored policy unparseable. Dropping the exclusion annotation then
+		// leaves a valid policy with exclusion enabled under that cap.
+		"stored cap and omit exclusion, which defaults to enabled": {
+			stored: map[string]*string{enrollment.MaxExcludedNodesAnnotation: value("2")},
+			update: withAnnotations(map[string]*string{enrollment.FailedNodeExclusionAnnotation: nil}),
+		},
+		"native suspend": {allow: true, update: func(t *testing.T, w *unstructured.Unstructured) {
+			if err := unstructured.SetNestedField(w.Object, true, "spec", "suspend"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"repair the budget and keep exclusion disabled": {allow: true, update: withAnnotations(map[string]*string{
+			enrollment.MaxRestartsAnnotation: value("1"),
+		})},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			previous := admittedWith(t, map[string]string{enrollment.FailedNodeExclusionAnnotation: "false"})
+			stored := tc.stored
+			if stored == nil {
+				stored = map[string]*string{enrollment.MaxRestartsAnnotation: value("oops")}
+			}
+			withAnnotations(stored)(t, previous)
+			if _, err := enrollment.ParsePolicy(previous.GetAnnotations()); err == nil {
+				t.Fatal("stored policy parses; the case needs a malformed stored policy")
+			}
+			next := previous.DeepCopy()
+			tc.update(t, next)
+			if err := enrollment.Reinstrument(previous, next); err != nil {
+				t.Fatalf("Reinstrument: %v", err)
+			}
+			err := enrollment.ValidateUpdate(previous, next)
+			switch {
+			case tc.allow && err != nil:
+				t.Errorf("ValidateUpdate rejected the update: %v", err)
+			case !tc.allow && err == nil:
+				t.Errorf("ValidateUpdate accepted the update with exclusion annotation %q",
+					next.GetAnnotations()[enrollment.FailedNodeExclusionAnnotation])
+			}
+		})
+	}
+}
+
 func TestValidateUpdateKeepsMissedAdmissionUnmanaged(t *testing.T) {
 	unlabeled := parse(t, jobSetJSON)
 	labels := unlabeled.GetLabels()

@@ -92,7 +92,8 @@ func Reinstrument(previous, next *unstructured.Unstructured) error {
 //   - adding a Recovery job ID to an opted-in workload that missed admission;
 //   - changing or removing an admitted workload's job ID;
 //   - any policy change other than disabling failed-node exclusion, and
-//     in particular enabling exclusion after creation;
+//     in particular enabling exclusion after creation, which is rejected
+//     even when another stored policy annotation is malformed;
 //   - an update that leaves an admitted workload without its complete
 //     Pod template instrumentation.
 //
@@ -126,8 +127,26 @@ func ValidateUpdate(previous, next *unstructured.Unstructured) error {
 
 	previousPolicy, err := ParsePolicy(previous.GetAnnotations())
 	if err != nil {
-		// The stored policy was not produced by admission. Keep the object
-		// editable; Verify already reports it as unmanaged.
+		// An unrelated malformed key, such as an invalid restart budget, must
+		// not open a path to enabling exclusion. When the stored exclusion is
+		// exactly "false", reject any next value other than exactly "false":
+		// "true", a malformed value, and omission, which parses as enabled.
+		// Reinstrument cannot hide omission, because it restores nothing for
+		// a stored object that does not verify.
+		//
+		// Only the canonical "false" that parseBool accepts counts as a
+		// disabled exclusion; this check must keep that spelling in step with
+		// parseBool. Any other stored value, such as "False", is not a
+		// disabled exclusion to ParsePolicy and is left to the deferred
+		// general UPDATE guard.
+		if previous.GetAnnotations()[FailedNodeExclusionAnnotation] == "false" &&
+			next.GetAnnotations()[FailedNodeExclusionAnnotation] != "false" {
+			return errors.Newf("failed-node exclusion cannot be enabled after creation: %s must remain \"false\"; submit a new workload instead",
+				FailedNodeExclusionAnnotation)
+		}
+		// Otherwise the stored policy was not produced by admission. Keep
+		// the object editable, including repairs of the malformed key;
+		// Verify already reports it as unmanaged.
 		return nil
 	}
 	nextPolicy, err := ParsePolicy(next.GetAnnotations())

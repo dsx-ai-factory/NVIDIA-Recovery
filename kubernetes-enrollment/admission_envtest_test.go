@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvidia-recovery/kubernetes-enrollment/enrollment"
+	"github.com/google/uuid"
 	"go.uber.org/zap/zaptest"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -84,6 +85,21 @@ func TestAdmissionAgainstAPIServer(t *testing.T) {
 			t.Errorf("update in %s during the outage: %v", otherEnabledNamespace, err)
 		}
 	})
+
+	// An admitted manifest with exclusion disabled whose restart budget was
+	// then edited to an invalid value. Native admission stores it unchanged
+	// while the mutator is unavailable, giving a stored policy that no longer
+	// parses.
+	malformedBudget := jobSet(enabledNamespace, "malformed-budget", map[string]string{
+		enrollment.FailedNodeExclusionAnnotation: "false",
+	})
+	if err := enrollment.Instrument(malformedBudget, uuid.New); err != nil {
+		t.Fatal(err)
+	}
+	malformedAnnotations := malformedBudget.GetAnnotations()
+	malformedAnnotations[enrollment.MaxRestartsAnnotation] = "oops"
+	malformedBudget.SetAnnotations(malformedAnnotations)
+	malformedBudget = c.create(t, malformedBudget)
 
 	c.startManager(t)
 
@@ -288,6 +304,46 @@ func TestAdmissionAgainstAPIServer(t *testing.T) {
 		}
 		if err := c.patchLabels(t, disabled, map[string]any{enrollment.EnabledLabel: nil}); err != nil {
 			t.Errorf("opt-out: %v", err)
+		}
+	})
+
+	t.Run("malformed stored policy cannot be used to enable exclusion", func(t *testing.T) {
+		persistedExclusion := func() string {
+			return c.get(t, malformedBudget).GetAnnotations()[enrollment.FailedNodeExclusionAnnotation]
+		}
+		// Each update repairs the budget and supplies a valid cap, so only
+		// the exclusion value can make it unacceptable. A nil value removes
+		// the annotation, which parses as enabled.
+		for name, exclusion := range map[string]any{"explicit true": "true", "omitted": nil, "malformed": "yes"} {
+			patch := map[string]any{"metadata": map[string]any{"annotations": map[string]any{
+				enrollment.MaxRestartsAnnotation:         "1",
+				enrollment.FailedNodeExclusionAnnotation: exclusion,
+				enrollment.MaxExcludedNodesAnnotation:    "2",
+			}}}
+			// The validator's denial reaches the client as Forbidden; any
+			// other error, such as a transport failure, proves nothing.
+			if err := c.mergePatch(t, malformedBudget, patch); !apierrors.IsForbidden(err) {
+				t.Errorf("%s: update error = %v, want the validator's Forbidden denial", name, err)
+			}
+			if got := persistedExclusion(); got != "false" {
+				t.Fatalf("%s: persisted %s = %q, want \"false\"", name, enrollment.FailedNodeExclusionAnnotation, got)
+			}
+		}
+
+		if err := c.mergePatch(t, malformedBudget, map[string]any{"spec": map[string]any{"suspend": true}}); err != nil {
+			t.Errorf("native suspend: %v", err)
+		}
+		if got := persistedExclusion(); got != "false" {
+			t.Errorf("after suspend, persisted %s = %q, want \"false\"", enrollment.FailedNodeExclusionAnnotation, got)
+		}
+
+		repair := map[string]any{"metadata": map[string]any{"annotations": map[string]any{enrollment.MaxRestartsAnnotation: "1"}}}
+		if err := c.mergePatch(t, malformedBudget, repair); err != nil {
+			t.Fatalf("repairing the budget with exclusion still disabled: %v", err)
+		}
+		policy, err := enrollment.ParsePolicy(c.get(t, malformedBudget).GetAnnotations())
+		if err != nil || policy.FailedNodeExclusion {
+			t.Errorf("policy after repair = %+v (%v), want a valid policy with exclusion disabled", policy, err)
 		}
 	})
 
