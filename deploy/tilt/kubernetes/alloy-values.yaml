@@ -90,17 +90,7 @@ alloy:
         forward_to = [loki.write.local.receiver]
       }
 
-      // Each DaemonSet Pod reads its own node's journal through the read-only
-      // mount. An explicit path opens that directory's journal files directly,
-      // so the container needs no host machine-id. Alloy keeps MESSAGE as the
-      // line and __REALTIME_TIMESTAMP as the entry time, and parses nothing,
-      // so message content cannot set labels. The node's name comes from the
-      // downward API, never from the journal or the collector's hostname.
-      //
-      // Read positions live under Alloy's storage path, which this profile
-      // keeps in the container's ephemeral filesystem. A restarted or
-      // replaced collector has no saved cursor and rereads journal entries
-      // up to max_age old, so each restart can replay up to the last hour.
+      // The dev profile does not persist journal cursors, so a restart can replay up to max_age.
       {{- $volume := .Values.controller.volumes.extra | default list | first | default dict }}
       {{- if ne $volume.name "node-journal" }}
       {{- fail "controller.volumes.extra[0] must be the node-journal volume" }}
