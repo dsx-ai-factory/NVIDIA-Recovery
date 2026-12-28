@@ -1024,7 +1024,8 @@ helm upgrade --install recovery-node-logs alloy --repo https://grafana.github.io
   --wait --timeout 5m
 ```
 
-Use `journalctl --header` on the node to identify the active journal directory.
+Use `journalctl --header` to confirm that every node selected by the release
+uses the same active journal directory.
 Set the host path to that directory. Alloy mounts it read-only at
 `/run/log/journal`:
 
