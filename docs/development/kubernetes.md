@@ -52,30 +52,17 @@ It prints one JSON-shaped stdout line with conflicting identity fields and
 requires Loki to return it unchanged, at its source timestamp, under the Pod's
 metadata.
 
-The same DaemonSet reads its node's journal from a read-only
-`/run/log/journal` hostPath, where Kind's volatile journald keeps it. Each
-entry keeps journald's `MESSAGE` as the line and `__REALTIME_TIMESTAMP` as its
-time, under `cluster`, `component="journal"`, and `node_name` from the Alloy
-Pod's `spec.nodeName`. The chart value `recovery.cluster` supplies `cluster`;
-the installer sets it to the Kind cluster name. Pod log streams do not carry
-`cluster` yet. Journal streams carry no workload or attempt labels. Journal
-read positions are ephemeral, so a restarted collector replays up to one hour
-of journal entries.
+The same DaemonSet reads `/run/log/journal` read-only and ships unparsed entries
+at source timestamp under `cluster` (`recovery.cluster`, set to the Kind cluster
+name; Pod logs omit `cluster` for now), `component="journal"`, and `node_name`
+(`spec.nodeName`), with ephemeral cursors (`1h` replay on restart).
 
-Run just this test with
-`make dev-k8s-test K8S_TEST_ARGS="-k node_journal_entry"`. The test starts an
-unprivileged injector Pod on a node, using the Kind node image by digest. It
-gets no host namespaces, no capabilities, and no API token. The Pod mounts
-only journald's syslog socket and the read-only journal directory. It writes
-through util-linux `logger --socket`, then reads the stored entry back with
-`journalctl --directory`. It requires journald's `_HOSTNAME` to equal the
-node's name. Loki must return that exact message at that exact time
-(microseconds × 1000), with the expected identity and only ADR 0006 system
-labels or Loki's own `service_name` and `detected_level`. Nothing writes to
-Loki directly. A passing run records this evidence as JUnit test properties.
-The first run pulls the node image into Kind. See
-[the logging guide](../ops/loki-slurm-runai-logging.md#65-kubernetes-node-journal)
-for persistent-journal and file-only hosts, which this test does not exercise.
+Run `make dev-k8s-test K8S_TEST_ARGS="-k node_journal_entry"` (pulls the Kind
+node image on first run) to inject an entry from an unprivileged Pod via
+`logger` and assert exact message, source timestamp, and system labels in Loki
+with no direct Loki writes. See
+[the logging guide §6.5](../ops/loki-slurm-runai-logging.md#65-kubernetes-node-journal)
+for persistent-journal and file-only hosts, which the automated test omits.
 
 Cluster creation and controller readiness are outside pytest. The test wrapper
 waits for JobSet, the mock gateway, Advice Operator, Alloy, and Loki, then opens a temporary
