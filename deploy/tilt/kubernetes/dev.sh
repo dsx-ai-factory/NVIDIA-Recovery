@@ -72,6 +72,12 @@ case "${1:-}" in
       rollout status deployment/mock-advice-gateway --timeout=120s
     kubectl --context "$LAUNCHER_KUBERNETES_JOBSET_CONTEXT" -n recovery-dev \
       rollout status deployment/advice-operator --timeout=120s
+    kubectl --context "$LAUNCHER_KUBERNETES_JOBSET_CONTEXT" -n recovery-dev \
+      rollout status daemonset/alloy --timeout=120s
+    kubectl --context "$LAUNCHER_KUBERNETES_JOBSET_CONTEXT" -n recovery-dev \
+      rollout status deployment/loki-gateway --timeout=120s
+    kubectl --context "$LAUNCHER_KUBERNETES_JOBSET_CONTEXT" -n recovery-dev \
+      rollout status statefulset/loki --timeout=120s
     report="$(mktemp -d "$state/run-XXXXXXXX")"
     # Each invocation gets its own loopback port; scoped fixture state permits
     # simultaneous pytest workers and independent test invocations.

@@ -100,6 +100,16 @@ check_charts() {
       helm lint "$chart"
       helm template "$release_name" "$chart" >/dev/null
     fi
+    if [[ "$chart" == "deploy/helm/slurm-advisor-controller" ]]; then
+      # A reused pre-profiler release starts with no profiler values.
+      run_case "SAC accepts legacy values without a profiler block" pass \
+        helm template "$release_name" "$chart" --set heapProfiler=null
+      run_case "SAC accepts distinct profiler and metrics ports" pass \
+        helm template "$release_name" "$chart" --set heapProfiler.enabled=true
+      run_case "SAC rejects overlapping profiler and metrics listeners" fail \
+        helm template "$release_name" "$chart" --set heapProfiler.enabled=true --set heapProfiler.active=false \
+        --set metrics.controller.port=6060
+    fi
     echo "ok: $chart"
   done < "$charts_file"
 }

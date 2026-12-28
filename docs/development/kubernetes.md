@@ -34,8 +34,26 @@ converges the environment and exits; use `make dev-k8s-test` and
 `make dev-k8s-down` afterward.
 Override its default 10-minute convergence timeout with `K8S_DEV_CI_TIMEOUT`.
 Pass pytest options through `K8S_TEST_ARGS`.
+
+Tilt installs the upstream Alloy and Loki charts for the Pod log smoke test.
+The [reference Alloy values](../../deploy/tilt/kubernetes/alloy-values.yaml)
+run Alloy as a DaemonSet that tails, through the Kubernetes API, only Pods on
+its own node carrying the enrollment job label. The label value becomes
+`job_id`; Pod UID, container, and node become labels, and each line keeps the
+Kubernetes-reported source timestamp. Application output is not parsed, so its
+content cannot change these labels. Lines use `appName="kubernetes-app-log"`,
+separate from Slurm's `slurm-app-log`, which every repository-provided Watcher
+and recovery query selects. Kubernetes logs are not recovery-eligible, and this
+profile deploys no Watcher or Job Manager.
+Run just the collector test with
+`make dev-k8s-test K8S_TEST_ARGS="-k enrolled_pod_stdout"`.
+The fixture supplies the enrollment label in place of the enrollment webhook.
+It prints one JSON-shaped stdout line with conflicting identity fields and
+requires Loki to return it unchanged, at its source timestamp, under the Pod's
+metadata.
+
 Cluster creation and controller readiness are outside pytest. The test wrapper
-waits for JobSet, the mock gateway, and Advice Operator, then opens a temporary
+waits for JobSet, the mock gateway, Advice Operator, Alloy, and Loki, then opens a temporary
 loopback-only port-forward to the mock fixture API. It closes the port-forward
 when pytest exits. A failed run
 leaves the cluster available for diagnosis until explicit teardown.

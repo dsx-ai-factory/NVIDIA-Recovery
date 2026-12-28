@@ -226,6 +226,46 @@ MR revision that used one shared Pod must be uninstalled and reinstalled before
 testing this two-Deployment topology. This migration note applies only to the
 unreleased Draft chart; there is no supported released upgrade path yet.
 
+## Go heap and goroutine profiling
+
+Set `heapProfiler.enabled=true` to start the SAC profiling listener. The controller
+listens on Pod loopback (`127.0.0.1`). Set `heapProfiler.port` to override the
+default port of `6060`. Profiling is disabled by default and works independently
+of Prometheus metrics. With the `nvidia-recovery` umbrella chart, prefix these
+values with `slurm-advisor-controller.`.
+
+For the example release above, forward the port to the controller Deployment:
+
+```bash
+kubectl -n slurm port-forward deployment/slurm-advisor-controller 6060:6060
+```
+
+From another terminal, save and inspect a heap or goroutine profile:
+
+```bash
+curl --fail --output sac-heap.pprof http://127.0.0.1:6060/debug/pprof/heap
+go tool pprof sac-heap.pprof
+curl --fail --output sac-goroutine.pprof http://127.0.0.1:6060/debug/pprof/goroutine
+go tool pprof sac-goroutine.pprof
+```
+
+Set `heapProfiler.active=false` to prepare the listener while keeping profile
+requests disabled. Once the listener is deployed, change `heapProfiler.active`
+with a Helm upgrade to toggle access without restarting SAC. The change takes
+effect after Kubernetes refreshes the ConfigMap mount. The listener returns
+HTTP 403 while the setting is false or the file is unavailable.
+
+To enable access directly for the example release, patch the ConfigMap and wait
+for its projected file to refresh:
+
+```bash
+kubectl -n slurm patch configmap slurm-advisor-controller-heap-profiler \
+  --type merge --patch '{"data":{"enabled":"true"}}'
+```
+
+Set the key back to `"false"` to disable access. A later Helm upgrade can
+reconcile a manual change with the value in the release configuration.
+
 ## Command timeout monitoring
 
 With controller metrics enabled, SAC exposes

@@ -466,6 +466,16 @@
         }
       }
     },
+    "heapProfiler": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "port", "active"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
     "metrics": {
       "type": "object",
       "additionalProperties": false,
