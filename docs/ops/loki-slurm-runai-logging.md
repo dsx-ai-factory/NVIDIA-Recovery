@@ -1048,13 +1048,16 @@ Set the host path to that directory. Alloy mounts it read-only at
 - **Production & file-only hosts:** For production, run a separate non-root
   release (with the host's `systemd-journal` GID) and persistent per-node
   `alloy.storagePath` per §6.4.1 so restarts resume cursors (unqualified; dev
-  runs as root). On hosts without journald, use `loki.source.file` (§6.4.1) and
-  never collect the same records with both sources.
+  runs as root). By default the upstream chart mounts a ServiceAccount token
+  with cluster-wide get/list/watch access, including Secrets. Narrow RBAC to
+  the enabled sources before production use. On hosts without journald, use
+  `loki.source.file` (§6.4.1) and never collect the same records with both sources.
 
-**Qualification.** Both Kind checks used node ingress and verified the exact
-source timestamp in Loki. The persistent run first flushed journald into
-`/var/log/journal`. To check a node manually, run `logger` there and compare
-`journalctl -o json` against Loki.
+**Qualification.** The Kind fixture is a non-privileged Pod running as UID 0
+with no capabilities. Its read-only socket mount lets it write to the host
+journal. Both Kind checks verified exact source timestamps in Loki. The
+persistent run first flushed journald into `/var/log/journal`. To check a node
+manually, run `logger` there and compare `journalctl -o json` against Loki.
 
 ---
 

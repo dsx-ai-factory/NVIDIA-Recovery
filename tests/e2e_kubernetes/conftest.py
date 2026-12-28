@@ -32,7 +32,7 @@ pytest_plugins = [
 
 @pytest.fixture(scope="session")
 def owned_cluster() -> OwnedCluster:
-    """The verified owned development cluster; every scenario's Kubernetes access goes through it."""
+    """Verify ownership for tests that use the owned-cluster harness."""
     try:
         return owned_cluster_from_environment()
     except ClusterNotOwned as error:

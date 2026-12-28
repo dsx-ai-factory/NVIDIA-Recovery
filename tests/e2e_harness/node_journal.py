@@ -3,11 +3,11 @@
 
 """Write through a Kubernetes node's own syslog ingress and read back what journald stored.
 
-Collector qualification must exercise the node's real ingestion path, so this never writes to the log backend.
-An unprivileged fixture Pod receives exactly two host paths: journald's syslog socket, through which util-linux
-`logger` writes as any node daemon would, and the read-only journal directory, from which `journalctl --directory`
-reads the stored entry back. It gets no host namespaces, no added capabilities, and no API token. It is for the
-owned disposable development cluster, whose Kind nodes keep a volatile journal under /run/log/journal.
+The non-privileged fixture Pod runs as UID 0 with all capabilities dropped.
+Its read-only journald socket mount still lets logger write entries to the host journal.
+Only the owned disposable Kind cluster runs this Pod, with exactly two host paths
+(the syslog socket and the read-only journal directory), no host namespaces, and no API token.
+The fixture never writes directly to the log backend.
 """
 
 from __future__ import annotations
@@ -20,13 +20,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from e2e_harness.kubernetes import OwnedCluster, created_pod, ready_pod
-
-INJECTOR_IMAGE = "kindest/node:v1.35.0@sha256:4613778f3cfcd10e615029370f5786704559103cf27bef934597ba562b269661"
-"""The node image deploy/tilt/kubernetes/dev.sh runs, by digest.
-
-It provides util-linux `logger` and the same `journalctl` as the node's journald, so the stored journal format is
-always readable. The node's own image is used for these binaries, never the node itself.
-"""
 
 JOURNAL_SOCKET = "/run/systemd/journal/dev-log"
 """journald's syslog socket: the ingress behind /dev/log on systemd hosts."""
@@ -43,8 +36,6 @@ class JournalRecord:
     """The entry's exact `MESSAGE` field."""
     realtime_us: int
     """The entry's `__REALTIME_TIMESTAMP`: microseconds since the epoch on the node's clock."""
-    hostname: str
-    """The entry's `_HOSTNAME`, which journald itself records: the receiving host's name, not the sender's claim."""
 
     @property
     def source_ns(self) -> int:
@@ -53,32 +44,17 @@ class JournalRecord:
 
 
 def stored_records(output: str) -> list[JournalRecord]:
-    """The entries in `journalctl --output=json` output, one JSON object per line.
-
-    journalctl prints a field as a byte array when it is not valid text; such an entry cannot be compared as a
-    log line, so it is rejected rather than decoded by guesswork. Timestamps stay integers: microsecond epoch times
-    exceed the precision of a float.
-
-    Raises:
-        ValueError: If an entry lacks a text `MESSAGE` or `_HOSTNAME`, or an integer `__REALTIME_TIMESTAMP`.
-    """
+    """Parse the text fixture entries from journalctl JSON, preserving integer microseconds."""
     records = []
     for line in output.splitlines():
-        if not line.strip():
-            continue
         entry = json.loads(line)
-        message, realtime, hostname = entry.get("MESSAGE"), entry.get("__REALTIME_TIMESTAMP"), entry.get("_HOSTNAME")
-        if not (isinstance(message, str) and isinstance(hostname, str) and isinstance(realtime, str)) or not (
-            realtime.isdigit()
-        ):
-            raise ValueError(f"journal entry without a text MESSAGE and _HOSTNAME and integer timestamp: {entry!r}")
-        records.append(JournalRecord(message=message, realtime_us=int(realtime), hostname=hostname))
+        records.append(JournalRecord(message=entry["MESSAGE"], realtime_us=int(entry["__REALTIME_TIMESTAMP"])))
     return records
 
 
 @dataclass(frozen=True)
 class JournalInjector:
-    """Writes to and reads from one node's journal through an unprivileged fixture Pod on that node."""
+    """Writes to and reads from one node's journal through a non-privileged, capability-free Pod running as UID 0."""
 
     cluster: OwnedCluster
     namespace: str
@@ -170,9 +146,7 @@ def _injector_pod(name: str, image: str) -> dict[str, Any]:
 
 
 @contextmanager
-def journal_injector(
-    cluster: OwnedCluster, *, namespace: str, name: str, image: str = INJECTOR_IMAGE
-) -> Iterator[JournalInjector]:
+def journal_injector(cluster: OwnedCluster, *, namespace: str, name: str, image: str) -> Iterator[JournalInjector]:
     """Start an injector Pod on a schedulable node, yield it, and delete exactly that Pod incarnation on exit.
 
     The scheduler chooses the node, so it is one where an untolerating DaemonSet collector also runs. `created_pod`

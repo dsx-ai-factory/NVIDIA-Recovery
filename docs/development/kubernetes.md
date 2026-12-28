@@ -58,10 +58,10 @@ name; Pod logs omit `cluster` for now), `component="journal"`, and `node_name`
 (`spec.nodeName`), with ephemeral cursors (`1h` replay on restart).
 
 Run `make dev-k8s-test K8S_TEST_ARGS="-k node_journal_entry"` (pulls the Kind
-node image on first run) to inject an entry from an unprivileged Pod via
-`logger` and assert exact message, source timestamp, and system labels in Loki
-with no direct Loki writes. See
-[the logging guide §6.5](../ops/loki-slurm-runai-logging.md#65-kubernetes-node-journal)
+node image on first run). A non-privileged Pod runs as UID 0 with no
+capabilities and writes to the host journal through the read-only socket mount.
+The test checks the exact message, source timestamp, and system labels in Loki.
+See [the logging guide §6.5](../ops/loki-slurm-runai-logging.md#65-kubernetes-node-journal)
 for persistent-journal and file-only hosts, which the automated test omits.
 
 Cluster creation and controller readiness are outside pytest. The test wrapper

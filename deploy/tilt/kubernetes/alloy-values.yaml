@@ -14,7 +14,7 @@ controller:
   type: daemonset
   volumes:
     extra:
-      # Set extra[0].hostPath.path to the directory journald uses on the host.
+      # Host journal path: /run/log/journal or /var/log/journal.
       # The container always reads it at /run/log/journal.
       # Type Directory refuses to start rather than create a missing journal
       # directory, which would change journald's storage on Storage=auto hosts.
@@ -99,7 +99,9 @@ alloy:
       {{- if ne $hostPath.type "Directory" }}
       {{- fail "controller.volumes.extra[0].hostPath.type must be Directory" }}
       {{- end }}
-      {{- $_ := required "controller.volumes.extra[0].hostPath.path is required" (trim ($hostPath.path | default "")) }}
+      {{- if not (has $hostPath.path (list "/run/log/journal" "/var/log/journal")) }}
+      {{- fail "controller.volumes.extra[0].hostPath.path must be /run/log/journal or /var/log/journal" }}
+      {{- end }}
       loki.source.journal "node" {
         path          = "/run/log/journal"
         max_age       = "1h"

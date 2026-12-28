@@ -16,10 +16,11 @@ system-log fixtures; ADR 0005's remaining evidence requirements stay active.
 
 > **Implementation note (2026-12-21):** The Kubernetes dev profile
 > [collects](../../deploy/tilt/kubernetes/alloy-values.yaml) the node journal
-> with Kubernetes `node_name` and qualifies it via `logger` from an
-> unprivileged Pod on disposable Kind only. This remains unreconciled (no
-> successor ADR) against the exact-file syslog, bare-metal `logger`, and Slurm
-> `NodeName` rules below ([PR 132](https://github.com/dsx-ai-factory/NVIDIA-Recovery/pull/132),
+> with Kubernetes `node_name` and qualifies it on disposable Kind via `logger`
+> from a non-privileged UID 0 Pod with no capabilities that writes through a
+> read-only journal socket mount. No successor ADR yet reconciles this with the
+> exact-file syslog, bare-metal `logger`, and Slurm `NodeName` rules below
+> ([PR 132](https://github.com/dsx-ai-factory/NVIDIA-Recovery/pull/132),
 > [logging guide §6.5](../ops/loki-slurm-runai-logging.md#65-kubernetes-node-journal)).
 
 ## Context
