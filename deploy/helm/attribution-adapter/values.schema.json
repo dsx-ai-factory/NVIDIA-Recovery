@@ -427,7 +427,26 @@
       "required": ["enabled", "policyEngineName"],
       "properties": {
         "enabled": { "type": "boolean" },
-        "policyEngineName": { "type": "string", "minLength": 1 }
+        "policyEngineName": { "type": "string", "minLength": 1 },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "from": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                  "podSelector": { "type": "object" },
+                  "namespaceSelector": { "type": "object" },
+                  "ipBlock": { "type": "object" }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "imagePullSecrets": {

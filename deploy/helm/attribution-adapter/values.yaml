@@ -165,6 +165,10 @@ networkPolicy:
   enabled: true
   # Pod selector value (app.kubernetes.io/name) of the Policy Engine that may call /v1/attribution.
   policyEngineName: anomaly-detection-isolator
+  metrics:
+    # Peers allowed to scrape metrics_port. Defaults to any pod in the cluster; [] closes the port.
+    from:
+      - namespaceSelector: {}
 
 imagePullSecrets: []
 

@@ -22,6 +22,10 @@ This file records notable user-facing changes to NVIDIA Recovery.
 
 ### Added
 
+- Allow in-cluster scraping of Attribution adapter metrics by default. Use
+  `attribution-adapter.networkPolicy.metrics.from` to narrow access, or set it
+  to `[]` to close the metrics port.
+
 - NVIDIA open source community health, closed-contribution, governance,
   support, and repository collaboration policies.
 
