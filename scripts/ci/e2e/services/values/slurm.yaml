@@ -11,6 +11,7 @@ slurm:
   # can resolve per-job mode from targeted sacct records.
   extraSlurmConf:
     AccountingStoreFlags: job_comment
+    DefMemPerCPU: 32
 
 mariadb:
   image:
