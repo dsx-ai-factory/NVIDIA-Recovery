@@ -7,6 +7,8 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from recovery_libs.job_manager_client import JobManagerClient
+from recovery_libs.schema.job_manager.models import JobExecutionStatuses, SlurmJobExecutionStatus
 from watcher.lib.plugins.job_manager import get_job_attempts_sync, get_job_info
 from watcher.lib.utils.constants import JOB_MANAGER_PATH_GET_STATUS
 from watcher.lib.utils.metrics import JOB_MANAGER_API_ERRORS, JOB_MANAGER_API_LATENCY, JOB_MANAGER_API_REQUESTS
@@ -56,15 +58,13 @@ async def test_get_job_info_propagates_type_error(mocker):
 
 
 @pytest.mark.parametrize("growing", [False, True])
-def test_history_pagination_preserves_old_attempts_during_new_retry(mocker, growing):
+def test_history_pagination_preserves_old_attempts_during_new_retry(growing):
     """Offset shifts may repeat a record, but must not truncate older history."""
+    total = 4 if growing else 3
     pages = {
-        0: {"item_count": 3, "statuses": [_history_status(2), _history_status(1)]},
-        2: {
-            "item_count": 4 if growing else 3,
-            "statuses": [_history_status(1), _history_status(0)] if growing else [_history_status(0)],
-        },
-        4 if growing else 3: {"item_count": 4 if growing else 3, "statuses": []},
+        0: _page(total, 2, 1),
+        2: _page(total, 1, 0) if growing else _page(total, 0),
+        total: _page(total),
     }
     offsets = []
 
@@ -74,42 +74,41 @@ def test_history_pagination_preserves_old_attempts_during_new_retry(mocker, grow
         assert request.url.params["sort_by"] == "job_attempt_index:desc"
         offset = int(request.url.params["offset"])
         offsets.append(offset)
-        return httpx.Response(200, json=pages[offset])
+        return pages[offset]
 
-    client = httpx.Client(base_url=ENDPOINT, transport=httpx.MockTransport(respond))
-    mocker.patch("watcher.lib.plugins.job_manager.httpx.Client", return_value=client)
-    attempts = get_job_attempts_sync(ENDPOINT, JOB_ID)
+    attempts = get_job_attempts_sync(_job_manager(respond), JOB_ID)
 
     assert [attempt.job_attempt_index for attempt in attempts] == [2, 1, 0]
-    assert offsets == ([0, 2, 4] if growing else [0, 2, 3])
-
-
-def _history_status(index):
-    return {"job_id": JOB_ID, "job_attempt_index": index, "workflow_id": "test"}
+    assert offsets == [0, 2, total]
 
 
 @pytest.mark.parametrize("failure", ["http", "timeout", "invalid_json", "invalid_status"])
-def test_history_page_failure_does_not_return_partial_history(mocker, failure):
+def test_history_page_failure_does_not_return_partial_history(failure):
     def respond(request):
         if request.url.params["offset"] == "0":
-            return httpx.Response(200, json={"item_count": 2, "statuses": [_history_status(1)]})
+            return _page(2, 1)
         if failure == "timeout":
             raise httpx.ReadTimeout("Timed out", request=request)
         if failure == "http":
-            return httpx.Response(503)
+            return httpx.Response(httpx.codes.SERVICE_UNAVAILABLE)
         if failure == "invalid_json":
-            return httpx.Response(200, text="not json")
-        return httpx.Response(200, json={"item_count": 2, "statuses": [{"job_id": JOB_ID}]})
+            return httpx.Response(httpx.codes.OK, text="not json")
+        return httpx.Response(httpx.codes.OK, json={"item_count": 2, "statuses": [{"job_id": JOB_ID}]})
 
-    client = httpx.Client(base_url=ENDPOINT, transport=httpx.MockTransport(respond))
-    mocker.patch("watcher.lib.plugins.job_manager.httpx.Client", return_value=client)
-    assert get_job_attempts_sync(ENDPOINT, JOB_ID) is None
+    assert get_job_attempts_sync(_job_manager(respond), JOB_ID) is None
 
 
-def test_history_empty_job(mocker):
-    client = httpx.Client(
-        base_url=ENDPOINT,
-        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"item_count": 0, "statuses": []})),
-    )
-    mocker.patch("watcher.lib.plugins.job_manager.httpx.Client", return_value=client)
-    assert get_job_attempts_sync(ENDPOINT, JOB_ID) == []
+def test_history_empty_job():
+    assert get_job_attempts_sync(_job_manager(lambda _: _page(0)), JOB_ID) == []
+
+
+def _job_manager(respond):
+    return JobManagerClient(httpx.Client(base_url=ENDPOINT, transport=httpx.MockTransport(respond)))
+
+
+def _page(item_count, *attempt_indexes):
+    statuses = [
+        SlurmJobExecutionStatus(job_id=JOB_ID, job_attempt_index=index, workflow_id="test") for index in attempt_indexes
+    ]
+    page = JobExecutionStatuses(item_count=item_count, statuses=statuses)
+    return httpx.Response(httpx.codes.OK, json=page.model_dump(mode="json", by_alias=True))

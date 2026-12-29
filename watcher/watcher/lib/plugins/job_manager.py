@@ -90,13 +90,13 @@ def get_job_info_sync(
 
 
 def get_job_attempts_sync(
-    endpoint: str,
+    job_manager: JobManagerClient,
     job_id: str,
 ) -> list[SlurmJobExecutionStatus] | None:
     """Fetch all attempts for a job, ordered by descending attempt index.
 
     Args:
-        endpoint: Job Manager endpoint.
+        job_manager: Job Manager client.
         job_id: The unique identifier of the job to query.
 
     Returns:
@@ -108,23 +108,21 @@ def get_job_attempts_sync(
     seen_attempts: set[int] = set()
     offset = 0
     try:
-        with httpx.Client(base_url=endpoint) as http:
-            job_manager = JobManagerClient(http)
-            while True:
-                page = job_manager.jobs.list(job_id=job_id, sort_by="job_attempt_index:desc", limit=50, offset=offset)
-                if not page.statuses:
-                    return attempts
+        while True:
+            page = job_manager.jobs.list(job_id=job_id, sort_by="job_attempt_index:desc", limit=50, offset=offset)
+            if not page.statuses:
+                return attempts
 
-                # New retries can shift offsets and repeat attempts across pages.
-                # Advance by the raw page size so deduplication does not stall progress.
-                offset += len(page.statuses)
+            # New retries can shift offsets and repeat attempts across pages.
+            # Advance by the raw page size so deduplication does not stall progress.
+            offset += len(page.statuses)
 
-                for attempt in page.statuses:
-                    if attempt.job_attempt_index in seen_attempts:
-                        continue
+            for attempt in page.statuses:
+                if attempt.job_attempt_index in seen_attempts:
+                    continue
 
-                    seen_attempts.add(attempt.job_attempt_index)
-                    attempts.append(attempt)
+                seen_attempts.add(attempt.job_attempt_index)
+                attempts.append(attempt)
     except (httpx.HTTPError, ValueError) as err:
         logger.error(f"Unable to retrieve job attempt history for {job_id}: {err}")
 

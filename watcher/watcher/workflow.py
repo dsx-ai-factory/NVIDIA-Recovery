@@ -13,11 +13,13 @@ from numbers import Number
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
+import httpx
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind, StatusCode
 from pika.spec import BasicProperties
 from pytz import timezone
 from recovery_libs.audit import AuditBuffer, NoOpAuditBuffer
+from recovery_libs.job_manager_client import JobManagerClient
 from recovery_libs.log_query import BackendName, QueryFailure
 from recovery_libs.schema.aps_spec.spec import ApsSlurmJobSpec
 from recovery_libs.schema.event_type import EventType
@@ -677,7 +679,10 @@ class RulesEngine:
                 and (should_check_detection or job_identity is None)
                 and job_id not in job_attempts_cache
             ):
-                job_attempts_cache[job_id] = get_job_attempts_sync(endpoint=jm_endpoint, job_id=job_id)
+                with httpx.Client(base_url=jm_endpoint) as http:
+                    job_attempts_cache[job_id] = get_job_attempts_sync(
+                        job_manager=JobManagerClient(http), job_id=job_id
+                    )
 
             job_attempts = job_attempts_cache.get(job_id)
             latest_job_attempt = job_attempts[0] if job_attempts else None
