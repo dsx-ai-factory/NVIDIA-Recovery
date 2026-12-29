@@ -5,7 +5,8 @@ import json
 import time
 
 import httpx
-from recovery_libs.schema.job_manager.models import JobExecutionStatuses, SlurmJobExecutionStatus
+from recovery_libs.job_manager_client import JobManagerClient
+from recovery_libs.schema.job_manager.models import SlurmJobExecutionStatus
 
 from watcher.lib.utils.constants import JOB_MANAGER_PATH_GET_STATUS
 from watcher.lib.utils.http import get_async
@@ -103,24 +104,14 @@ def get_job_attempts_sync(
         if fetching or validating any page fails. Pagination tolerates new
         attempts being registered and does not provide a consistent snapshot.
     """
-    url = f"{endpoint}/jobs"
     attempts: list[SlurmJobExecutionStatus] = []
     seen_attempts: set[int] = set()
     offset = 0
     try:
-        with httpx.Client() as client:
+        with httpx.Client(base_url=endpoint) as http:
+            job_manager = JobManagerClient(http)
             while True:
-                response = client.get(
-                    url,
-                    params={
-                        "job_id": job_id,
-                        "sort_by": "job_attempt_index:desc",
-                        "limit": 50,
-                        "offset": offset,
-                    },
-                )
-                response.raise_for_status()
-                page = JobExecutionStatuses.model_validate(response.json())
+                page = job_manager.jobs.list(job_id=job_id, sort_by="job_attempt_index:desc", limit=50, offset=offset)
                 if not page.statuses:
                     return attempts
 

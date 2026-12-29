@@ -76,7 +76,7 @@ def test_history_pagination_preserves_old_attempts_during_new_retry(mocker, grow
         offsets.append(offset)
         return httpx.Response(200, json=pages[offset])
 
-    client = httpx.Client(transport=httpx.MockTransport(respond))
+    client = httpx.Client(base_url=ENDPOINT, transport=httpx.MockTransport(respond))
     mocker.patch("watcher.lib.plugins.job_manager.httpx.Client", return_value=client)
     attempts = get_job_attempts_sync(ENDPOINT, JOB_ID)
 
@@ -101,14 +101,15 @@ def test_history_page_failure_does_not_return_partial_history(mocker, failure):
             return httpx.Response(200, text="not json")
         return httpx.Response(200, json={"item_count": 2, "statuses": [{"job_id": JOB_ID}]})
 
-    client = httpx.Client(transport=httpx.MockTransport(respond))
+    client = httpx.Client(base_url=ENDPOINT, transport=httpx.MockTransport(respond))
     mocker.patch("watcher.lib.plugins.job_manager.httpx.Client", return_value=client)
     assert get_job_attempts_sync(ENDPOINT, JOB_ID) is None
 
 
 def test_history_empty_job(mocker):
     client = httpx.Client(
-        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"item_count": 0, "statuses": []}))
+        base_url=ENDPOINT,
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"item_count": 0, "statuses": []})),
     )
     mocker.patch("watcher.lib.plugins.job_manager.httpx.Client", return_value=client)
     assert get_job_attempts_sync(ENDPOINT, JOB_ID) == []
