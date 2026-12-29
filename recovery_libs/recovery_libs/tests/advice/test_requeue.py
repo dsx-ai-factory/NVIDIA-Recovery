@@ -66,6 +66,23 @@ def test_check_max_requeue_reached_unlimited_system_limit():
     assert reached is False
 
 
+@pytest.mark.parametrize(("attempt_index", "expected_reached"), [(2, False), (3, True)])
+def test_job_without_its_own_limit_stops_at_system_limit(attempt_index, expected_reached):
+    """A job that sets no requeue limit is stopped by the system limit, on the attempt that reaches it."""
+    status = random_job_execution_status(
+        job_id="12345", job_attempt_index=attempt_index, state=SlurmJobFinalStates.FAILED
+    )
+    assert status.aps_spec.max_requeue_times is None
+
+    reached, _ = check_max_requeue_reached(
+        status,
+        system_requeue_config=SystemRequeueConfig(max_requeue_times=3),
+        get_jobs=lambda **kwargs: [],
+    )
+
+    assert reached is expected_reached
+
+
 def test_check_max_requeue_reached_checkpoint_early_stop():
     status = random_job_execution_status(job_id="12345", job_attempt_index=2)
     attempts = [
