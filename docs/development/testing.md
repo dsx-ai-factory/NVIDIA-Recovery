@@ -259,9 +259,9 @@ state. Actions that change only the scenario's own jobs or files are safe. A
 scenario that uses an unsafe action prints a yellow warning when it starts.
 
 E2E uses Advice-only recovery. Scenario `32-requeue-limit-guardrail`
-checks the job-level limit; `57-system-requeue-limit` checks a lower system cap.
-Scenarios 55 (checkpoint stopping) and 57 temporarily change JM policy and must
-run serially on a dedicated test stack.
+checks that a requeue limit stops recovery. Unit tests check the system limit.
+Scenario 55 (checkpoint stopping) temporarily changes JM policy and must run
+serially on a dedicated test stack.
 
 For direct pytest iteration on that same ready stack:
 

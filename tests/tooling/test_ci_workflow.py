@@ -30,7 +30,6 @@ ATTRIBUTION_SOURCE_URL = "git@github.com:dsx-ai-factory/attribution.git"
 ATTRIBUTION_SCENARIOS = {
     "10-simple-segfault",
     "55-checkpoint-stop-guardrail",
-    "57-system-requeue-limit",
     "02-log-ingestion",
     "20-segfault-template",
     "42-fault-inject-xid-79",
