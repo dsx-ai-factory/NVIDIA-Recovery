@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from pydantic import ValidationError
+from recovery_libs.advice.metadata import SCHEDULER_METADATA_SCHEDULER_KEY, SCHEDULER_SLURM
 from recovery_libs.schema.event_type import EventType
 from recovery_libs.schema.job_manager.models import (
     JobAnomaly,
@@ -293,3 +294,18 @@ class TestJobManagerSchemas(unittest.TestCase):
         assert len(filtered_list) == 1
         assert filtered_list[0].anomaly_type == EventType.HANGNOOUTPUT.value
         assert filtered_list[0].timestamp == anomalies[1].timestamp
+
+
+@pytest.mark.regression
+def test_job_status_keeps_scheduler_metadata_through_its_own_json():
+    """A client parsing Job Manager's response must see the scheduler metadata Job Manager returned."""
+    job = SlurmJobExecutionStatus(
+        job_id="1",
+        job_attempt_index=0,
+        workflow_id="workflow",
+        scheduler_metadata={SCHEDULER_METADATA_SCHEDULER_KEY: SCHEDULER_SLURM},
+    )
+
+    parsed = SlurmJobExecutionStatus.model_validate(job.model_dump(mode="json", by_alias=True))
+
+    assert parsed == job
