@@ -12,7 +12,6 @@ import httpx
 
 from recovery_libs.schema.job_manager.models import (
     Advice,
-    DagDependencyResponse,
     JobExecutionStatuses,
     ListDagDependenciesResponse,
     SlurmJobExecutionStatus,
@@ -87,11 +86,18 @@ class DagDependenciesResource:
     def __init__(self, http: httpx.Client) -> None:
         self._http = http
 
-    def list(self, dependent_job_id: str) -> list[DagDependencyResponse]:
-        """Return the dependency gates a child job waits on."""
-        response = self._http.get("/dag_dependencies", params={"dependent_job_id": dependent_job_id})
+    def list(
+        self, dependent_job_id: str, *, limit: int | None = None, offset: int | None = None
+    ) -> ListDagDependenciesResponse:
+        """Return one page of the dependency gates a child job waits on."""
+        params = {
+            name: value
+            for name, value in {"dependent_job_id": dependent_job_id, "limit": limit, "offset": offset}.items()
+            if value is not None
+        }
+        response = self._http.get("/dag_dependencies", params=params)
         response.raise_for_status()
-        return ListDagDependenciesResponse.model_validate(response.json()).dag_dependencies
+        return ListDagDependenciesResponse.model_validate(response.json())
 
 
 class JobManagerClient:

@@ -78,7 +78,7 @@ def test_get_advice_returns_the_attempts_advice():
     assert _client(handler).advice.get("7", 1) == advice
 
 
-def test_list_dag_dependencies_returns_the_childs_gates():
+def test_list_dag_dependencies_returns_the_page_of_the_childs_gates():
     parent = JobReferenceById(id="parent")
     gate = DagDependencyResponse(
         dependent_job_id="child",
@@ -89,11 +89,14 @@ def test_list_dag_dependencies_returns_the_childs_gates():
         action_status=DagDependencyActionStatus.NOT_ELIGIBLE,
     )
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.params["dependent_job_id"] == "child"
-        return _respond(ListDagDependenciesResponse(item_count=1, dag_dependencies=[gate]))
+    page = ListDagDependenciesResponse(item_count=51, dag_dependencies=[gate])
 
-    assert _client(handler).dag_dependencies.list("child") == [gate]
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/dag_dependencies"
+        assert dict(request.url.params) == {"dependent_job_id": "child", "limit": "50", "offset": "50"}
+        return _respond(page)
+
+    assert _client(handler).dag_dependencies.list("child", limit=50, offset=50) == page
 
 
 @pytest.mark.parametrize(
