@@ -679,10 +679,14 @@ class RulesEngine:
                 and (should_check_detection or job_identity is None)
                 and job_id not in job_attempts_cache
             ):
-                with httpx.Client(base_url=jm_endpoint) as http:
-                    job_attempts_cache[job_id] = get_job_attempts_sync(
-                        job_manager=JobManagerClient(http), job_id=job_id
-                    )
+                try:
+                    with httpx.Client(base_url=jm_endpoint) as http:
+                        job_attempts_cache[job_id] = get_job_attempts_sync(
+                            job_manager=JobManagerClient(http), job_id=job_id
+                        )
+                except ValueError as err:
+                    logger.error(f"Unable to create a Job Manager client for {job_id}: {err}")
+                    job_attempts_cache[job_id] = None
 
             job_attempts = job_attempts_cache.get(job_id)
             latest_job_attempt = job_attempts[0] if job_attempts else None
