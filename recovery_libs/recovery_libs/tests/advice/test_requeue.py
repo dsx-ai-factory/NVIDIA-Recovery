@@ -192,3 +192,53 @@ def test_array_checkpoint_history_uses_task_id_not_shared_job_group():
         call(job_id="4200_0", sort_by="job_attempt_index:desc", limit=2, offset=0),
         call(job_id="4200_1", sort_by="job_attempt_index:desc", limit=2, offset=0),
     ]
+
+
+CHECKPOINT_THRESHOLD = 3
+SAVED_CHECKPOINT = JobCheckpointInfo(timestamp=datetime(2026, 1, 1, tzinfo=UTC), uuid="checkpoint")
+
+
+def test_checkpoint_stop_applies_without_a_requeue_limit():
+    """A job with no requeue limit still stops after the threshold of failures without a checkpoint."""
+    history = [
+        random_job_execution_status(job_attempt_index=attempt, state=SlurmJobFinalStates.FAILED)
+        for attempt in (2, 1, 0)
+    ]
+
+    reached, _ = check_max_requeue_reached(
+        history[0],
+        system_requeue_config=SystemRequeueConfig(
+            max_requeue_times=INFINITE_SYSTEM_REQUEUE_LIMIT,
+            checkpoint_based_requeue_stop_threshold=CHECKPOINT_THRESHOLD,
+        ),
+        get_jobs=lambda **kwargs: history,
+    )
+
+    assert reached is True
+
+
+@pytest.mark.parametrize(
+    ("system_limit", "job_limit"),
+    [(1, None), (INFINITE_SYSTEM_REQUEUE_LIMIT, 1)],
+    ids=["system limit", "job limit"],
+)
+def test_saved_checkpoint_does_not_lift_a_requeue_limit(system_limit, job_limit):
+    """A saved checkpoint resets the failure count, but the job still stops at its requeue limit."""
+    status = random_job_execution_status(
+        job_attempt_index=1,
+        state=SlurmJobFinalStates.FAILED,
+        max_requeue_times=job_limit,
+        checkpoints=[SAVED_CHECKPOINT],
+    )
+    history = [status, random_job_execution_status(job_attempt_index=0, state=SlurmJobFinalStates.FAILED)]
+
+    reached, _ = check_max_requeue_reached(
+        status,
+        system_requeue_config=SystemRequeueConfig(
+            max_requeue_times=system_limit,
+            checkpoint_based_requeue_stop_threshold=CHECKPOINT_THRESHOLD,
+        ),
+        get_jobs=lambda **kwargs: history,
+    )
+
+    assert reached is True

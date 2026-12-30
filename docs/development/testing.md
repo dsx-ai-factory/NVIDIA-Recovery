@@ -260,8 +260,7 @@ scenario that uses an unsafe action prints a yellow warning when it starts.
 
 E2E uses Advice-only recovery. Scenario `32-requeue-limit-guardrail`
 checks that a requeue limit stops recovery. Unit tests check the system limit.
-Scenario 55 (checkpoint stopping) temporarily changes JM policy and must run
-serially on a dedicated test stack.
+Scenario 55 uses the stack's default checkpoint threshold of 3.
 
 For direct pytest iteration on that same ready stack:
 

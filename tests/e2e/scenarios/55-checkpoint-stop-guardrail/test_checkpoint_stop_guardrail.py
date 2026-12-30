@@ -1,11 +1,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Checkpoint stopping and numeric retry caps independently bound recovery."""
+"""A saved checkpoint resets the count of failures that stops recovery."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -25,82 +24,27 @@ from e2e_harness.checks import (
 )
 from e2e_harness.config import E2EConfig
 from e2e_harness.recovery_client import RecoveryClient
-from e2e_harness.retry_policy import system_retry_limit
 from e2e_harness.stages import LIMIT_SETTLE_SECONDS, STATE_CRASH_MARKER
 from e2e_harness.workloads import SCHEDULER_BOUNDARY_RECOVERY, recovery_metadata, slurm_batch
-from recovery_libs.testing.kubernetes import StackControl
 from recovery_libs.testing.launch.jobs import JobSpec, JobState
 from recovery_libs.testing.scenario import Scenario, Step, act, consistently, eventually
 from recovery_libs.testing.scenario_plugin import scenario
 
-pytestmark = pytest.mark.exclusive
-
 CHECKPOINT_STOP = "checkpoint in the last 3 consecutive qualified failed attempts"
-REQUEUE_LIMIT_OF_ONE = "has reached the requeue limit of 1."
 
 
-@pytest.fixture(autouse=True)
-def retry_policy(
-    request: pytest.FixtureRequest,
-    e2e_config: E2EConfig,
-    stack: StackControl,
-    slurm_stack: StackControl,
-    recovery: RecoveryClient,
-) -> Iterator[None]:
-    """Apply the test's `retry_policy` marker to Job Manager for the duration of the test."""
-
+@scenario
+def test_saved_checkpoint_resets_failure_count(e2e_config: E2EConfig) -> Scenario[RecoveryClient]:
     if e2e_config.profile != "advisor-act":
         pytest.skip("checkpoint-stop enforcement requires the action-enabled advisor profile")
-    policy = request.node.get_closest_marker("retry_policy")
-    with system_retry_limit(
-        stack,
-        recovery,
-        job_manager=e2e_config.workload_name("job-manager"),
-        limit=policy.kwargs["system_limit"],
-        checkpoint_threshold=3,
-    ):
-        yield
-
-
-@scenario
-@pytest.mark.retry_policy(system_limit=-1)
-def test_three_total_failures_without_numeric_caps(e2e_config: E2EConfig) -> Scenario[RecoveryClient]:
-    return checkpoint_stop(
-        e2e_config, checkpoint_attempt=None, job_limit=None, final_attempt=2, stop_reason=CHECKPOINT_STOP
-    )
-
-
-@scenario
-@pytest.mark.retry_policy(system_limit=10)
-def test_saved_checkpoint_resets_failure_count(e2e_config: E2EConfig) -> Scenario[RecoveryClient]:
-    return checkpoint_stop(
-        e2e_config, checkpoint_attempt=0, job_limit=None, final_attempt=3, stop_reason=CHECKPOINT_STOP
-    )
-
-
-@scenario
-@pytest.mark.retry_policy(system_limit=1)
-def test_saved_checkpoint_does_not_reset_system_cap(e2e_config: E2EConfig) -> Scenario[RecoveryClient]:
-    return checkpoint_stop(
-        e2e_config, checkpoint_attempt=1, job_limit=None, final_attempt=1, stop_reason=REQUEUE_LIMIT_OF_ONE
-    )
-
-
-@scenario
-@pytest.mark.retry_policy(system_limit=-1)
-def test_saved_checkpoint_does_not_reset_job_cap(e2e_config: E2EConfig) -> Scenario[RecoveryClient]:
-    return checkpoint_stop(
-        e2e_config, checkpoint_attempt=1, job_limit=1, final_attempt=1, stop_reason=REQUEUE_LIMIT_OF_ONE
-    )
+    return checkpoint_stop(e2e_config, checkpoint_attempt=0, final_attempt=3)
 
 
 def checkpoint_stop(
     e2e_config: E2EConfig,
     *,
-    checkpoint_attempt: int | None,
-    job_limit: int | None,
+    checkpoint_attempt: int,
     final_attempt: int,
-    stop_reason: str,
 ) -> Scenario[RecoveryClient]:
     """Fail every attempt through `final_attempt`, saving a checkpoint only in `checkpoint_attempt`."""
 
@@ -124,13 +68,13 @@ def checkpoint_stop(
             environment={
                 "JOB_MIN_RUNTIME": f"{e2e_config.job_min_runtime_seconds:g}",
                 "FAILURE_GATE_PREFIX": gate_prefix,
-                "CHECKPOINT_ATTEMPT": str(-1 if checkpoint_attempt is None else checkpoint_attempt),
+                "CHECKPOINT_ATTEMPT": str(checkpoint_attempt),
             },
             metadata=recovery_metadata(
                 SCHEDULER_BOUNDARY_RECOVERY,
                 # Slurm reuses slurm-<jobid>.out on every requeue; declaring that keeps a later
                 # checkpoint save from being attributed to attempt 0.
-                {"max_requeue_times": job_limit, "log_file_paths_shared_across_attempts": True},
+                {"max_requeue_times": None, "log_file_paths_shared_across_attempts": True},
             ),
         ),
         stages=(
@@ -153,7 +97,7 @@ def checkpoint_stop(
                     ),
                     attempt=final_attempt,
                 ),
-                advice_reason(stop_reason, attempt=final_attempt),
+                advice_reason(CHECKPOINT_STOP, attempt=final_attempt),
                 within=90,
             ),
             # Persisted history decides which consecutive failures qualify, so a misattributed or replayed
