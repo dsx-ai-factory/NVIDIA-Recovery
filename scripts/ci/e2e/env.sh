@@ -147,7 +147,7 @@ fi
 # suite.
 E2E_SCENARIOS="${E2E_SCENARIOS:-}"
 
-E2E_PYTEST_WORKERS="${E2E_PYTEST_WORKERS:-4}"
+E2E_PYTEST_WORKERS="${E2E_PYTEST_WORKERS:-32}"
 
 # Opt-in authentication smoke. It is intentionally separate from the normal
 # advisor profiles so existing E2E jobs keep their current, feature-off values.

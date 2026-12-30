@@ -242,7 +242,7 @@ Use the following targets to find and rerun scenarios:
 Each rerun replaces the report, so repeating `make e2e-rerun-failed` narrows to
 the scenarios that still fail. Set `E2E_REPORT` to read a different report.
 
-Scenarios run on four pytest-xdist workers. Set `E2E_PYTEST_WORKERS` to change
+Scenarios run on 32 pytest-xdist workers. Set `E2E_PYTEST_WORKERS` to change
 that, or to `0` to run serially:
 
 ```bash
