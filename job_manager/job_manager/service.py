@@ -135,17 +135,18 @@ from job_manager.metrics import (
 from job_manager.notification_utils import build_recovery_notification
 from job_manager.recovery import RecoveryService
 from job_manager.storage_utils import (
+    SLURM_JOB_FINAL_STATE_SET,
     create_advice_issue_from_event,
     create_terminal_advice_for_job,
     maybe_persist_job_released_terminal_advice_from_attribution,
     maybe_persist_requeue_terminal_advice,
     persist_dag_release_advice,
     read_all_dag_dependencies,
+    resolve_effective_final_state,
 )
 
 MESSAGE_MAX_DELIVERY_TIMES = 5
 DEFAULT_MESSAGE_DELIVERY_RETRY_DELAY = 30
-SLURM_JOB_FINAL_STATE_SET = {s.value for s in SlurmJobFinalStates}
 
 
 class ApplicationIntentionReconciliation(Enum):
@@ -161,17 +162,6 @@ class ApplicationIntentionReconciliation(Enum):
         return self is not ApplicationIntentionReconciliation.NOT_REQUESTED
 
 
-# Slurm <23.11 reports a bare COMPLETING state while the epilog runs, masking
-# the base final state. The state reason is already available during that
-# window, so use it to overlap anomaly handling with the epilog and preserve
-# Slurm's MinJobAge requeue window.
-COMPLETING_STATE_REASON_TO_FINAL_STATE = {
-    "TimeLimit": SlurmJobFinalStates.TIMEOUT.value,
-    "NonZeroExitCode": SlurmJobFinalStates.FAILED.value,
-    "RaisedSignal": SlurmJobFinalStates.FAILED.value,
-}
-
-
 def is_kubernetes_rank_estimate_enabled(service_config: dict[str, Any]) -> bool:
     """Whether discovered Kubernetes attempts may request attribution using the adapter's rank estimate.
 
@@ -180,32 +170,6 @@ def is_kubernetes_rank_estimate_enabled(service_config: dict[str, Any]) -> bool:
     read the setting here, so they agree on the default.
     """
     return service_config.get("adi_kubernetes_rank_estimate_enabled", True) is True
-
-
-def resolve_effective_final_state(record: SlurmJobExecutionRecord) -> str | None:
-    """Return the terminal state that state-based detection should act on.
-
-    Advisor API records carry scheduler-neutral state in ``record.state`` and
-    retain the Slurm base state and reason in scheduler metadata. Legacy job
-    updates instead carry the raw Slurm state directly. Supporting both forms
-    here keeps terminal-state policy in one place without adding Slurm fields
-    to the public Advisor contract.
-    """
-    scheduler_metadata = record.scheduler_metadata or {}
-    if scheduler_metadata.get("scheduler") == "slurm":
-        raw_state = scheduler_metadata.get("slurm_state")
-        state_reason = scheduler_metadata.get("slurm_reason")
-        if isinstance(raw_state, str):
-            if raw_state in SLURM_JOB_FINAL_STATE_SET:
-                return raw_state
-            if raw_state == SlurmJobNonFinalStates.COMPLETING.value and isinstance(state_reason, str):
-                return COMPLETING_STATE_REASON_TO_FINAL_STATE.get(state_reason)
-
-    if record.state in SLURM_JOB_FINAL_STATE_SET:
-        return record.state
-    if record.state == SlurmJobNonFinalStates.COMPLETING.value:
-        return COMPLETING_STATE_REASON_TO_FINAL_STATE.get(record.state_reason or "")
-    return None
 
 
 tracer = trace.get_tracer(__name__)
@@ -714,18 +678,31 @@ class JobManager:
         return application_intention_result
 
     def _authorize_restart_before_attribution(self, record: SlurmJobExecutionRecord) -> None:
-        """Authorize a held restart from committed scheduler failure or Watcher evidence."""
+        """Authorize a held restart from committed scheduler failure or Watcher evidence.
+
+        A discovered Kubernetes attempt reports its terminal state as evidence
+        only, so only an actionable anomaly that Watcher reported can authorize
+        its held restart; see ``has_kubernetes_restart_evidence``. Slurm attempts
+        keep the scheduler-failure path and count any stored event.
+
+        Attribution is still requested when this declines. Its result cannot
+        start a restart for a discovered attempt without the same evidence.
+        """
         effective_final = resolve_effective_final_state(record)
-        observed_failure = effective_final == SlurmJobFinalStates.FAILED.value
-        actionable_watcher = any(
-            anomaly.original_watcher_anomaly_event
-            and (
-                anomaly.anomaly_type != EventType.END
-                or effective_final in (SlurmJobFinalStates.COMPLETED.value, SlurmJobFinalStates.TIMEOUT.value)
+        if is_direct_kubernetes_observation(record.scheduler_metadata):
+            authorized = storage_utils.has_kubernetes_restart_evidence(record)
+        else:
+            observed_failure = effective_final == SlurmJobFinalStates.FAILED.value
+            actionable_watcher = any(
+                anomaly.original_watcher_anomaly_event
+                and (
+                    anomaly.anomaly_type != EventType.END
+                    or effective_final in (SlurmJobFinalStates.COMPLETED.value, SlurmJobFinalStates.TIMEOUT.value)
+                )
+                for anomaly in filter_anomalies(record.anomalies)
             )
-            for anomaly in filter_anomalies(record.anomalies)
-        )
-        if not (observed_failure or actionable_watcher):
+            authorized = observed_failure or actionable_watcher
+        if not authorized:
             return
         maybe_persist_requeue_terminal_advice(
             self.storage,

@@ -18,6 +18,7 @@ from job_manager.audit.events import (
 from job_manager.constants import ANOMALY_ISOLATOR, WATCHER
 from job_manager.main import app, start_http_server
 from job_manager.service import ApplicationIntentionReconciliation, JobManager
+from job_manager.storage_utils import KUBERNETES_ATTRIBUTION_INSIGHT_CONFIG
 from recovery_libs.audit import AuditEventLevel
 from recovery_libs.schema.aps_spec.spec import AutoResumeModeEnum
 from recovery_libs.schema.event_type import EventType
@@ -2238,6 +2239,52 @@ class TestHttpService(unittest.TestCase):
         # Events should be populated
         self.assertEqual(len(data["events"]), 1)
         self.assertEqual(data["item_count"], 1)
+
+    def test_get_job_error_attributions_discovered_kubernetes_insight_claims_no_requeue(self):
+        """A discovered Kubernetes attempt is not requeued by Job Manager, so its insight must not say it was.
+
+        The summary describes the cause and keeps the configured text.
+        """
+        job_id = str(uuid.uuid4())
+        job_record = create_example_slurm_job_record(job_id=job_id, attempt_index=0, state="FAILED")
+        job_record.scheduler_metadata = {"scheduler": "kubernetes", "workload_uid": "object-uid"}
+        event = NodeEventInternal.create(
+            node="node_1",
+            timestamp=datetime.now(),
+            job_id=job_id,
+            job_attempt_index=0,
+            job_start_time=datetime.now(),
+            job_end_time=datetime.now(),
+            cluster="test cluster",
+            error_attribution=ErrorAttribution.HARDWARE,
+            error_attribution_type=ErrorAttributionType.FAST,
+            error_attribution_origin=ErrorAttributionOrigin.FACT,
+            error_attribution_sources=[ErrorAttributionSource.SYSLOGS],
+            exclusion_type=ExclusionType.CONFIRMED,
+            fact_status=FactStatus.OK,
+        )
+        event.job_execution_error = JobExecutionErrorInternal.create(
+            code=1, message="error message", description="error description", signature="error signature"
+        )
+
+        with patch("job_manager.main.job_manager") as job_manager_mock:
+            job_manager_mock.storage.read_job_record.return_value = job_record
+            job_manager_mock.attribution_storage.read_node_attributions_for_job.return_value = [event]
+            job_manager_mock.attribution_storage.read_global_attributions_for_job.return_value = []
+            job_manager_mock.config = self._config
+
+            response = self._client.get(f"/job_error_attributions?job_id={job_id}&job_attempt_index=0")
+
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(
+            data["attribution_summary"], self._config["service"]["attribution_summary_config"]["infra"]["summary"]
+        )
+        self.assertEqual(data["attribution_insight"], KUBERNETES_ATTRIBUTION_INSIGHT_CONFIG["confirmed"]["insight"])
+        self.assertNotIn(
+            data["attribution_insight"],
+            [entry["insight"] for entry in self._config["service"]["attribution_insight_config"].values()],
+        )
 
     def test_get_job_error_attributions_no_job_record(self):
         """Test that missing job record allows normal summary/insight computation."""

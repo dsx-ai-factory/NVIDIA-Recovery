@@ -25,6 +25,7 @@ from recovery_libs.schema.job_manager.models import (
     DagDependencyResponse,
     GlobalEvent,
     Issue,
+    JobAnomaly,
     JobExecutionError,
     JobTerminalAdvice,
     NodeEvent,
@@ -33,6 +34,7 @@ from recovery_libs.schema.job_manager.models import (
     RecoveryTriggerType,
     SlurmJobExecutionStatus,
     SystemRequeueConfig,
+    filter_anomalies,
 )
 from recovery_libs.schema.watcher.model import Event
 from recovery_libs.storage.base import BaseStorage, RecoveryStorageException
@@ -282,6 +284,20 @@ def storage_to_http_attributions(
     return (node_events_http, global_events_http)  # type: ignore[return-value]
 
 
+KUBERNETES_ATTRIBUTION_INSIGHT_CONFIG: dict[str, Any] = {
+    "confirmed": {"insight": "Attribution confirmed a bad node for this job."},
+    "temporary": {"insight": "Attribution identified a potentially bad node for this job."},
+    "none": {"insight": "Attribution did not identify a bad node for this job."},
+}
+"""Attribution insights for discovered Kubernetes attempts, keyed like ``attribution_insight_config``.
+
+The configured insights describe the requeue that Job Manager performs for
+Slurm jobs. Discovered Kubernetes attempts receive no restart by default, and
+no restart consumer acts on their Advice yet, so these insights report only what
+attribution found and make no claim about a recovery action.
+"""
+
+
 def storage_attribution_to_summary(
     attribution_summary_config: dict[str, Any],
     attribution_insight_config: dict[str, Any],
@@ -515,6 +531,82 @@ def create_advice_issue_from_event(
         )
         if isinstance(e, RecoveryStorageException):
             raise
+
+
+SLURM_JOB_FINAL_STATE_SET = {s.value for s in SlurmJobFinalStates}
+
+
+# Slurm <23.11 reports a bare COMPLETING state while the epilog runs, masking
+# the base final state. The state reason is already available during that
+# window, so use it to overlap anomaly handling with the epilog and preserve
+# Slurm's MinJobAge requeue window.
+COMPLETING_STATE_REASON_TO_FINAL_STATE = {
+    "TimeLimit": SlurmJobFinalStates.TIMEOUT.value,
+    "NonZeroExitCode": SlurmJobFinalStates.FAILED.value,
+    "RaisedSignal": SlurmJobFinalStates.FAILED.value,
+}
+
+
+def resolve_effective_final_state(record: SlurmJobExecutionRecord) -> str | None:
+    """Return the terminal state that state-based detection should act on.
+
+    Advisor API records carry scheduler-neutral state in ``record.state`` and
+    retain the Slurm base state and reason in scheduler metadata. Legacy job
+    updates instead carry the raw Slurm state directly. Supporting both forms
+    here keeps terminal-state policy in one place without adding Slurm fields
+    to the public Advisor contract.
+    """
+    scheduler_metadata = record.scheduler_metadata or {}
+    if scheduler_metadata.get("scheduler") == "slurm":
+        raw_state = scheduler_metadata.get("slurm_state")
+        state_reason = scheduler_metadata.get("slurm_reason")
+        if isinstance(raw_state, str):
+            if raw_state in SLURM_JOB_FINAL_STATE_SET:
+                return raw_state
+            if raw_state == SlurmJobNonFinalStates.COMPLETING.value and isinstance(state_reason, str):
+                return COMPLETING_STATE_REASON_TO_FINAL_STATE.get(state_reason)
+
+    if record.state in SLURM_JOB_FINAL_STATE_SET:
+        return record.state
+    if record.state == SlurmJobNonFinalStates.COMPLETING.value:
+        return COMPLETING_STATE_REASON_TO_FINAL_STATE.get(record.state_reason or "")
+    return None
+
+
+def is_watcher_reported_anomaly(anomaly: JobAnomaly) -> bool:
+    """Return whether the anomaly's stored event is a readable event that Watcher reported.
+
+    Job Manager also stores the events it generates, such as state-based and
+    periodic CRASH events, in ``original_watcher_anomaly_event`` and marks them
+    ``job_manager_generated``. Those are excluded. An absent or unreadable
+    stored event is also excluded, because its origin cannot be established.
+    """
+    if not anomaly.original_watcher_anomaly_event:
+        return False
+    try:
+        event = Event.model_validate_json(anomaly.original_watcher_anomaly_event)
+    except ValidationError:
+        return False
+    return not (event.attributes and (event.attributes.model_extra or {}).get("job_manager_generated") is True)
+
+
+def has_kubernetes_restart_evidence(record: SlurmJobExecutionRecord) -> bool:
+    """Return whether a discovered Kubernetes attempt holds evidence that may start a restart.
+
+    Discovery reports terminal states as evidence only, so the attempt's state
+    alone never qualifies. The evidence is an anomaly that Watcher reported:
+    any type except END, or END once the attempt completed or timed out, which
+    is the rule Slurm attempts use for Watcher anomalies.
+    """
+    effective_final = resolve_effective_final_state(record)
+    return any(
+        is_watcher_reported_anomaly(anomaly)
+        and (
+            anomaly.anomaly_type != EventType.END
+            or effective_final in (SlurmJobFinalStates.COMPLETED.value, SlurmJobFinalStates.TIMEOUT.value)
+        )
+        for anomaly in filter_anomalies(record.anomalies)
+    )
 
 
 def create_advice_issues_from_anomalies(
@@ -868,7 +960,9 @@ def maybe_persist_job_released_terminal_advice_from_attribution(
 
     Attempts that already hold Terminated Advice are left unchanged. For a
     discovered Kubernetes attempt, a result only finalizes a restart that was
-    already authorized unless ``kubernetes_restart_advice_enabled`` holds now.
+    already authorized, unless ``kubernetes_restart_advice_enabled`` holds now
+    and the attempt has the Watcher evidence that
+    ``has_kubernetes_restart_evidence`` requires.
     """
     if attribution.attribution_type == ErrorAttributionType.SLOW:
         logger.info("Anomaly attribution is produced with slow signals, skipping terminal advice persistence.")
@@ -922,9 +1016,12 @@ def maybe_persist_job_released_terminal_advice_from_attribution(
     provisional = existing_record is not None and existing_record.finalized is False
     if (
         not provisional
-        and not kubernetes_restart_advice_enabled
         and is_direct_kubernetes_observation(job_record.scheduler_metadata)
+        and not (kubernetes_restart_advice_enabled and has_kubernetes_restart_evidence(job_record))
     ):
+        # Attribution is requested for any processable anomaly, including ones
+        # that cannot authorize a restart for a discovered attempt, such as a
+        # CRASH that Job Manager generated before it stopped doing so.
         return
     if provisional:
         if not matches_request:

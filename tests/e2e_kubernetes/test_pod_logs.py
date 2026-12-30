@@ -12,7 +12,15 @@ from uuid import uuid4
 
 import pytest
 from e2e_harness.checks import job_state, single_node
-from e2e_harness.kubernetes import JOB_ID_LABEL, OwnedCluster, container_log_output, created_pod, ready_pod, rfc3339_ns
+from e2e_harness.kubernetes import (
+    JOB_ID_LABEL,
+    OwnedCluster,
+    await_container_log,
+    container_log_output,
+    created_pod,
+    ready_pod,
+    rfc3339_ns,
+)
 from e2e_harness.kubernetes_recovery import enrolled, recovery_job_id
 from e2e_harness.recovery_client import LogsApi, RecoveryClient
 from recovery_libs.testing.launch.jobs import JobSpec, JobState
@@ -82,10 +90,13 @@ def test_enrolled_pod_stdout_reaches_loki(owned_cluster: OwnedCluster, collected
     with created_pod(owned_cluster, pod, namespace=NAMESPACE):
         observed = ready_pod(owned_cluster, namespace=NAMESPACE, name=pod_name)
         assert observed["metadata"]["labels"][JOB_ID_LABEL] == job_id
-        output = container_log_output(owned_cluster, namespace=NAMESPACE, pod=pod_name, container="worker")
-        runtime = runtime_line(output, line)
-        assert runtime, f"runtime log is not exactly one line {line!r}: {output!r}"
-        source_ns, body = runtime
+        source_ns, body = await_container_log(
+            owned_cluster,
+            lambda output: runtime_line(output, line),
+            namespace=NAMESPACE,
+            pod=pod_name,
+            container="worker",
+        )
         deadline = time.monotonic() + 60
         while True:
             evidence = in_loki(

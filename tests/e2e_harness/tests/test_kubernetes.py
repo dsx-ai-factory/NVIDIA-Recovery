@@ -13,7 +13,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from e2e_harness.kubernetes import SCENARIO_OWNER_LABEL, OwnedCluster, container_log_output, created_pod, rfc3339_ns
+from e2e_harness.kubernetes import (
+    SCENARIO_OWNER_LABEL,
+    OwnedCluster,
+    await_container_log,
+    container_log_output,
+    created_pod,
+    rfc3339_ns,
+)
 
 # 2026-12-17T10:00:00Z, computed independently of the parser under test.
 BASE_SECONDS = calendar.timegm((2026, 12, 17, 10, 0, 0))
@@ -56,6 +63,39 @@ def test_container_log_keeps_carriage_returns_and_the_final_newline(
     assert output == "2026-12-17T10:00:03Z progress 50%\rprogress 100%\n"
 
 
+def exact_line(output: str) -> str | None:
+    """Accept only the single timestamped line `ready`, as the Pod log test does."""
+    return output if output == "2026-12-17T10:00:03Z ready\n" else None
+
+
+def test_container_log_is_reread_until_the_runtime_records_the_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Ready container whose output the runtime has not recorded yet is read again, not failed."""
+    reads = tmp_path / "reads"
+    cluster = fake_kubectl(
+        tmp_path,
+        monkeypatch,
+        # The first read finds nothing recorded yet; later reads find the line.
+        f"if [ -e '{reads}' ]; then echo '2026-12-17T10:00:03Z ready'; fi; echo x >> '{reads}'",
+    )
+
+    output = await_container_log(cluster, exact_line, namespace="ns", pod="p", container="worker", interval=0)
+
+    assert output == "2026-12-17T10:00:03Z ready\n"
+    assert reads.read_text().count("x") == 2
+
+
+def test_container_log_wait_reports_the_last_output_at_its_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Output that never is exactly the expected line fails within the bound and shows what was logged."""
+    cluster = fake_kubectl(tmp_path, monkeypatch, "printf '2026-12-17T10:00:03Z ready\\nextra\\n'")
+
+    with pytest.raises(AssertionError, match="extra"):
+        await_container_log(cluster, exact_line, namespace="ns", pod="p", container="worker", within=0)
+
+
 def test_failed_kubectl_reports_its_stderr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A kubectl failure says why, not only its exit status."""
     cluster = fake_kubectl(tmp_path, monkeypatch, "echo 'Error from server (Forbidden): pods is forbidden' >&2; exit 1")
@@ -68,11 +108,18 @@ class ApiServer:
     """Names Pods by name, as the API server does, and honors UID delete preconditions.
 
     With `create_error`, a create stores the Pod and then fails, as a create whose response timed out does.
+    `lost_delete_response` does the same for a delete that the server applied.
     """
 
-    def __init__(self, delete_error: BaseException | None = None, create_error: BaseException | None = None) -> None:
+    def __init__(
+        self,
+        delete_error: BaseException | None = None,
+        create_error: BaseException | None = None,
+        lost_delete_response: BaseException | None = None,
+    ) -> None:
         self.delete_error = delete_error
         self.create_error = create_error
+        self.lost_delete_response = lost_delete_response
         self.pods: dict[str, dict[str, Any]] = {}
 
     def uids(self) -> dict[str, str]:
@@ -108,6 +155,8 @@ class ApiServer:
         if name not in self.pods or self.uids()[name] != json.loads(stdin or "")["preconditions"]["uid"]:
             raise RuntimeError("kubectl delete failed: NotFound or Conflict")
         del self.pods[name]
+        if self.lost_delete_response is not None:
+            raise self.lost_delete_response
         return self._ok(args, "")
 
     @staticmethod
@@ -163,6 +212,16 @@ def test_created_pod_fails_a_passing_test_whose_cleanup_fails() -> None:
         pass
 
     assert "smoke" in api.pods
+
+
+def test_created_pod_accepts_a_delete_whose_response_was_lost() -> None:
+    """A delete that the server applied but kubectl timed out on removed the Pod, so a passing test still passes."""
+    api = ApiServer(lost_delete_response=subprocess.TimeoutExpired(["kubectl", "delete"], 180))
+
+    with created_pod(api, POD, namespace="recovery-dev"):  # type: ignore[arg-type]
+        pass
+
+    assert api.pods == {}
 
 
 def test_created_pod_removes_a_pod_whose_create_response_was_lost() -> None:

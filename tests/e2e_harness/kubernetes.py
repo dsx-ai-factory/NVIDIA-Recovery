@@ -9,7 +9,8 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -146,12 +147,42 @@ def container_log_output(cluster: OwnedCluster, *, namespace: str, pod: str, con
     return cluster.kubectl("logs", "--timestamps", pod, "-c", container, namespace=namespace).stdout
 
 
+def await_container_log[T](
+    cluster: OwnedCluster,
+    accept: Callable[[str], T | None],
+    *,
+    namespace: str,
+    pod: str,
+    container: str,
+    within: float = 30,
+    interval: float = 1,
+) -> T:
+    """Re-read a container's log until `accept` returns a result, for at most `within` seconds.
+
+    A container can be Ready before the runtime has recorded its first output, so one read can miss a line the
+    container already wrote. `accept` receives the whole `container_log_output` each time, so a caller that requires
+    exactly one line still rejects any extra output.
+
+    Raises:
+        AssertionError: If no read is accepted in time; the message carries the last output.
+    """
+    deadline = time.monotonic() + within
+    while True:
+        output = container_log_output(cluster, namespace=namespace, pod=pod, container=container)
+        if (accepted := accept(output)) is not None:
+            return accepted
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"container {container} of Pod {pod} logged {output!r} after {within} seconds")
+        time.sleep(interval)
+
+
 def _delete_pod_incarnation(cluster: OwnedCluster, namespace: str, pod: dict[str, Any]) -> None:
     """Delete exactly this Pod, never a later Pod that reuses its name, as the JobSet launcher deletes JobSets.
 
-    The API server applies the UID precondition atomically. If the delete fails, the Pod is re-read: when it is gone
-    or another Pod now holds the name, this incarnation no longer exists and there is nothing to clean up. Otherwise
-    the delete failure is raised, with any failure to re-read the Pod noted on it.
+    The API server applies the UID precondition atomically. If the delete fails, including when kubectl times out
+    after the server may already have applied it, the Pod is re-read: when it is gone or another Pod now holds the
+    name, this incarnation no longer exists and there is nothing to clean up. Otherwise the delete failure is raised,
+    with any failure to re-read the Pod noted on it.
     """
     name, uid = pod["metadata"]["name"], pod["metadata"]["uid"]
     options = {"apiVersion": "v1", "kind": "DeleteOptions", "preconditions": {"uid": uid}}
@@ -159,7 +190,7 @@ def _delete_pod_incarnation(cluster: OwnedCluster, namespace: str, pod: dict[str
         cluster.kubectl(
             "delete", "--raw", f"/api/v1/namespaces/{namespace}/pods/{name}", "-f", "-", stdin=json.dumps(options)
         )
-    except RuntimeError as delete_error:
+    except (RuntimeError, subprocess.TimeoutExpired, OSError) as delete_error:
         try:
             current = cluster.kubectl(
                 "get", "pod", name, "--ignore-not-found", "-o", "jsonpath={.metadata.uid}", namespace=namespace

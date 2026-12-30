@@ -2186,12 +2186,30 @@ def test_advice_operation_change_replaces_inherited_recovery_context():
 KUBERNETES_METADATA = {"scheduler": "kubernetes", "workload_uid": "object-uid", "job_kind": "JobSet"}
 
 
-def _discovered_attempt(**fields):
-    """A discovered Kubernetes attempt whose requeue spec was stored while restart Advice was enabled."""
+def _stored_crash(**attributes) -> str:
+    """A CRASH event as stored with its anomaly; ``job_manager_generated=True`` marks one Job Manager generated."""
+    event = Event(
+        type=EventType.CRASH, timestamp="1", attributes=Attributes(job_id="job-1", uuid=str(uuid.uuid4()), **attributes)
+    )
+    return event.model_dump_json()
+
+
+def _discovered_attempt(stored_event: str | None = None, **fields):
+    """A discovered Kubernetes attempt whose requeue spec was stored while restart Advice was enabled.
+
+    Its anomaly is a Watcher CRASH unless ``stored_event`` replaces the stored event.
+    """
     job = create_example_slurm_job_record(job_id="job-1", auto_resume_mode=AutoResumeModeEnum.REQUEUE, **fields)
     job.scheduler_metadata = dict(KUBERNETES_METADATA)
     job.attribution_request_emitted = True
-    job.anomalies = [JobAnomaly(anomaly_type=EventType.CRASH, timestamp=datetime.now(UTC), uuid=str(uuid.uuid4()))]
+    job.anomalies = [
+        JobAnomaly(
+            anomaly_type=EventType.CRASH,
+            timestamp=datetime.now(UTC),
+            uuid=str(uuid.uuid4()),
+            original_watcher_anomaly_event=_stored_crash() if stored_event is None else stored_event,
+        )
+    ]
     return job
 
 
@@ -2258,6 +2276,48 @@ def test_kubernetes_attribution_writes_new_restart_only_while_enabled(enabled):
     )
 
     assert storage.upsert_advice.called is enabled
+
+
+@pytest.mark.parametrize(
+    "stored_event",
+    [_stored_crash(job_manager_generated=True), "{malformed-json", ""],
+    ids=["job-manager-generated", "unreadable", "absent"],
+)
+def test_kubernetes_attribution_writes_no_new_restart_without_watcher_evidence(stored_event):
+    """A FAST result for an anomaly that Watcher did not report cannot start a restart for a discovered attempt."""
+    storage = MagicMock()
+    job = _discovered_attempt(stored_event, state="FAILED")
+    storage.read_job_record.return_value = job
+    storage.read_advice_by_job.return_value = None
+
+    maybe_persist_job_released_terminal_advice_from_attribution(
+        storage,
+        _attribution_for(job),
+        audit_buffer=NoOpAuditBuffer(),
+        kubernetes_restart_advice_enabled=True,
+        **ATTRIBUTION_OPTIONS,
+    )
+
+    storage.upsert_advice.assert_not_called()
+
+
+def test_slurm_attribution_still_restarts_from_a_job_manager_crash():
+    """Slurm attempts keep restarting from the CRASH that Job Manager generates for a scheduler failure."""
+    storage = MagicMock()
+    job = _discovered_attempt(_stored_crash(job_manager_generated=True), state="FAILED")
+    job.scheduler_metadata = {"scheduler": "slurm"}
+    storage.read_job_record.return_value = job
+    storage.read_advice_by_job.return_value = None
+    storage.upsert_advice.side_effect = lambda record, **_: UpsertAdviceResult(record, True, None)
+
+    maybe_persist_job_released_terminal_advice_from_attribution(
+        storage,
+        _attribution_for(job),
+        audit_buffer=NoOpAuditBuffer(),
+        **ATTRIBUTION_OPTIONS,
+    )
+
+    assert storage.upsert_advice.call_args.args[0].advice_state == AdviceState.RESTARTED.value
 
 
 @pytest.mark.parametrize("enabled", [True, False])

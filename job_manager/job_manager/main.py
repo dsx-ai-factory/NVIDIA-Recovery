@@ -102,6 +102,7 @@ from job_manager.service import (
     resolve_effective_final_state,
 )
 from job_manager.storage_utils import (
+    KUBERNETES_ATTRIBUTION_INSIGHT_CONFIG,
     maybe_persist_requeue_terminal_advice,
     sanitize_log_file_paths_for_retry,
     storage_attribution_to_summary,
@@ -1738,7 +1739,13 @@ def get_job_error_attributions(
         global_item_count = len(global_attributions)
 
         attribution_summary_config = job_manager.config["service"]["attribution_summary_config"]  # type: ignore[union-attr]
-        attribution_insight_config = job_manager.config["service"]["attribution_insight_config"]  # type: ignore[union-attr]
+        # Configured insights describe the Slurm requeue. A discovered
+        # Kubernetes attempt gets insights that state no recovery action.
+        attribution_insight_config = (
+            KUBERNETES_ATTRIBUTION_INSIGHT_CONFIG
+            if job_record is not None and is_direct_kubernetes_observation(job_record.scheduler_metadata)
+            else job_manager.config["service"]["attribution_insight_config"]  # type: ignore[union-attr]
+        )
         summary, insight = storage_attribution_to_summary(
             attribution_summary_config=attribution_summary_config,
             attribution_insight_config=attribution_insight_config,

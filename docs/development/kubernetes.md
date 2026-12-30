@@ -195,9 +195,14 @@ when dispatched manually from `main` or from a copy-pr-bot `pull-request/<number
 branch.
 
 GitHub can dispatch the workflow only after its file exists on `main`, so a
-small precursor PR must add it first. A draft PR has no `pull-request/<number>`
-mirror until a maintainer approves it with `/ok to test` or it becomes ready for
-review. Until then, run the same `make` commands manually on an amd64 host.
+small precursor PR must add it first. Only copy-pr-bot creates the
+`pull-request/<number>` mirror, under the [CI approval policy](../governance/ci-approval.md).
+It mirrors a ready-for-review PR automatically only when its author and signed
+committers are trusted. It mirrors a draft PR, or an untrusted head, only after a
+vetter listed in [`.github/copy-pr-bot.yaml`](../../.github/copy-pr-bot.yaml)
+comments `/ok to test <full-current-head-sha>`, and each later push to that
+head needs a fresh approval. Until a mirror of the current head exists, run the
+same `make` commands manually on an amd64 host.
 The stack pulls many public images; on shared runners, anonymous Docker Hub
 rate limits can make runs fail intermittently.
 
