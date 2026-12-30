@@ -46,6 +46,7 @@ from recovery_libs.storage.dataclass import (
     ApplicationIntentionRecord,
     JobConfigValidationFailureTypes,
 )
+from recovery_libs.storage.global_events import GlobalEvent as GlobalEventInternal
 from recovery_libs.storage.job_execution_errors import (
     JobExecutionError as JobExecutionErrorInternal,
 )
@@ -2356,6 +2357,77 @@ class TestHttpService(unittest.TestCase):
                 self.assertEqual(
                     (data["attribution_summary"], data["attribution_insight"]), (expected_summary, expected_insight)
                 )
+
+    def test_get_job_error_attributions_latest_selector_ignores_older_attempts_for_kubernetes(self):
+        """A discovered attempt selected by -1 is described like the same attempt selected explicitly.
+
+        The node and global reads resolve -1 separately. Here the newest node event is a confirmed fault on attempt 0,
+        while attempt 1 ended with only a job-wide application error. Attempt 1's description must not report attempt
+        0's bad node, but the -1 response still returns every event the reads selected.
+        """
+        job_id = str(uuid.uuid4())
+        attempt = create_example_slurm_job_record(job_id=job_id, attempt_index=1, state="FAILED")
+        attempt.scheduler_metadata = {"scheduler": "kubernetes", "workload_uid": "object-uid"}
+        older_node_fault = NodeEventInternal.create(
+            node="node_1",
+            timestamp=datetime.now(),
+            job_id=job_id,
+            job_attempt_index=0,
+            job_start_time=datetime.now(),
+            job_end_time=datetime.now(),
+            cluster="test cluster",
+            error_attribution=ErrorAttribution.HARDWARE,
+            error_attribution_type=ErrorAttributionType.FAST,
+            error_attribution_origin=ErrorAttributionOrigin.FACT,
+            error_attribution_sources=[ErrorAttributionSource.SYSLOGS],
+            exclusion_type=ExclusionType.CONFIRMED,
+            fact_status=FactStatus.OK,
+        )
+        newer_application_error = GlobalEventInternal.create(
+            timestamp=datetime.now(),
+            job_id=job_id,
+            job_attempt_index=1,
+            error_attribution=ErrorAttribution.APPLICATION,
+            error_attribution_type=ErrorAttributionType.FAST,
+            error_attribution_origin=ErrorAttributionOrigin.FACT,
+            error_attribution_sources=[ErrorAttributionSource.APPLICATION_LOGS],
+            fact_status=FactStatus.OK,
+        )
+        for event in (older_node_fault, newer_application_error):
+            event.job_execution_error = JobExecutionErrorInternal.create(
+                code=1, message="error message", description="error description", signature="error signature"
+            )
+
+        def query(selector: int, node_events: list, global_events: list) -> dict:
+            with patch("job_manager.main.job_manager") as job_manager_mock:
+                job_manager_mock.storage.read_job_record.side_effect = lambda job_id, job_attempt_index: (
+                    attempt if job_attempt_index == 1 else None
+                )
+                job_manager_mock.attribution_storage.read_node_attributions_for_job.return_value = node_events
+                job_manager_mock.attribution_storage.read_global_attributions_for_job.return_value = global_events
+                job_manager_mock.config = self._config
+                response = self._client.get(f"/job_error_attributions?job_id={job_id}&job_attempt_index={selector}")
+            self.assertEqual(response.status_code, 200)
+            return response.json()
+
+        # An explicit index reads only attempt 1's events; -1 reads each kind's own latest attempt.
+        explicit = query(1, [], [newer_application_error])
+        latest = query(-1, [older_node_fault], [newer_application_error])
+
+        self.assertEqual(
+            (explicit["attribution_summary"], explicit["attribution_insight"]),
+            (
+                self._config["service"]["attribution_summary_config"]["not_infra"]["summary"],
+                KUBERNETES_ATTRIBUTION_INSIGHT_CONFIG["none"]["insight"],
+            ),
+        )
+        self.assertEqual(
+            (latest["attribution_summary"], latest["attribution_insight"]),
+            (explicit["attribution_summary"], explicit["attribution_insight"]),
+        )
+        self.assertEqual(latest["item_count"], 2)
+        self.assertEqual([event["job_attempt_index"] for event in latest["events"]], [0])
+        self.assertEqual([event["job_attempt_index"] for event in latest["global_events"]], [1])
 
     def test_get_job_error_attributions_no_job_record(self):
         """Test that missing job record allows normal summary/insight computation."""

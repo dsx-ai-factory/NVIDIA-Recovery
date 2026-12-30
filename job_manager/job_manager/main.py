@@ -1764,11 +1764,23 @@ def get_job_error_attributions(
             if direct_kubernetes
             else job_manager.config["service"]["attribution_insight_config"]  # type: ignore[union-attr]
         )
+        # The node and global reads resolve -1 independently and can return
+        # different attempts. A discovered Kubernetes attempt is described only
+        # by its own events, as an explicit index for it would be. The returned
+        # events and the Slurm description are unchanged.
+        summary_node_events, summary_global_events = node_attributions, global_attributions
+        if job_attempt_index == -1 and direct_kubernetes:
+            summary_node_events = [
+                event for event in node_attributions if event.job_attempt_index == record_attempt_index
+            ]
+            summary_global_events = [
+                event for event in global_attributions if event.job_attempt_index == record_attempt_index
+            ]
         summary, insight = storage_attribution_to_summary(
             attribution_summary_config=attribution_summary_config,
             attribution_insight_config=attribution_insight_config,
-            node_events=node_attributions,
-            global_events=global_attributions,
+            node_events=summary_node_events,
+            global_events=summary_global_events,
             job_state=job_state,
         )
 
