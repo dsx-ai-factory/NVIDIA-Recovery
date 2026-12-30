@@ -49,7 +49,6 @@ DAG_NIGHTLY_SCENARIOS = {
     "47-dag-initial-watchdog",
     "49-dag-diamond",
     "50-dag-observe-mode",
-    "51-dag-restart-resilience",
     "53-dag-terminal-precedence",
     "54-dag-idempotence",
 }
