@@ -69,9 +69,9 @@ def test_detection_check_per_event_type(
         assert any("Dropping event" in m and "detection disabled" in m for m in caplog.messages)
 
 
-def test_event_publishes_when_job_manager_client_cannot_be_created(rules_engine, monkeypatch):
+def test_event_publishes_when_job_manager_client_cannot_be_created(rules_engine, mocker):
     """An unusable proxy setting must not stop an event from being published without attempt history."""
-    monkeypatch.setenv("ALL_PROXY", "socks4://proxy.invalid:1080")
+    mocker.patch("watcher.workflow.httpx.Client", side_effect=ValueError("Unknown scheme for proxy URL"))
     rules_engine.publisher.publish_message = MagicMock()
 
     rules_engine.send_message_eventbus(events=[_event()], routing_suffix=EventType.CRASH.value)

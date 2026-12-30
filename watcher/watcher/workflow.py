@@ -685,7 +685,7 @@ class RulesEngine:
                             job_manager=JobManagerClient(http), job_id=job_id
                         )
                 except ValueError as err:
-                    logger.error(f"Unable to create a Job Manager client for {job_id}: {err}")
+                    logger.error(f"Unable to read the attempt history of {job_id} from Job Manager: {err}")
                     job_attempts_cache[job_id] = None
 
             job_attempts = job_attempts_cache.get(job_id)
