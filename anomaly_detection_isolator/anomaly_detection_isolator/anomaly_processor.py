@@ -32,14 +32,17 @@ class AnomalyProcessor:
         self,
         settings: Settings,
         audit_event_buffer: AuditBuffer[ProducerEvent] = NoOpAuditBuffer[ProducerEvent](),
+        attribution_client: AttributionClient | None = None,
     ):
         """Initialize the AnomalyProcessor with required settings and components.
 
         Args:
             settings (Settings): Configuration settings for the processor
+            audit_event_buffer: Buffer for audit events from the default attribution client.
+            attribution_client: Client for attribution-adapter. Defaults to one built from ``settings``.
         """
         self.settings = settings
-        self.attribution_client = AttributionClient(
+        self.attribution_client = attribution_client or AttributionClient(
             settings,
             audit_event_buffer=audit_event_buffer,
         )
