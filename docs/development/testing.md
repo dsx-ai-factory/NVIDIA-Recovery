@@ -249,10 +249,9 @@ that, or to `0` to run serially:
 E2E_PYTEST_WORKERS=0 make e2e-rerun
 ```
 
-Scenarios marked `exclusive` still run alone: they wait for running scenarios
-to finish, and others wait for them. Mark a scenario module with
-`pytestmark = pytest.mark.exclusive` when it restarts, scales, or reconfigures a
-shared service, or injects node-level faults.
+All scenarios run at the same time. A scenario must not restart, scale, or
+reconfigure a shared service. Put those checks in unit or integration tests. A
+job that writes node-level faults uses `sbatch --exclusive` to get a full node.
 
 Decorate an action factory with `@unsafe` when its actions change shared stack
 state. Actions that change only the scenario's own jobs or files are safe. A
