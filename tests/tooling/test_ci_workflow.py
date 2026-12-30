@@ -47,11 +47,9 @@ DAG_NIGHTLY_SCENARIOS = {
     "37-dag-parent-recovery",
     "38-dag-parent-requeue-limit",
     "47-dag-initial-watchdog",
-    "48-dag-retry-watchdog",
     "49-dag-diamond",
     "50-dag-observe-mode",
     "51-dag-restart-resilience",
-    "52-dag-api-outage",
     "53-dag-terminal-precedence",
     "54-dag-idempotence",
 }

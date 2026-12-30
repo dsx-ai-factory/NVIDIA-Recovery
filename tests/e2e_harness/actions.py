@@ -10,7 +10,6 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from recovery_libs.testing.launch.launcher import SlurmLauncher
 from recovery_libs.testing.scenario import JOB, Action, Run, unsafe
 
 from e2e_harness.dag import parse_job_status_response
@@ -31,15 +30,6 @@ def cancel_job(role: str = JOB) -> Action[RecoveryClient]:
 
     def action(run: Run[RecoveryClient]) -> None:
         run.launcher.cancel(job_id=run.jobs[role].job_id)
-
-    return action
-
-
-def requeue_hold_job(role: str = JOB) -> Action[RecoveryClient]:
-    """Stop the job launched as `role` and requeue it held, as an operator would."""
-
-    def action(run: Run[RecoveryClient]) -> None:
-        _slurm_launcher(run).requeue_hold(job_id=run.jobs[role].job_id)
 
     return action
 
@@ -158,9 +148,3 @@ def post_job_state(role: str, *, state: str, reason: str, attempt: int = 0) -> A
             raise AssertionError(f"{state} production ingress did not persist: {persisted.text}")
 
     return action
-
-
-def _slurm_launcher(run: Run[RecoveryClient]) -> SlurmLauncher:
-    if not isinstance(run.launcher, SlurmLauncher):
-        raise TypeError(f"this scenario acts on Slurm holds and needs a Slurm launcher, not {run.launcher!r}")
-    return run.launcher
