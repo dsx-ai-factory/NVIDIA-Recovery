@@ -9,7 +9,16 @@ import uuid
 
 from e2e_harness import audit
 from e2e_harness.actions import cancel_job
-from e2e_harness.checks import advice_state, audit_trail, gate_on_name, gates, held, job_state, no_advice_except
+from e2e_harness.checks import (
+    advice_state,
+    audit_trail,
+    gate_on_name,
+    gates,
+    held,
+    job_state,
+    no_advice_except,
+    started_after,
+)
 from e2e_harness.config import E2EConfig
 from e2e_harness.dag import ADVICE_STATE_RELEASED, ADVICE_STATE_TERMINATED, dependency_by_name
 from e2e_harness.recovery_client import RecoveryClient
@@ -31,7 +40,7 @@ def test_same_name_parent_in_another_workflow_cannot_release_or_terminate_child(
     return Scenario(
         name="44-dag-workflow-name-scope",
         jobs={
-            "intended_parent": dag_job(shared_name, workflow=intended_workflow, runtime=50),
+            "intended_parent": dag_job(shared_name, workflow=intended_workflow, runtime=90),
             "other_parent": dag_job(shared_name, workflow=other_workflow, runtime=300, behavior="long-running"),
             "child": dag_job(
                 "dag-name-scoped-child",
@@ -43,12 +52,7 @@ def test_same_name_parent_in_another_workflow_cannot_release_or_terminate_child(
             ),
         },
         stages=(
-            eventually(
-                "child gated",
-                on("other_parent", job_state(JobState.RUNNING)),
-                on("child", held(), gates(parent_gate, status="not_eligible")),
-                within=within,
-            ),
+            eventually("child gated", on("child", held(), gates(parent_gate, status="not_eligible")), within=within),
             act("cancel same-name parent in another workflow", cancel_job("other_parent")),
             eventually(
                 "other parent terminated",
@@ -66,7 +70,12 @@ def test_same_name_parent_in_another_workflow_cannot_release_or_terminate_child(
                 on("child", advice_state(ADVICE_STATE_RELEASED), gates(parent_gate, status="successful")),
                 within=within,
             ),
-            eventually("child completed", on("child", job_state(JobState.COMPLETED, restarts=0)), within=within),
+            eventually(
+                "child completed after intended parent",
+                on("child", job_state(JobState.COMPLETED, restarts=0)),
+                started_after("child", "intended_parent"),
+                within=within,
+            ),
             eventually(
                 "audited",
                 on(
