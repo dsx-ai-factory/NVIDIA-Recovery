@@ -15,8 +15,6 @@ from recovery_libs.testing.fixtures import Fixtures
 from recovery_libs.testing.scenario import Scenario
 from recovery_libs.testing.scenario_plugin import scenario
 
-pytestmark = pytest.mark.exclusive
-
 
 @pytest.mark.run_first
 @scenario

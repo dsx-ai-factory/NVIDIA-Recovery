@@ -5,6 +5,7 @@
 
 #SBATCH --time=00:10:00
 #SBATCH --job-name=fault-inject-xid-79
+#SBATCH --exclusive
 set -euo pipefail
 
 : "${JOB_MIN_RUNTIME:=20}"
