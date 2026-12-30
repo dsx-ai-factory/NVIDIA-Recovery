@@ -103,7 +103,7 @@ artifacts. A render or HTTP 200 alone does not establish these outcomes.
 | 6. Notifications | `6f32a11f` | [Templates](../../notifications/notifications/templates/base.py), [card tests](../../dashboard/src/app/dashboard/notifications/components/NotificationCard.test.tsx). |
 | 7. Audit data | `cd40d12c` | [Projection/backfill](../../notifications/notifications/audit), [native database cases](../../notifications/tests/integration/test_database_baselines.py). |
 | 8. Public reads | `ddd43521` | [Generated contract](../../api-gateway/protos/heimdall/v1/audit.proto), [transport tests](../../api-gateway/cmd/api-gateway/audit_read_test.go), ADR 0049. |
-| 9. Qualification code | `3b9707d9` | [Protected workflow](../../.github/workflows/e2e-attribution.yml), [mode scenario](../../tests/e2e/scenarios/03-attribution-modes), [gateway comparisons](../../tests/e2e_harness/checks.py). |
+| 9. Qualification code | `3b9707d9` | [Protected workflow](../../.github/workflows/e2e-attribution.yml), [mode scenario](https://github.com/dsx-ai-factory/NVIDIA-Recovery/tree/c82bbb2/tests/e2e/scenarios/03-attribution-modes), [gateway comparisons](../../tests/e2e_harness/checks.py). |
 
 - Native Helm tests verify Attribution service wiring for ordinary, overlapping
   and long names, explicit OFF/external-provider configuration, missing enabled

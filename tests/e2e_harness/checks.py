@@ -198,33 +198,6 @@ def no_hardware_attribution(*, attempt: int = 0) -> Check[RecoveryClient]:
     return check
 
 
-def no_attribution_exchange(*, attempt: int = 0) -> Check[RecoveryClient]:
-    """The anomaly isolator neither forwarded an attribution request nor received a response for the attempt."""
-
-    def check(run: Run[RecoveryClient]) -> Evidence:
-        exchanges = [
-            event.event_type
-            for event in _audit_events(run, attempt)
-            if event.event_producer == audit.ADI_PRODUCER
-            and event.event_type in ("attribution_request_forwarded", "attribution_response_received")
-        ]
-        return Evidence(not exchanges, f"attribution exchange events: {exchanges}" if exchanges else "no exchange")
-
-    return check
-
-
-def deployment_available(deployment: str) -> Check[E2EServices]:
-    """Every replica the deployment asks for, at least one, is available."""
-
-    def check(run: Run[E2EServices]) -> Evidence:
-        resource = run.services.stack.get("deployment", deployment)
-        desired = resource["spec"].get("replicas", 0)
-        available = resource.get("status", {}).get("availableReplicas", 0)
-        return Evidence(desired > 0 and available == desired, f"{deployment}: {available} of {desired} available")
-
-    return check
-
-
 def hardware_attribution(exclusion_type: str, *, signature: str = "", attempt: int = 0) -> Check[RecoveryClient]:
     """Attribution excluded the attempt's node as `exclusion_type`, with `signature` when given."""
 

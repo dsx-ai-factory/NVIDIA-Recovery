@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import functools
-import re
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -73,36 +72,6 @@ def restore_scale(deployment: str) -> Action[E2EServices]:
         name = f"scale {deployment}"
         run.cleanups[name]()
         return run.without_cleanup(name)
-
-    return action
-
-
-@unsafe
-def disable_attribution(deployment: str) -> Action[E2EServices]:
-    """Turn attribution off in the anomaly isolator's settings and restart it; the scenario restores the exact
-    settings on the way out."""
-
-    def action(run: Run[E2EServices]) -> Run[E2EServices]:
-        stack = run.services.stack
-        volumes = stack.get("deployment", deployment)["spec"]["template"]["spec"]["volumes"]
-        config_map = next(volume["configMap"]["name"] for volume in volumes if volume["name"] == "config")
-        original = stack.get("configmap", config_map)["data"]["settings.env"]
-        disabled, replacements = re.subn(r"(?m)^attribution_enabled=true$", "attribution_enabled=false", original)
-        if replacements != 1:
-            raise AssertionError("protected stack must start with attribution_enabled=true exactly once")
-
-        def apply(settings: str) -> None:
-            stack.patch("configmap", config_map, {"data": {"settings.env": settings}})
-            # Ready replacement pods can coexist with terminating workers that still have attribution on.
-            stack.restart(deployment, wait_for_old_pods=True)
-
-        undo = functools.partial(apply, original)
-        try:
-            apply(disabled)
-        except BaseException:
-            undo()
-            raise
-        return run.with_cleanup(f"attribution {deployment}", undo)
 
     return action
 

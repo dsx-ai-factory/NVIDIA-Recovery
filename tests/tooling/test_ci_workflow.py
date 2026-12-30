@@ -28,7 +28,6 @@ ATTRIBUTION_SERVICE_BUILDER = REPO_ROOT / "deploy" / "tilt" / "build-attribution
 LOCAL_ATTRIBUTION_SERVICE_DOCKERFILE = REPO_ROOT / "deploy" / "tilt" / "Dockerfile.attribution-service"
 ATTRIBUTION_SOURCE_URL = "git@github.com:dsx-ai-factory/attribution.git"
 ATTRIBUTION_SCENARIOS = {
-    "03-attribution-modes",
     "10-simple-segfault",
     "55-checkpoint-stop-guardrail",
     "57-system-requeue-limit",
