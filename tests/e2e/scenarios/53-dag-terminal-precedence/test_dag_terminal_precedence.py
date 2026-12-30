@@ -110,7 +110,9 @@ def test_late_completed_observation_cannot_reopen_terminal_child_gate(
             act("remember the settled Advice", remember("settled", advice_identity("child"))),
             act("late parent finishes", touch_file(late_parent_finish)),
             eventually(
-                "late parent completed", on("late_parent", job_state(JobState.COMPLETED, restarts=0)), within=within
+                "late parent completed",
+                on("late_parent", job_state(JobState.COMPLETED, restarts=0), recorded_attempt(state="COMPLETED")),
+                within=within,
             ),
             eventually("gate stays aborted", on("child", aborted_gate), within=within),
             consistently(

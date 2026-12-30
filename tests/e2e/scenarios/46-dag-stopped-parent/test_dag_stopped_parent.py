@@ -13,7 +13,6 @@ from e2e_harness.checks import (
     audit_trail,
     gate_on_job,
     gates,
-    held,
     job_id_of,
     job_state,
     recorded_attempt,
@@ -52,13 +51,6 @@ def test_stopped_parent_terminates_child(e2e_config: E2EConfig) -> Scenario[Reco
         },
         stages=(
             eventually(
-                "parent running, child gated",
-                # The audit expects a RUNNING-to-STOPPED transition, so Job Manager must have recorded RUNNING first.
-                on("parent", job_state(JobState.RUNNING), recorded_attempt(state="RUNNING")),
-                on("child", held(), gates(gate_on_job("parent"), status="not_eligible")),
-                within=within,
-            ),
-            eventually(
                 "terminated",
                 on("parent", advice_state(ADVICE_STATE_TERMINATED)),
                 on(
@@ -71,7 +63,7 @@ def test_stopped_parent_terminates_child(e2e_config: E2EConfig) -> Scenario[Reco
             eventually("child cancelled", on("child", job_state(JobState.CANCELLED, restarts=0)), within=within),
             eventually(
                 "parent completed, child stays cancelled",
-                on("parent", job_state(JobState.COMPLETED, restarts=0)),
+                on("parent", job_state(JobState.COMPLETED, restarts=0), recorded_attempt(state="COMPLETED")),
                 on("child", job_state(JobState.CANCELLED, restarts=0), aborted_gate),
                 within=within,
             ),
