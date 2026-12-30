@@ -34,6 +34,15 @@ def cancel_job(role: str = JOB) -> Action[RecoveryClient]:
     return action
 
 
+def release_job(role: str = JOB) -> Action[RecoveryClient]:
+    """Release the held job launched as `role` through the launcher, as a user would."""
+
+    def action(run: Run[RecoveryClient]) -> None:
+        run.launcher.release(job_id=run.jobs[role].job_id)
+
+    return action
+
+
 @unsafe
 def scale_to_zero(deployment: str) -> Action[E2EServices]:
     """Stop every pod of `deployment`; the scenario restores it with `restore_scale`, or on the way out."""
