@@ -90,6 +90,7 @@ compute:
         config:
           State: UP
           MaxTime: UNLIMITED
+          OverSubscribe: FORCE:12
     - name: e2e-b
       enabled: true
       replicas: 1
@@ -121,6 +122,17 @@ compute:
         config:
           State: UP
           MaxTime: UNLIMITED
+          OverSubscribe: FORCE:12
+  partitions:
+    - name: all
+      enabled: true
+      nodesets:
+        - ALL
+      config:
+        State: UP
+        Default: "YES"
+        MaxTime: UNLIMITED
+        OverSubscribe: FORCE:12
 
 accounting:
   image:
