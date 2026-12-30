@@ -33,8 +33,6 @@ ATTRIBUTION_SCENARIOS = {
     "57-system-requeue-limit",
     "02-log-ingestion",
     "20-segfault-template",
-    "40-fault-inject-1",
-    "41-fault-inject-2",
     "42-fault-inject-xid-79",
 }
 DAG_COMMIT_SCENARIOS = {

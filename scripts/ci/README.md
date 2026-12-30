@@ -136,7 +136,7 @@ export E2E_STACK_NAMESPACE=slurm
 export LOKI_URL=http://loki-gateway.monitoring.svc.cluster.local
 VALIDATE_TIMEOUT=420 \
   uv run --locked --group e2e pytest -ra --capture=tee-sys \
-  tests/e2e/scenarios/40-fault-inject-1/test_fault_inject_1_recovery.py::test_fault_injection_recovery
+  tests/e2e/scenarios/42-fault-inject-xid-79/test_fault_inject_xid_79_recovery.py::test_fault_injection_recovery
 ```
 
 Staged scenarios cancel only the jobs they submitted. Tests that submit through
@@ -195,7 +195,7 @@ Fault recovery cases still require the complete causal evidence chain.
 E2E_LOG_BACKEND=victorialogs DEPLOY_INFRA=1 DEPLOY_STACK=1 make e2e
 E2E_LOG_BACKEND=victorialogs E2E_ATTRIBUTION_MODE=available \
   DEPLOY_INFRA=1 DEPLOY_STACK=1 \
-  E2E_SCENARIOS='02-log-ingestion 42-fault-inject-xid-79 40-fault-inject-1 41-fault-inject-2 20-segfault-template' \
+  E2E_SCENARIOS='02-log-ingestion 42-fault-inject-xid-79 20-segfault-template' \
   make e2e
 ```
 
