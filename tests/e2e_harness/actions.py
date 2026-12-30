@@ -10,7 +10,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from recovery_libs.testing.scenario import JOB, Action, Run, unsafe
+from recovery_libs.testing.scenario import JOB, Action, Run
 
 from e2e_harness.dag import parse_job_status_response
 from e2e_harness.recovery_client import RecoveryClient
@@ -39,48 +39,6 @@ def release_job(role: str = JOB) -> Action[RecoveryClient]:
 
     def action(run: Run[RecoveryClient]) -> None:
         run.launcher.release(job_id=run.jobs[role].job_id)
-
-    return action
-
-
-@unsafe
-def scale_to_zero(deployment: str) -> Action[E2EServices]:
-    """Stop every pod of `deployment`; the scenario restores it with `restore_scale`, or on the way out."""
-
-    def action(run: Run[E2EServices]) -> Run[E2EServices]:
-        stack = run.services.stack
-        replicas = stack.replicas(deployment)
-        if replicas < 1:
-            raise AssertionError(f"deployment {deployment} starts with {replicas} replicas")
-        undo = functools.partial(stack.scale, deployment, replicas)
-        try:
-            stack.scale(deployment, 0)
-        except BaseException:
-            undo()
-            raise
-        return run.with_cleanup(f"scale {deployment}", undo)
-
-    return action
-
-
-@unsafe
-def restore_scale(deployment: str) -> Action[E2EServices]:
-    """Restore a deployment that `scale_to_zero` stopped, to its earlier replica count."""
-
-    def action(run: Run[E2EServices]) -> Run[E2EServices]:
-        name = f"scale {deployment}"
-        run.cleanups[name]()
-        return run.without_cleanup(name)
-
-    return action
-
-
-@unsafe
-def restart(deployment: str, *, wait_for_old_pods: bool = False) -> Action[E2EServices]:
-    """Wait for the new deployment pods, and optionally for the old pods to exit."""
-
-    def action(run: Run[E2EServices]) -> None:
-        run.services.stack.restart(deployment, wait_for_old_pods=wait_for_old_pods)
 
     return action
 

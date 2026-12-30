@@ -15,7 +15,6 @@ from e2e_harness.recovery_client import RecoveryClient, ServiceUrls, open_recove
 from e2e_harness.services import E2EServices
 from recovery_libs.testing.fixtures import Fixtures
 from recovery_libs.testing.kubernetes import StackControl, service_url
-from recovery_libs.testing.stack_lock import stack_access as hold_stack
 
 pytest_plugins = [
     "recovery_libs.testing.launch.pytest_plugin",
@@ -27,15 +26,6 @@ pytest_plugins = [
 @pytest.fixture(scope="session")
 def e2e_config() -> E2EConfig:
     return e2e_config_from_environment(os.environ)
-
-
-@pytest.fixture(autouse=True)
-def stack_access(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
-    """Run exclusive scenarios alone; other scenarios share the stack under pytest-xdist."""
-
-    lock_path = tmp_path_factory.getbasetemp().parent / "e2e-stack.lock"
-    with hold_stack(lock_path, exclusive=request.node.get_closest_marker("exclusive") is not None):
-        yield
 
 
 @pytest.fixture(scope="session")

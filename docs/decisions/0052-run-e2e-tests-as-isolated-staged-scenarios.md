@@ -4,9 +4,10 @@ Status: accepted
 
 Date: 2026-10-08
 
-> **Implementation note (2026-10-08):** Disruptive scenarios still share the
-> stack with ordinary ones, serialized by the `exclusive` marker and stack lock;
-> the separate disruptive stack is not built yet. Evidence:
+> **Implementation note (2026-12-29):** E2E has no disruptive scenarios.
+> Restart, outage, and policy checks are unit or integration tests, so the
+> `exclusive` marker, the stack lock, and the separate disruptive stack are not
+> necessary. All scenarios share one stack. Evidence:
 > [source](../../tests/e2e/conftest.py).
 
 ## Context

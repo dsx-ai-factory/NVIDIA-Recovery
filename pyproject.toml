@@ -110,8 +110,6 @@ extend-immutable-calls = [
 pythonpath = ["tests"]
 markers = [
     "nightly: tests excluded from pull requests and main pushes; included in nightly and tagged-release suites",
-    "exclusive: end-to-end scenario that changes shared stack state and must run with nothing concurrent",
-    "retry_policy(system_limit): Job Manager system retry limit a scenario's fixture applies for the test",
     "run_first: execute before ordinary end-to-end scenario ordering",
     "scenario(name): ordered end-to-end scenario identifier",
 ]
