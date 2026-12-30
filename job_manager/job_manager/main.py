@@ -1703,7 +1703,7 @@ def get_job_error_attributions(
             The unique identifier of the job to inspect.
         job_attempt_index (Optional[int], optional):
             The specific attempt index of the job. If omitted, the latest (or most relevant)
-            attempt is used.
+            attempt is used. -1 selects the latest attempt that has matching events.
         anomaly_uuid(Optional[str], optional):
             The job anomaly id to filter events by. If not provided, does not filter by anomaly id.
 
@@ -1719,10 +1719,6 @@ def get_job_error_attributions(
             detail="Attribution storage is not initialized.",
         )
     try:
-        # Fetch job record to get job state
-        job_record = job_manager.storage.read_job_record(job_id=job_id, job_attempt_index=job_attempt_index)  # type: ignore[union-attr]
-        job_state = job_record.state if job_record else None
-
         node_attributions = job_manager.attribution_storage.read_node_attributions_for_job(  # type: ignore[union-attr]
             job_id=job_id,
             job_attempt_index=job_attempt_index,
@@ -1738,12 +1734,34 @@ def get_job_error_attributions(
         )
         global_item_count = len(global_attributions)
 
+        # The job record supplies the attempt's state and scheduler. A -1
+        # selector means the latest attempt with matching events, which the
+        # attribution reads resolve separately; there is no attempt -1 to read.
+        # Read the newest attempt among the returned events instead. With no
+        # events there is nothing to describe, so no record is needed.
+        record_attempt_index = (
+            max((event.job_attempt_index for event in [*node_attributions, *global_attributions]), default=None)
+            if job_attempt_index == -1
+            else job_attempt_index
+        )
+        job_record = (
+            job_manager.storage.read_job_record(job_id=job_id, job_attempt_index=record_attempt_index)  # type: ignore[union-attr]
+            if record_attempt_index is not None or job_attempt_index is None
+            else None
+        )
+        direct_kubernetes = job_record is not None and is_direct_kubernetes_observation(job_record.scheduler_metadata)
+        # A -1 selector used to find no record, so its state was unknown and a
+        # summary was computed even for a running attempt. Slurm keeps that
+        # behavior. A discovered Kubernetes attempt uses its state, as an
+        # explicit index for the same attempt does.
+        job_state = job_record.state if job_record and (job_attempt_index != -1 or direct_kubernetes) else None
+
         attribution_summary_config = job_manager.config["service"]["attribution_summary_config"]  # type: ignore[union-attr]
         # Configured insights describe the Slurm requeue. A discovered
         # Kubernetes attempt gets insights that state no recovery action.
         attribution_insight_config = (
             KUBERNETES_ATTRIBUTION_INSIGHT_CONFIG
-            if job_record is not None and is_direct_kubernetes_observation(job_record.scheduler_metadata)
+            if direct_kubernetes
             else job_manager.config["service"]["attribution_insight_config"]  # type: ignore[union-attr]
         )
         summary, insight = storage_attribution_to_summary(

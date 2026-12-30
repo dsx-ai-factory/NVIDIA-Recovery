@@ -2286,6 +2286,77 @@ class TestHttpService(unittest.TestCase):
             [entry["insight"] for entry in self._config["service"]["attribution_insight_config"].values()],
         )
 
+    def test_get_job_error_attributions_latest_selector_describes_the_returned_attempt(self):
+        """With -1, a discovered Kubernetes attempt is described like an explicit index; Slurm keeps prior behavior.
+
+        The attribution reads keep resolving -1 to the latest attempt with matching events, here attempt 1. Storage
+        has no attempt -1. For a discovered Kubernetes attempt, the record of attempt 1 supplies the scheduler and
+        state, so the insight claims no requeue and a running attempt is Unknown, as with an explicit index. A Slurm
+        -1 query still computes the configured summary and insight even while the attempt is running.
+        """
+        kubernetes = {"scheduler": "kubernetes", "workload_uid": "object-uid"}
+        slurm_summary = self._config["service"]["attribution_summary_config"]["infra"]["summary"]
+        slurm_insight = self._config["service"]["attribution_insight_config"]["confirmed"]["insight"]
+        cases = (
+            ("Slurm running", {"scheduler": "slurm"}, "RUNNING", slurm_summary, slurm_insight),
+            ("discovered running", kubernetes, "RUNNING", "Unknown", "Unknown"),
+            (
+                "discovered failed",
+                kubernetes,
+                "FAILED",
+                slurm_summary,
+                KUBERNETES_ATTRIBUTION_INSIGHT_CONFIG["confirmed"]["insight"],
+            ),
+        )
+        for name, metadata, state, expected_summary, expected_insight in cases:
+            with self.subTest(name):
+                job_id = str(uuid.uuid4())
+                attempt = create_example_slurm_job_record(job_id=job_id, attempt_index=1, state=state)
+                attempt.scheduler_metadata = metadata
+                event = NodeEventInternal.create(
+                    node="node_1",
+                    timestamp=datetime.now(),
+                    job_id=job_id,
+                    job_attempt_index=1,
+                    job_start_time=datetime.now(),
+                    job_end_time=datetime.now(),
+                    cluster="test cluster",
+                    error_attribution=ErrorAttribution.HARDWARE,
+                    error_attribution_type=ErrorAttributionType.FAST,
+                    error_attribution_origin=ErrorAttributionOrigin.FACT,
+                    error_attribution_sources=[ErrorAttributionSource.SYSLOGS],
+                    exclusion_type=ExclusionType.CONFIRMED,
+                    fact_status=FactStatus.OK,
+                )
+                event.job_execution_error = JobExecutionErrorInternal.create(
+                    code=1, message="error message", description="error description", signature="error signature"
+                )
+
+                with patch("job_manager.main.job_manager") as job_manager_mock:
+                    # Storage holds attempts by their real index; there is no attempt -1.
+                    job_manager_mock.storage.read_job_record.side_effect = (
+                        lambda job_id, job_attempt_index, held=attempt: held if job_attempt_index == 1 else None
+                    )
+                    job_manager_mock.attribution_storage.read_node_attributions_for_job.return_value = [event]
+                    job_manager_mock.attribution_storage.read_global_attributions_for_job.return_value = []
+                    job_manager_mock.config = self._config
+
+                    response = self._client.get(f"/job_error_attributions?job_id={job_id}&job_attempt_index=-1")
+
+                    job_manager_mock.attribution_storage.read_node_attributions_for_job.assert_called_once_with(
+                        job_id=job_id, job_attempt_index=-1, anomaly_uuid=None
+                    )
+                    job_manager_mock.attribution_storage.read_global_attributions_for_job.assert_called_once_with(
+                        job_id=job_id, job_attempt_index=-1, anomaly_uuid=None
+                    )
+
+                self.assertEqual(response.status_code, 200)
+                data = response.json()
+                self.assertEqual(data["item_count"], 1)
+                self.assertEqual(
+                    (data["attribution_summary"], data["attribution_insight"]), (expected_summary, expected_insight)
+                )
+
     def test_get_job_error_attributions_no_job_record(self):
         """Test that missing job record allows normal summary/insight computation."""
         # Setup test data
