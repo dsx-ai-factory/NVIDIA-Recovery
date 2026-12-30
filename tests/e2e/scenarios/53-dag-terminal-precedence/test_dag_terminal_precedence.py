@@ -9,7 +9,7 @@ import uuid
 
 import pytest
 from e2e_harness import audit
-from e2e_harness.actions import cancel_job, post_job_state
+from e2e_harness.actions import cancel_job, shared_directory, staging_directory, touch_file
 from e2e_harness.checks import (
     accounted,
     advice_converged,
@@ -42,34 +42,49 @@ def test_late_completed_observation_cannot_reopen_terminal_child_gate(
         pytest.skip("scenario requires E2E_PROFILE=advisor-act")
     workflow = f"dag-terminal-precedence-{uuid.uuid4().hex}"
     within = e2e_config.validation_timeout(480)
+    triggers = staging_directory()
+    late_parent_finish = f"{triggers}/late_parent.finish"
     aborted_gate = gates(
-        gate_on_job("parent"),
+        gate_on_job("aborted_parent"),
+        gate_on_job("late_parent"),
         status="aborted",
         reason_code="PARENT_TERMINATED",
-        reason_details={"parent_job_id": job_id_of("parent"), "parent_terminal_advice_reason": "user_canceled"},
+        reason_details={"parent_job_id": job_id_of("aborted_parent"), "parent_terminal_advice_reason": "user_canceled"},
     )
     return Scenario(
         name="53-dag-terminal-precedence",
         jobs={
-            "parent": dag_job(
-                "dag-terminal-precedence-parent", workflow=workflow, runtime=300, behavior="long-running"
+            "aborted_parent": dag_job(
+                "dag-terminal-precedence-aborted-parent", workflow=workflow, runtime=300, behavior="long-running"
+            ),
+            "late_parent": dag_job(
+                "dag-terminal-precedence-late-parent",
+                workflow=workflow,
+                runtime=0,
+                behavior="finish",
+                finish_file=late_parent_finish,
             ),
             "child": lambda run: dag_job(
                 "dag-terminal-precedence-child",
                 workflow=workflow,
                 runtime=5,
-                depends_on=(dependency_by_id(run.jobs["parent"].job_id),),
+                depends_on=(
+                    dependency_by_id(run.jobs["aborted_parent"].job_id),
+                    dependency_by_id(run.jobs["late_parent"].job_id),
+                ),
                 action="release",
                 hold=True,
             ),
         },
+        setup=(act("stage triggers", shared_directory(triggers)),),
         stages=(
             # Slurm can report RUNNING before Job Manager ingests the attempt. Establish its nonterminal audit
             # history before cancelling it so the cancellation transition asserted below can be recorded.
             eventually(
-                "parent recorded running, child held",
+                "parents running, child held",
+                on("late_parent", job_state(JobState.RUNNING)),
                 on(
-                    "parent",
+                    "aborted_parent",
                     job_state(JobState.RUNNING),
                     recorded_attempt(state="RUNNING"),
                     audit_trail(
@@ -81,19 +96,22 @@ def test_late_completed_observation_cannot_reopen_terminal_child_gate(
                 on("child", held()),
                 within=within,
             ),
-            act("cancel the parent", cancel_job("parent")),
-            eventually("parent cancelled", on("parent", job_state(JobState.CANCELLED, restarts=0)), within=within),
+            act("cancel one parent", cancel_job("aborted_parent")),
+            eventually(
+                "parent cancelled", on("aborted_parent", job_state(JobState.CANCELLED, restarts=0)), within=within
+            ),
             eventually(
                 "child terminated", on("child", advice_state(ADVICE_STATE_TERMINATED), aborted_gate), within=within
             ),
             eventually("child cancelled", on("child", job_state(JobState.CANCELLED, restarts=0)), within=within),
-            act("observe the child cancelled", post_job_state("child", state="CANCELLED", reason="user_canceled")),
             eventually(
                 "child settled", on("child", advice_state(ADVICE_STATE_TERMINATED), advice_converged()), within=within
             ),
             act("remember the settled Advice", remember("settled", advice_identity("child"))),
-            # Model a delayed, out-of-order completion through the production ingress live observations use.
-            act("late parent completion", post_job_state("parent", state="COMPLETED", reason="None")),
+            act("late parent finishes", touch_file(late_parent_finish)),
+            eventually(
+                "late parent completed", on("late_parent", job_state(JobState.COMPLETED, restarts=0)), within=within
+            ),
             eventually("gate stays aborted", on("child", aborted_gate), within=within),
             consistently(
                 "child stays cancelled with stable Advice",
@@ -104,7 +122,7 @@ def test_late_completed_observation_cannot_reopen_terminal_child_gate(
                     accounted(JobState.CANCELLED, restarts=0),
                     aborted_gate,
                 ),
-                for_seconds=15,
+                for_seconds=30,
             ),
             eventually(
                 "audited",
@@ -124,18 +142,26 @@ def test_late_completed_observation_cannot_reopen_terminal_child_gate(
                     ),
                 ),
                 on(
-                    "parent",
+                    "aborted_parent",
                     audit_trail(
                         lambda job: (
                             audit.job_observed_event(job, job_subset={"state": audit.OneOf(("PENDING", "RUNNING"))}),
                             audit.job_state_transition_event(
                                 job, old_states=("PENDING", "RUNNING", "COMPLETING"), new_state="CANCELLED"
                             ),
-                            audit.job_state_transition_event(
-                                job, old_states=("CANCELLED",), new_state="COMPLETED", name="late-parent-completion"
-                            ),
                             audit.advice_reached_event(job, state="Terminated", cause="user_canceled", visible=True),
                             audit.advice_reconciliation_converged_event(job),
+                        )
+                    ),
+                ),
+                on(
+                    "late_parent",
+                    audit_trail(
+                        lambda job: (
+                            audit.job_observed_event(job, job_subset={"state": audit.OneOf(("PENDING", "RUNNING"))}),
+                            audit.job_state_transition_event(
+                                job, old_states=("PENDING", "RUNNING", "COMPLETING"), new_state="COMPLETED"
+                            ),
                         )
                     ),
                 ),

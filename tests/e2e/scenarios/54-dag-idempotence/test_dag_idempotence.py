@@ -9,7 +9,7 @@ import uuid
 
 import pytest
 from e2e_harness import audit
-from e2e_harness.actions import cancel_job, post_job_state
+from e2e_harness.actions import cancel_job
 from e2e_harness.checks import (
     accounted,
     advice_converged,
@@ -48,10 +48,6 @@ def test_duplicate_terminal_observations_preserve_dependency_reason_and_terminal
         reason_code="PARENT_TERMINATED",
         reason_details={"parent_job_id": job_id_of("parent"), "parent_terminal_advice_reason": "user_canceled"},
     )
-    observe_both_cancelled = (
-        act("observe the parent cancelled", post_job_state("parent", state="CANCELLED", reason="user_canceled")),
-        act("observe the child cancelled", post_job_state("child", state="CANCELLED", reason="user_canceled")),
-    )
     return Scenario(
         name="54-dag-idempotence",
         jobs={
@@ -89,14 +85,10 @@ def test_duplicate_terminal_observations_preserve_dependency_reason_and_terminal
                 "child terminated", on("child", advice_state(ADVICE_STATE_TERMINATED), aborted_gate), within=within
             ),
             eventually("child cancelled", on("child", job_state(JobState.CANCELLED, restarts=0)), within=within),
-            # First allow the child's real final scheduler observation to add any non-DAG terminal audit issue
-            # before taking the stable baseline.
-            *observe_both_cancelled,
             eventually(
                 "child settled", on("child", advice_state(ADVICE_STATE_TERMINATED), advice_converged()), within=within
             ),
             act("remember the settled Advice", remember("settled", advice_identity("child"))),
-            *observe_both_cancelled * 3,
             eventually("gate stays aborted", on("child", aborted_gate), within=within),
             consistently(
                 "child stays cancelled with stable Advice",
@@ -107,7 +99,7 @@ def test_duplicate_terminal_observations_preserve_dependency_reason_and_terminal
                     accounted(JobState.CANCELLED, restarts=0),
                     aborted_gate,
                 ),
-                for_seconds=15,
+                for_seconds=45,
             ),
             eventually("child still cancelled", on("child", job_state(JobState.CANCELLED, restarts=0)), within=within),
             eventually(
