@@ -24,7 +24,7 @@ Generic recovery hardening is a separate follow-up in
 Checkpoint association is implemented under
 [ADR 0063](../decisions/0063-resolve-checkpoint-ownership-in-job-manager.md).
 The [array task scenarios](../../tests/e2e/scenarios/58-array-task-recovery)
-exercise independent retry budgets across a controller restart, checkpoint
+exercise independent retry budgets, checkpoint
 saves through raw and composite log labels, and task-scoped audit reads.
 Live qualification remains a release gate.
 
@@ -182,8 +182,7 @@ metadata text. Scheduler-action changes require human review.
 ### Run the array task scenarios
 
 Run on a disposable action-enabled Slurm stack. The scenarios launch their
-own arrays. They temporarily configure Job Manager retry policy, and the
-retry-budget scenario also restarts Slurm Advisor Controller.
+own arrays and use the deployed Job Manager retry policy.
 
 ```bash
 E2E_PROFILE=advisor-act E2E_SCENARIOS=58-array-task-recovery make e2e
