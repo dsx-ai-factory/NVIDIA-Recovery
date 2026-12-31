@@ -194,7 +194,11 @@ class SlurmJobExecutionStatus(BaseModel):
     failed_node_list: list[str] | None = None
     sticky_exclusion_node_list: list[str] | None = None
 
-    scheduler_metadata: dict = Field(default={}, serialization_alias="schedulerMetadata")
+    scheduler_metadata: dict = Field(
+        default={},
+        serialization_alias="schedulerMetadata",
+        validation_alias=AliasChoices("scheduler_metadata", "schedulerMetadata"),
+    )
 
     anomalies: list[JobAnomaly] | None = None
     checkpoints: list[JobCheckpointInfo] | None = None
