@@ -11,6 +11,7 @@ set -euo pipefail
 : "${SYSLOG_MARKER:?SYSLOG_MARKER is required}"
 : "${SLURMD_NODENAME:?SLURMD_NODENAME is required}"
 : "${SYSLOG_PATH:=/var/log/syslog}"
+: "${SYSLOG_QUIET_SEC:=0}"
 
 if [[ "$SYSLOG_PATH" != /var/log/syslog ]]; then
   printf 'error: syslog fixture may write only /var/log/syslog\n' >&2
@@ -24,6 +25,8 @@ if [[ ! "$SYSLOG_MARKER" =~ ^HEIMDALL_E2E_SYSLOG_[[:xdigit:]]{32}$ ]]; then
   printf 'error: system marker must be an opaque E2E UUID and contain no workload identity\n' >&2
   exit 2
 fi
+
+sleep "$SYSLOG_QUIET_SEC"
 
 month="$(date '+%b')"
 day="$(date '+%e')"
@@ -40,3 +43,4 @@ awk -v month="$month" -v day="$day" -v clock="$clock" -v node="$SLURMD_NODENAME"
   "$KERNEL_LOG_PATH" >> "$SYSLOG_PATH"
 
 printf 'appended system fixture marker %s on node %s\n' "$SYSLOG_MARKER" "$SLURMD_NODENAME"
+sleep "$SYSLOG_QUIET_SEC"

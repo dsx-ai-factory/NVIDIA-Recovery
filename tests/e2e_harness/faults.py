@@ -31,6 +31,8 @@ from e2e_harness.config import E2EConfig
 from e2e_harness.recovery_client import RecoveryClient
 from e2e_harness.workloads import WATCHER_CRASH_RECOVERY, recovery_metadata, slurm_batch
 
+ATTRIBUTION_LOOKBACK_SECONDS = 300
+
 
 def fault_injection(
     e2e_config: E2EConfig,
@@ -78,6 +80,7 @@ def fault_injection(
                 "KERNEL_LOG_PATH": fixtures.path(f"scenarios/{name}/kern.log"),
                 "SYSLOG_INJECTOR": fixtures.path("e2e_harness/inject-syslog.sh"),
                 "SYSLOG_MARKER": syslog_marker,
+                "SYSLOG_QUIET_SEC": f"{ATTRIBUTION_LOOKBACK_SECONDS if attribution else 0}",
             },
             metadata=recovery_metadata(WATCHER_CRASH_RECOVERY),
         ),
