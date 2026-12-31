@@ -1,0 +1,153 @@
+name: Kubernetes recovery E2E
+
+# Opt-in, informational lane for the direct Kubernetes recovery stack
+# (deploy/tilt/kubernetes with KUBERNETES_DEV_RECOVERY_STACK). It is never a
+# required check and no other workflow calls it. Dispatch it manually from main
+# or from a copy-pr-bot mirror branch (pull-request/<number>). The ref check
+# below only guards against accidental dispatch from another branch. The
+# required approval boundary is branch protection that lets only copy-pr-bot
+# write pull-request/*, an administrator checklist item in
+# docs/governance/ci-approval.md that is not verified there. Until it is
+# configured, the ref check gives no approval guarantee.
+# It uses no private provider credentials; only the optional chart mirror the
+# other E2E lanes use. The attribution source is fetched from its public HTTPS
+# URL.
+#
+# workflow_dispatch can dispatch this workflow only after this file exists on
+# the default branch. Draft pull requests are not mirrored to
+# pull-request/<number> until they are vetted for CI.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-kubernetes-recovery-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-ref:
+    name: Require main or an approved PR mirror
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reject other refs
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [[ ! "$REF" =~ ^refs/heads/(main|pull-request/[0-9]+)$ ]]; then
+            echo "Dispatch from main or a copy-pr-bot pull-request/<number> branch; got $REF" >&2
+            exit 1
+          fi
+
+  e2e-kubernetes-recovery:
+    name: Kind Kubernetes recovery e2e
+    needs: validate-ref
+    permissions:
+      contents: read
+    runs-on:
+      group: nv-cpu-general
+      labels: [linux-amd64-cpu8]
+    timeout-minutes: 120
+    env:
+      FORCE_COLOR: "1"
+      KUBERNETES_DEV_RECOVERY_STACK: "1"
+      # Unique per run attempt, so concurrent dispatches, reruns, and reused
+      # daemons never share a cluster.
+      KUBERNETES_DEV_CLUSTER: nvr-k8s-recovery-${{ github.run_id }}-${{ github.run_attempt }}
+      # Image builds, including the attribution service, dominate convergence.
+      K8S_DEV_CI_TIMEOUT: 60m
+      # Attribution images keep the default linux/amd64 build. The arm64 opt-in
+      # (ATTRIBUTION_BUILD_PLATFORM) is for local functional testing only.
+      KIND_VERSION: v0.31.0
+      BITNAMI_OCI_REGISTRY_MIRROR: ${{ secrets.BITNAMI_OCI_REGISTRY_MIRROR }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up uv with cache
+        uses: ./.github/actions/setup-uv-cache
+        with:
+          cache-role: e2e-kubernetes-recovery
+
+      - name: Docker preflight
+        run: |
+          test "$(uname -m)" = x86_64
+          docker version
+          case "$(docker info --format '{{.Architecture}}')" in
+            x86_64|amd64) ;;
+            *) echo "The Kubernetes recovery lane requires a native amd64 Docker engine" >&2; exit 1 ;;
+          esac
+
+      - name: Set inotify limits
+        run: |
+          sudo sysctl -w fs.inotify.max_user_watches=524288
+          sudo sysctl -w fs.inotify.max_user_instances=1024
+
+      - name: Install pinned tools
+        # Reuse the E2E harness's checksum-verified installer, and always
+        # install the pinned Kind: the profile's node image needs Kind 0.31.0 or
+        # later, whatever the runner provides.
+        run: |
+          tools="$RUNNER_TEMP/kubernetes-e2e-tools"
+          mkdir -p "$tools"
+          echo "$tools" >> "$GITHUB_PATH"
+          TOOLS_DIR="$tools" bash -c '
+            set -euo pipefail
+            source scripts/ci/e2e/prepare.sh
+            prepare
+            asset="kind-linux-${ARCH}"
+            base="https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}"
+            _fetch_verified "$TOOLS_DIR/kind" "$base/$asset" "$base/$asset.sha256sum" "$KIND_VERSION"
+          '
+          installed="$(PATH="$tools:$PATH" kind version -q)"
+          if [[ "v${installed#v}" != "$KIND_VERSION" ]]; then
+            echo "Expected Kind $KIND_VERSION on PATH, found $installed" >&2
+            exit 1
+          fi
+
+      - name: Converge Kind recovery stack
+        run: make dev-k8s-ci
+
+      - name: Run Kubernetes E2E
+        run: make dev-k8s-test
+
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: e2e-kubernetes-recovery-xunit-${{ github.run_attempt }}
+          path: deploy/tilt/tmp/${{ env.KUBERNETES_DEV_CLUSTER }}/run-*/junit.xml
+          if-no-files-found: warn
+
+      - name: Upload run reports
+        # Only the per-run report directories: the profile's kubeconfig and
+        # local webhook CA stay on the runner.
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: e2e-kubernetes-recovery-runs-${{ github.run_attempt }}
+          path: deploy/tilt/tmp/${{ env.KUBERNETES_DEV_CLUSTER }}/run-*/
+          if-no-files-found: warn
+
+      - name: Tear down Kind cluster
+        # dev.sh deletes only the cluster whose recorded identity matches, and
+        # fails on an ownership conflict or a failed delete. A cluster that was
+        # never created is a successful no-op; a failed cluster listing fails.
+        if: always()
+        run: |
+          if [[ ! -e "deploy/tilt/tmp/$KUBERNETES_DEV_CLUSTER/owned" ]]; then
+            # Only a successful listing can show the cluster is absent; a
+            # failed one must not read as "never created".
+            if ! clusters="$(kind get clusters)"; then
+              echo "Could not list Kind clusters; cannot confirm $KUBERNETES_DEV_CLUSTER is absent" >&2
+              exit 1
+            fi
+            if ! grep -Fxq "$KUBERNETES_DEV_CLUSTER" <<<"$clusters"; then
+              echo "Cluster $KUBERNETES_DEV_CLUSTER was never created; nothing to tear down"
+              exit 0
+            fi
+          fi
+          make dev-k8s-down

@@ -1080,6 +1080,172 @@ class TestJobManager(unittest.TestCase):
                     self.assertEqual(advice_at_dispatch, [])
                     storage.upsert_advice.assert_not_called()
 
+    def test_discovered_attempt_holds_restart_only_with_kubernetes_settings(self):
+        """A Watcher crash on a discovered attempt holds Kubernetes-owned restart Advice before attribution.
+
+        The record's requeue spec was stored while the settings were on. Turning them off must stop new
+        decisions for an anomaly that arrives before rediscovery, and the rank-estimate setting alone controls
+        whether attribution is requested. An absent rank-estimate setting (None here) means on.
+        """
+        self._config["service"]["advice_management_enabled"] = True
+        self._config["service"]["adi_attribution_request_emit_enabled"] = True
+        storage = self._job_manager.storage
+        storage.read_application_intention.return_value = None
+        storage.upsert_advice.side_effect = lambda advice, **_: (advice, True, None)
+        storage.read_job_records.return_value = ([], 0)
+        storage.claim_attribution_request_emission.return_value = True
+        publisher = self._job_manager.adi_attribution_request_publisher.publish_message
+
+        cases = ((True, True), (False, True), (False, False), (True, False), (True, None), (False, None))
+        for restart_advice, rank_estimate in cases:
+            with self.subTest(restart_advice=restart_advice, rank_estimate=rank_estimate):
+                self._config["service"]["kubernetes_discovery_restart_advice_enabled"] = restart_advice
+                if rank_estimate is None:
+                    self._config["service"].pop("adi_kubernetes_rank_estimate_enabled", None)
+                else:
+                    self._config["service"]["adi_kubernetes_rank_estimate_enabled"] = rank_estimate
+                attribution = rank_estimate is not False
+                record = create_example_slurm_job_record(state="RUNNING", auto_resume_mode=AutoResumeModeEnum.REQUEUE)
+                record.scheduler_metadata = {"scheduler": "kubernetes", "workload_uid": "object-uid"}
+                watcher_event = create_example_anomaly(EventType.CRASH)
+                anomaly = JobAnomaly(
+                    anomaly_type=EventType.CRASH,
+                    timestamp=datetime.now(UTC),
+                    uuid=watcher_event.attributes.uuid,
+                    original_watcher_anomaly_event=watcher_event.model_dump_json(),
+                )
+                record.anomalies = [anomaly]
+                storage.read_job_record.return_value = record
+                storage.update_job_record.return_value = UpdateJobResult(updated_record=record, old_record=record)
+                storage.upsert_advice.reset_mock()
+                publisher.reset_mock()
+
+                self._job_manager.persist_job_anomaly(record, anomaly)
+
+                held = [call.args[0] for call in storage.upsert_advice.call_args_list]
+                if restart_advice and attribution:
+                    self.assertEqual(len(held), 1)
+                    self.assertEqual(held[0].advice_state, AdviceState.RESTARTED.value)
+                    self.assertIs(held[0].finalized, False)
+                    self.assertEqual(held[0].scheduler_metadata["scheduler"], "kubernetes")
+                else:
+                    self.assertEqual(held, [])
+                self.assertEqual(publisher.called, attribution)
+
+    def test_discovered_attempt_holds_restart_only_for_watcher_evidence(self):
+        """Only an actionable anomaly that Watcher reported holds a restart for a failed discovered attempt.
+
+        Discovery reports a terminal state as evidence only. Neither that state, a CRASH that Job Manager generated,
+        nor a stored event whose origin cannot be read may hold a restart. A failed Slurm attempt still holds one from
+        the scheduler failure alone.
+        """
+        self._config["service"]["advice_management_enabled"] = True
+        self._config["service"]["adi_attribution_request_emit_enabled"] = True
+        self._config["service"]["kubernetes_discovery_restart_advice_enabled"] = True
+        storage = self._job_manager.storage
+        storage.read_application_intention.return_value = None
+        storage.upsert_advice.side_effect = lambda advice, **_: (advice, True, None)
+        storage.read_job_records.return_value = ([], 0)
+        storage.claim_attribution_request_emission.return_value = True
+
+        def crash(stored_event: str) -> JobAnomaly:
+            return JobAnomaly(
+                anomaly_type=EventType.CRASH,
+                timestamp=datetime.now(UTC),
+                uuid=str(uuid.uuid4()),
+                original_watcher_anomaly_event=stored_event,
+            )
+
+        kubernetes = {"scheduler": "kubernetes", "workload_uid": "object-uid"}
+        generated = create_example_anomaly(EventType.CRASH, job_manager_generated=True).model_dump_json()
+        reported = create_example_anomaly(EventType.CRASH).model_dump_json()
+        cases = (
+            ("discovered, state only", kubernetes, [], False),
+            ("discovered, Job Manager CRASH", kubernetes, [crash(generated)], False),
+            ("discovered, unreadable event", kubernetes, [crash("{malformed-json")], False),
+            ("discovered, Watcher CRASH", kubernetes, [crash(reported)], True),
+            ("Slurm, state only", {"scheduler": "slurm"}, [], True),
+            ("Slurm, Job Manager CRASH", {"scheduler": "slurm"}, [crash(generated)], True),
+        )
+        for name, metadata, anomalies, expect_hold in cases:
+            with self.subTest(name):
+                record = create_example_slurm_job_record(state="FAILED", auto_resume_mode=AutoResumeModeEnum.REQUEUE)
+                record.scheduler_metadata = metadata
+                record.anomalies = anomalies
+                storage.read_job_record.return_value = record
+                storage.upsert_advice.reset_mock()
+
+                self._job_manager._maybe_emit_attribution_request(record)
+
+                held = [call.args[0] for call in storage.upsert_advice.call_args_list]
+                if expect_hold:
+                    self.assertEqual(
+                        [(advice.advice_state, advice.finalized) for advice in held],
+                        [(AdviceState.RESTARTED.value, False)],
+                    )
+                else:
+                    self.assertEqual(held, [])
+
+    def test_fast_result_restarts_discovered_attempt_only_for_watcher_evidence(self):
+        """Attribution still runs when no restart was held, but its FAST result cannot start one without evidence.
+
+        Covers a CRASH stored by Job Manager before it stopped generating them for discovered attempts and a failed
+        attempt whose only anomaly is a Watcher END, which is not actionable for a failure. A Watcher CRASH still
+        leads to a restart, and Slurm attempts keep restarting from a Job Manager CRASH.
+        """
+        self._config["service"]["advice_management_enabled"] = True
+        self._config["service"]["adi_attribution_request_emit_enabled"] = True
+        self._config["service"]["kubernetes_discovery_restart_advice_enabled"] = True
+        storage = self._job_manager.storage
+        storage.read_application_intention.return_value = None
+        storage.read_advice_by_job.return_value = None
+        storage.upsert_advice.side_effect = lambda advice, **_: (advice, True, None)
+        storage.read_job_records.return_value = ([], 0)
+        storage.claim_attribution_request_emission.return_value = True
+        publisher = self._job_manager.adi_attribution_request_publisher.publish_message
+
+        kubernetes = {"scheduler": "kubernetes", "workload_uid": "object-uid"}
+        generated = create_example_anomaly(EventType.CRASH, job_manager_generated=True)
+        cases = (
+            ("discovered, stored Job Manager CRASH", kubernetes, generated, False),
+            ("discovered, failed with Watcher END", kubernetes, create_example_anomaly(EventType.END), False),
+            ("discovered, Watcher CRASH", kubernetes, create_example_anomaly(EventType.CRASH), True),
+            ("Slurm, Job Manager CRASH", {"scheduler": "slurm"}, generated, True),
+        )
+        for name, metadata, stored_event, expect_restart in cases:
+            with self.subTest(name):
+                record = create_example_slurm_job_record(state="FAILED", auto_resume_mode=AutoResumeModeEnum.REQUEUE)
+                record.scheduler_metadata = metadata
+                anomaly = JobAnomaly(
+                    anomaly_type=stored_event.type,
+                    timestamp=datetime.now(UTC),
+                    uuid=str(uuid.uuid4()),
+                    original_watcher_anomaly_event=stored_event.model_dump_json(),
+                )
+                record.anomalies = [anomaly]
+                storage.read_job_record.return_value = record
+                storage.upsert_advice.reset_mock()
+                publisher.reset_mock()
+
+                self._job_manager._maybe_emit_attribution_request(record)
+
+                publisher.assert_called_once()
+                held = [call.args[0] for call in storage.upsert_advice.call_args_list]
+                self.assertEqual(len(held), 1 if expect_restart else 0)
+
+                # The FAST result arrives after the claim, with no held restart to finalize.
+                record.attribution_request_emitted = True
+                storage.upsert_advice.reset_mock()
+                result = create_example_anoamly_attribution_result()
+                result.job_id, result.job_attempt_index = record.job_id, record.job_attempt_index
+                result.anomaly_uuid, result.anomaly_type = anomaly.uuid, EventType(anomaly.anomaly_type)
+                self._job_manager.get_anomaly_isolator_message_callback()(
+                    MagicMock(), MagicMock(), pika.spec.BasicProperties(), result.to_json().encode()
+                )
+
+                written = [call.args[0].advice_state for call in storage.upsert_advice.call_args_list]
+                self.assertEqual(written, [AdviceState.RESTARTED.value] if expect_restart else [])
+
     def test_attribution_emission_reconciles_application_cancellation_first(self):
         """A pending application cancellation prevents a restart sequence from starting."""
         record = create_example_slurm_job_record(state="FAILED")

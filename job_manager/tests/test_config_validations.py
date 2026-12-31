@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import re
 import unittest
 
 from job_manager.main import validate_service_config
@@ -33,6 +34,63 @@ class TestConfigValidations(unittest.TestCase):
             "flush_interval_seconds": 30,
         }
         self.assertIsNone(validate_service_config(config=self.config))
+
+    def _kubernetes_settings(self, **settings: bool) -> None:
+        service = self.config["service"]
+        service.update(settings)
+        # Advice management requires its retry topology, which the basic config omits.
+        service["event_bus"]["anomaly_queue_delivery_retry_delay_secs"] = 30
+
+    def test_kubernetes_attribution_without_restart_advice_loads(self):
+        """With restart Advice off, the rank estimate may be absent (on), true, or false."""
+        self._kubernetes_settings(kubernetes_discovery_restart_advice_enabled=False)
+        for rank_estimate in (None, True, False):
+            with self.subTest(rank_estimate=rank_estimate):
+                if rank_estimate is None:
+                    self.config["service"].pop("adi_kubernetes_rank_estimate_enabled", None)
+                else:
+                    self.config["service"]["adi_kubernetes_rank_estimate_enabled"] = rank_estimate
+                self.assertIsNone(validate_service_config(config=self.config))
+
+    def test_kubernetes_rank_estimate_must_be_a_boolean_when_set(self):
+        """An empty or quoted value is rejected rather than silently read as off."""
+        self._kubernetes_settings(kubernetes_discovery_restart_advice_enabled=False)
+        for value in (None, "true"):
+            with self.subTest(value=value):
+                self.config["service"]["adi_kubernetes_rank_estimate_enabled"] = value
+                with self.assertRaisesRegex(RuntimeError, re.escape("adi_kubernetes_rank_estimate_enabled")):
+                    validate_service_config(config=self.config)
+
+    def test_kubernetes_restart_advice_with_every_prerequisite_loads(self):
+        """The rank estimate is a prerequisite whether set true or left absent, which means on."""
+        self._kubernetes_settings(
+            kubernetes_discovery_restart_advice_enabled=True,
+            adi_attribution_request_emit_enabled=True,
+            advice_management_enabled=True,
+        )
+        for rank_estimate in (True, None):
+            with self.subTest(rank_estimate=rank_estimate):
+                if rank_estimate is None:
+                    self.config["service"].pop("adi_kubernetes_rank_estimate_enabled", None)
+                else:
+                    self.config["service"]["adi_kubernetes_rank_estimate_enabled"] = rank_estimate
+                self.assertIsNone(validate_service_config(config=self.config))
+
+    def test_kubernetes_restart_advice_rejects_each_missing_prerequisite(self):
+        """A held restart for a discovered attempt is written by Advice management and finalized by attribution."""
+        prerequisites = (
+            "advice_management_enabled",
+            "adi_attribution_request_emit_enabled",
+            "adi_kubernetes_rank_estimate_enabled",
+        )
+        for missing in prerequisites:
+            with self.subTest(missing=missing):
+                self._kubernetes_settings(
+                    kubernetes_discovery_restart_advice_enabled=True,
+                    **{name: name != missing for name in prerequisites},
+                )
+                with self.assertRaisesRegex(RuntimeError, re.escape(missing)):
+                    validate_service_config(config=self.config)
 
     def test_advice_management_requires_delayed_attribution_retry(self):
         """Late attribution must not be consumed without a working retry delay."""

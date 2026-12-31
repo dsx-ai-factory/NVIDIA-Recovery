@@ -90,6 +90,7 @@ configure reviewers or ref restrictions. See [GitHub environment configuration](
 | `docs-publish` | `docs.yml` (`Documentation`): protected `main` only. |
 | `helm-release` | `tag-release.yml` (`Tagged Release`): protected `v*` release tags only. |
 | `attribution-qualification` | `e2e-attribution.yml` (`Attribution qualification`): `main` only. |
+| None | `e2e-kubernetes-recovery.yml` (`Kubernetes recovery E2E`): manual `workflow_dispatch` only, from `main` or a copy-pr-bot `pull-request/<n>` branch, on the self-hosted `nv-cpu-general` amd64 runner group. Attribution is built from its public source, so the lane uses no deploy key and no protected environment. |
 | Preview environment, if configured | `fern-docs-preview-comment.yml` (`Preview Fern Docs: Comment`): restrict the trusted workflow's default-branch execution and require it to reference the environment. The current workflow declares none. |
 
 Restore access to existing secrets and variables only for their intended jobs:
@@ -99,7 +100,7 @@ Restore access to existing secrets and variables only for their intended jobs:
 | Secret `DOCS_FERN_TOKEN` | Existing `nvidia` Fern organization token for docs publication and the trusted preview workflow; review repository/organization exposure because the current preview job has no environment. |
 | Variables `DOCS_PUBLISH_ENABLED`, `DOCS_NVIDIA_URL` | Leave publication disabled until hosting is approved. Set `DOCS_NVIDIA_URL` to `https://docs.nvidia.com/nvidia-recovery` for `docs.yml`; the Fern organization, theme and host remain unchanged. |
 | Secret `ATTRIBUTION_SOURCE_DEPLOY_KEY` | Only the protected `attribution-qualification` environment; never copied-PR jobs. |
-| Secrets `BITNAMI_OCI_REGISTRY_MIRROR`, `DOCKER_HUB_REGISTRY_MIRROR` | Optional existing public CI mirrors, as described below. |
+| Secrets `BITNAMI_OCI_REGISTRY_MIRROR`, `DOCKER_HUB_REGISTRY_MIRROR` | Optional existing public CI mirrors, as described below. `BITNAMI_OCI_REGISTRY_MIRROR` is the only secret `e2e-kubernetes-recovery.yml` reads. |
 | Secret `SLACK_WEBHOOK_URL` | Existing E2E notifications in `e2e-main.yml`, `nightly.yml` and `tag-release.yml`. |
 
 Confirm organization package policy and repository Actions access permit the
@@ -123,6 +124,16 @@ Provide the private source key there. Ensure repository/organization-wide keys
 are not exposed to copied-branch jobs; this environment restriction requires
 administrator verification. Credential cleanup and rotation are deferred.
 Runner isolation and environment controls cannot be established by YAML alone.
+
+The optional Kubernetes recovery E2E is also manual. It rejects any ref other
+than `main` or a copy-pr-bot `pull-request/<n>` branch. That ref check only
+guards against accidental dispatch from another branch; it is not the approval
+boundary. The required boundary is the administrator checklist item above that
+protects `pull-request/*` so only copy-pr-bot can write those branches. That
+protection is not verified here, and until it is configured the ref check gives
+no approval guarantee. The lane builds Attribution from the public source and
+receives only the optional `BITNAMI_OCI_REGISTRY_MIRROR`, with no deploy key or
+environment.
 
 ## Optional CI registry mirrors
 

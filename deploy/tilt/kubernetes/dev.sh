@@ -78,6 +78,41 @@ case "${1:-}" in
       rollout status deployment/loki-gateway --timeout=120s
     kubectl --context "$LAUNCHER_KUBERNETES_JOBSET_CONTEXT" -n recovery-dev \
       rollout status statefulset/loki --timeout=120s
+    recovery_args=()
+    if [[ -n "${KUBERNETES_DEV_RECOVERY_STACK:-}" ]]; then
+      recovery_args=(--recovery-stack)
+      k=(kubectl --context "$LAUNCHER_KUBERNETES_JOBSET_CONTEXT")
+      "${k[@]}" -n recovery-dev rollout status daemonset/alloy-node-syslog --timeout=120s
+      for deployment in nvidia-recovery-enrollment kubernetes-job-controller nvidia-recovery-api-gateway \
+          nvidia-recovery-job-manager nvidia-recovery-watcher nvidia-recovery-anomaly-detection-isolator \
+          nvidia-recovery-notifications; do
+        "${k[@]}" -n nvidia-recovery rollout status "deployment/$deployment" --timeout=300s
+      done
+      # The attribution images default to linux/amd64, like the Slurm E2E,
+      # and their charts select amd64 nodes. On arm64 hosts, opt into
+      # unqualified native images with ATTRIBUTION_BUILD_PLATFORM=linux/arm64.
+      architectures="$("${k[@]}" get nodes -o jsonpath='{.items[*].status.nodeInfo.architecture}')"
+      for deployment in nvidia-recovery-attribution-adapter nvidia-recovery-attribution-service; do
+        "${k[@]}" -n nvidia-recovery rollout status "deployment/$deployment" --timeout=300s || {
+          echo "$deployment is not ready; amd64 attribution needs amd64 nodes (nodes: $architectures)." \
+            'On arm64 hosts set ATTRIBUTION_BUILD_PLATFORM=linux/arm64 on make dev-k8s.' >&2
+          exit 1
+        }
+      done
+      # Registration and a reachable server are both needed: admission fails
+      # open, so an unreachable webhook would silently leave workloads unenrolled.
+      "${k[@]}" get mutatingwebhookconfiguration/nvidia-recovery-enrollment \
+        validatingwebhookconfiguration/nvidia-recovery-enrollment -o name
+      admitted_id="$(printf '%s' '{"apiVersion":"jobset.x-k8s.io/v1alpha2","kind":"JobSet",
+        "metadata":{"generateName":"admission-probe-","labels":{"recovery.nvidia.com/enabled":"true"}},
+        "spec":{"replicatedJobs":[{"name":"w","replicas":1,"template":{"spec":{"template":{"spec":{
+        "restartPolicy":"Never","containers":[{"name":"w","image":"busybox:1.37.0"}]}}}}}]}}' |
+        "${k[@]}" -n recovery-dev create --dry-run=server -f - \
+          -o jsonpath='{.metadata.labels.recovery\.nvidia\.com/job-id}')"
+      [[ -n "$admitted_id" ]] || {
+        echo 'Enrollment admission did not stamp a dry-run JobSet; the webhook is not serving' >&2; exit 1;
+      }
+    fi
     report="$(mktemp -d "$state/run-XXXXXXXX")"
     # Each invocation gets its own loopback port; scoped fixture state permits
     # simultaneous pytest workers and independent test invocations.
@@ -104,7 +139,7 @@ case "${1:-}" in
     cd "$repo_root"
     uv run --locked --group e2e pytest tests/e2e_kubernetes \
       --launcher kubernetes-jobset --basetemp "$report/pytest" \
-      --trace-output "$report/trace.json" --junitxml "$report/junit.xml" "$@"
+      --trace-output "$report/trace.json" --junitxml "$report/junit.xml" ${recovery_args[@]+"${recovery_args[@]}"} "$@"
     ;;
   down)
     require_owned

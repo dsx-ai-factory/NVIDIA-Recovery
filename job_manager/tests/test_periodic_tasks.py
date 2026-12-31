@@ -204,6 +204,41 @@ def test_crash_event_not_generated_for_failed_jobs_threshold_not_reached():
     mock_audit_buffer.add.assert_not_called()
 
 
+def test_crash_event_not_generated_for_failed_discovered_kubernetes_attempt():
+    """A discovered Kubernetes failure is evidence only; it gets no synthetic CRASH, Advice, or attribution."""
+    mock_storage = MagicMock(spec=MySQLStorage)
+    mock_audit_buffer = MagicMock()
+    on_anomaly_persisted = MagicMock()
+
+    now = datetime.now(UTC)
+
+    job_record = create_example_slurm_job_record(
+        job_id="123456",
+        attempt_index=0,
+        state="FAILED",
+        submit_time=now - timedelta(minutes=90),
+        end_time=now - timedelta(minutes=15),
+    )
+    job_record.scheduler_metadata = {"scheduler": "kubernetes", "workload_uid": "object-uid"}
+
+    mock_storage.read_job_records.side_effect = [([job_record], 1), ([], 0)]
+
+    generate_anomaly_event_for_failed_jobs(
+        storage=mock_storage,
+        audit_buffer=mock_audit_buffer,
+        time_window_secs=1800,
+        threshold_secs=300,
+        on_anomaly_persisted=on_anomaly_persisted,
+        advice_enabled=True,
+    )
+
+    assert not job_record.anomalies
+    on_anomaly_persisted.assert_not_called()
+    mock_storage.update_job_record.assert_not_called()
+    mock_storage.upsert_advice.assert_not_called()
+    mock_audit_buffer.add.assert_not_called()
+
+
 def test_crash_event_not_generated_for_failed_jobs_without_end_time():
     # Test that a crash anomaly is not generated for a failed job without an end_time.
     mock_storage = MagicMock(spec=MySQLStorage)
@@ -295,6 +330,7 @@ def test_generated_crash_anomaly_trace_propagates_to_direct_attribution():
             routing_key="job.attribution",
             enabled=True,
             straggler_enabled=False,
+            kubernetes_rank_estimate_enabled=True,
         )
 
     provider = TracerProvider()

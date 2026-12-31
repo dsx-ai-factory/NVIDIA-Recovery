@@ -95,8 +95,14 @@ from job_manager.job_scheduler_metadata import (
     project_job_scheduler_fields,
 )
 from job_manager.logger import logger
-from job_manager.service import DEFAULT_MESSAGE_DELIVERY_RETRY_DELAY, JobManager, resolve_effective_final_state
+from job_manager.service import (
+    DEFAULT_MESSAGE_DELIVERY_RETRY_DELAY,
+    JobManager,
+    is_kubernetes_rank_estimate_enabled,
+    resolve_effective_final_state,
+)
 from job_manager.storage_utils import (
+    KUBERNETES_ATTRIBUTION_INSIGHT_CONFIG,
     maybe_persist_requeue_terminal_advice,
     sanitize_log_file_paths_for_retry,
     storage_attribution_to_summary,
@@ -497,10 +503,14 @@ def post_jobs(
             # legacy producers.
             if job.heimdall_job_id not in (None, generate_heimdall_job_id(job.job_id, job.job_attempt_index)):
                 raise RecoveryStorageInputValidationError("Kubernetes attempt UUID does not match job identity")
-            # Discovery reports evidence only. Neither an implicit nor a
-            # supplied policy may enable recovery for it; unknown fields stay
-            # unset instead of receiving legacy placeholders.
-            job.aps_spec = None
+            # Discovery reports evidence only. A supplied policy never enables
+            # recovery for it; unknown fields stay unset instead of receiving
+            # legacy placeholders. Only an explicit true in this Job Manager's
+            # own configuration opts discovered attempts into restart Advice.
+            restart_advice = job_manager.config["service"].get("kubernetes_discovery_restart_advice_enabled")  # type: ignore[union-attr]
+            job.aps_spec = (
+                ApsSlurmJobSpec(auto_resume_mode=AutoResumeModeEnum.REQUEUE) if restart_advice is True else None
+            )
             # Discovery publishes complete node snapshots, but Gateway omits an
             # empty list. Treat the omission as removal of every node rather
             # than as a partial update that preserves stored nodes.
@@ -1693,7 +1703,7 @@ def get_job_error_attributions(
             The unique identifier of the job to inspect.
         job_attempt_index (Optional[int], optional):
             The specific attempt index of the job. If omitted, the latest (or most relevant)
-            attempt is used.
+            attempt is used. -1 selects the latest attempt that has matching events.
         anomaly_uuid(Optional[str], optional):
             The job anomaly id to filter events by. If not provided, does not filter by anomaly id.
 
@@ -1709,10 +1719,6 @@ def get_job_error_attributions(
             detail="Attribution storage is not initialized.",
         )
     try:
-        # Fetch job record to get job state
-        job_record = job_manager.storage.read_job_record(job_id=job_id, job_attempt_index=job_attempt_index)  # type: ignore[union-attr]
-        job_state = job_record.state if job_record else None
-
         node_attributions = job_manager.attribution_storage.read_node_attributions_for_job(  # type: ignore[union-attr]
             job_id=job_id,
             job_attempt_index=job_attempt_index,
@@ -1728,13 +1734,53 @@ def get_job_error_attributions(
         )
         global_item_count = len(global_attributions)
 
+        # The job record supplies the attempt's state and scheduler. A -1
+        # selector means the latest attempt with matching events, which the
+        # attribution reads resolve separately; there is no attempt -1 to read.
+        # Read the newest attempt among the returned events instead. With no
+        # events there is nothing to describe, so no record is needed.
+        record_attempt_index = (
+            max((event.job_attempt_index for event in [*node_attributions, *global_attributions]), default=None)
+            if job_attempt_index == -1
+            else job_attempt_index
+        )
+        job_record = (
+            job_manager.storage.read_job_record(job_id=job_id, job_attempt_index=record_attempt_index)  # type: ignore[union-attr]
+            if record_attempt_index is not None or job_attempt_index is None
+            else None
+        )
+        direct_kubernetes = job_record is not None and is_direct_kubernetes_observation(job_record.scheduler_metadata)
+        # A -1 selector used to find no record, so its state was unknown and a
+        # summary was computed even for a running attempt. Slurm keeps that
+        # behavior. A discovered Kubernetes attempt uses its state, as an
+        # explicit index for the same attempt does.
+        job_state = job_record.state if job_record and (job_attempt_index != -1 or direct_kubernetes) else None
+
         attribution_summary_config = job_manager.config["service"]["attribution_summary_config"]  # type: ignore[union-attr]
-        attribution_insight_config = job_manager.config["service"]["attribution_insight_config"]  # type: ignore[union-attr]
+        # Configured insights describe the Slurm requeue. A discovered
+        # Kubernetes attempt gets insights that state no recovery action.
+        attribution_insight_config = (
+            KUBERNETES_ATTRIBUTION_INSIGHT_CONFIG
+            if direct_kubernetes
+            else job_manager.config["service"]["attribution_insight_config"]  # type: ignore[union-attr]
+        )
+        # The node and global reads resolve -1 independently and can return
+        # different attempts. A discovered Kubernetes attempt is described only
+        # by its own events, as an explicit index for it would be. The returned
+        # events and the Slurm description are unchanged.
+        summary_node_events, summary_global_events = node_attributions, global_attributions
+        if job_attempt_index == -1 and direct_kubernetes:
+            summary_node_events = [
+                event for event in node_attributions if event.job_attempt_index == record_attempt_index
+            ]
+            summary_global_events = [
+                event for event in global_attributions if event.job_attempt_index == record_attempt_index
+            ]
         summary, insight = storage_attribution_to_summary(
             attribution_summary_config=attribution_summary_config,
             attribution_insight_config=attribution_insight_config,
-            node_events=node_attributions,
-            global_events=global_attributions,
+            node_events=summary_node_events,
+            global_events=summary_global_events,
             job_state=job_state,
         )
 
@@ -1889,6 +1935,35 @@ def validate_service_config(config: dict[str, Any]) -> None:
             "'anomaly_queue_delivery_retry_delay_secs' must be greater than 0 when Advice management is enabled "
             "so transiently blocked attribution results can be retried safely."
         )
+
+    # Absent means on, so a present value must say on or off unambiguously,
+    # matching the chart schema. YAML `true`/`false` load as bool; anything
+    # else (an empty value, a quoted string) would otherwise read as off.
+    if "adi_kubernetes_rank_estimate_enabled" in service_config and not isinstance(
+        service_config["adi_kubernetes_rank_estimate_enabled"], bool
+    ):
+        raise RuntimeError(
+            "'adi_kubernetes_rank_estimate_enabled' must be true or false when set, not "
+            f"{service_config['adi_kubernetes_rank_estimate_enabled']!r}; omit it to keep the default (true)."
+        )
+
+    # Restart Advice for a discovered attempt is written only by Advice
+    # management, held until FAST attribution finalizes it. Without any of
+    # these settings, the setting either does nothing or leaves a held restart
+    # unfinalized forever. The rank estimate is on unless explicitly disabled,
+    # so it is read the way Job Manager reads it at run time.
+    if service_config.get("kubernetes_discovery_restart_advice_enabled") is True:
+        prerequisites = {
+            "advice_management_enabled": service_config.get("advice_management_enabled") is True,
+            "adi_attribution_request_emit_enabled": service_config.get("adi_attribution_request_emit_enabled") is True,
+            "adi_kubernetes_rank_estimate_enabled": is_kubernetes_rank_estimate_enabled(service_config),
+        }
+        missing = [name for name, enabled in prerequisites.items() if not enabled]
+        if missing:
+            raise RuntimeError(
+                f"'kubernetes_discovery_restart_advice_enabled' requires {', '.join(repr(name) for name in missing)}: "
+                "restart Advice for discovered Kubernetes attempts is finalized only by attribution."
+            )
 
     if (
         (system_max_requeue_times := service_config.get("system_max_requeue_times"))

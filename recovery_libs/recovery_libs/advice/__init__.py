@@ -7,7 +7,7 @@ from recovery_libs.advice.fact import build_fact_attribution, build_fact_issues
 from recovery_libs.advice.metadata import (
     SCHEDULER_METADATA_SCHEDULER_KEY,
     SCHEDULER_SLURM,
-    ensure_slurm_scheduler_metadata,
+    ensure_advice_scheduler_metadata,
 )
 from recovery_libs.advice.nodes import compute_exclusion_nodes, compute_sticky_exclusion_nodes
 from recovery_libs.advice.requeue import check_max_requeue_reached
@@ -22,6 +22,6 @@ __all__ = [
     "check_max_requeue_reached",
     "compute_exclusion_nodes",
     "compute_sticky_exclusion_nodes",
-    "ensure_slurm_scheduler_metadata",
+    "ensure_advice_scheduler_metadata",
     "map_advice_state",
 ]

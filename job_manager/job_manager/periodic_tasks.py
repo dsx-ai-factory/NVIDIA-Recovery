@@ -15,6 +15,7 @@ from opentelemetry.trace import SpanKind, StatusCode
 from recovery_libs.audit import AuditBuffer, ProducerEvent
 from recovery_libs.schema.aps_spec.spec import DagActionEnum
 from recovery_libs.schema.event_type import EventType
+from recovery_libs.schema.job_manager.kubernetes_identity import is_direct_kubernetes_observation
 from recovery_libs.schema.job_manager.models import (
     JobAnomaly,
     JobAnomalyHandledBy,
@@ -115,6 +116,15 @@ def generate_anomaly_event_for_failed_jobs(
                             on_anomaly_persisted(job)
                     logger.debug(
                         f"Skipping job {job.job_id}, attempt {job.job_attempt_index} because it already has an anomaly."
+                    )
+                    continue
+
+                # Discovery reports a Kubernetes terminal state as evidence only.
+                # A synthetic CRASH would turn that state into recovery evidence.
+                if is_direct_kubernetes_observation(job.scheduler_metadata):
+                    logger.debug(
+                        f"Skipping job {job.job_id}, attempt {job.job_attempt_index}: discovered Kubernetes attempts "
+                        "receive no state-based CRASH."
                     )
                     continue
 
