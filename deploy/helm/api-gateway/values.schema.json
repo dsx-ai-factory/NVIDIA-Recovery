@@ -222,6 +222,14 @@
       "enum": ["ClusterIP", "NodePort", "LoadBalancer", "ExternalName"]
     },
     "prestopDelay": { "type": "integer", "minimum": 0 },
+    "servicePorts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rest": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "grpc": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
     "ports": {
       "type": "object",
       "additionalProperties": false,

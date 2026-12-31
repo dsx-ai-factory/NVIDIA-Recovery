@@ -80,9 +80,16 @@ service_type: ClusterIP
 # https://freecontent.manning.com/handling-client-requests-properly-with-kubernetes/
 prestopDelay: 5
 
+# Optional client-facing Service ports. Unset entries use ports.rest or ports.grpc.
+# These overrides never change the ports the gateway or proxy listens on.
+servicePorts: {}
+
 ports:
+  # Legacy Service ports. In trusted-header mode, these also retain the
+  # existing gateway loopback endpoints expected by the proxy.
   rest: 8080
   grpc: 9090
+  # Deprecated. The gateway uses the fixed internal process defaults.
   restInternal: 8081
   grpcInternal: 9091
 
