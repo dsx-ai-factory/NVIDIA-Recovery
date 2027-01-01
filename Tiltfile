@@ -7,6 +7,7 @@
 E2E_DIR = 'scripts/ci/e2e'
 TILT_DIR = 'deploy/tilt'
 
+load('deploy/tilt/gateway.star', 'advisor_gateway_endpoint')
 load('ext://helm_resource', 'helm_resource', 'helm_repo')
 
 INFRA_LABEL = 'infra'
@@ -557,8 +558,22 @@ if os.environ.get('DEPLOY_STACK', '1') != '':
             'controller.acknowledgeSchedulerActions=true',
             'watchdog.acknowledgeSchedulerActions=true',
         ]
+    if kubernetes_service_auth_smoke:
+        stack_values += [E2E_DIR + '/values/stack-local-kubernetes-service-auth.yaml']
+
+    for path in stack_values:
+        watch_file(path)
+
+    stack_yaml = helm(
+        'deploy/helm/nvidia-recovery',
+        name=helm_release,
+        namespace=stack_namespace,
+        values=stack_values,
+        set=stack_set_values,
+    )
+
     advisor_set_values += [
-        'controller.heimdallEndpoint=' + stack_workload_name('api-gateway') + '-internal:9090',
+        'controller.heimdallEndpoint=' + advisor_gateway_endpoint(stack_yaml),
         'controller.auditTrail.destination=gateway',
         'controller.auditTrail.maxBatchSize=1',
         'controller.auditTrail.flushInterval=1s',
@@ -588,19 +603,7 @@ if os.environ.get('DEPLOY_STACK', '1') != '':
     ))
     advisor_workloads = ['slurm-advisor-controller', 'slurm-advisor-controller-watchdog']
 
-    if kubernetes_service_auth_smoke:
-        stack_values += [E2E_DIR + '/values/stack-local-kubernetes-service-auth.yaml']
-
-    for path in stack_values:
-        watch_file(path)
-
-    k8s_yaml(helm(
-        'deploy/helm/nvidia-recovery',
-        name=helm_release,
-        namespace=stack_namespace,
-        values=stack_values,
-        set=stack_set_values,
-    ))
+    k8s_yaml(stack_yaml)
 
     # Local ports for reaching the stack from this machine, including from E2E tests (see E2E_*_URL).
     stack_port_forwards = {
