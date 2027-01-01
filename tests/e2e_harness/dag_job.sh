@@ -26,6 +26,18 @@ case "$DAG_JOB_BEHAVIOR" in
   fail-always)
     exit 1
     ;;
+  finish)
+    while [[ ! -f "${DAG_JOB_FINISH_FILE:?DAG_JOB_FINISH_FILE is required}" ]]; do
+      sleep 2
+    done
+    exit 0
+    ;;
+  stop)
+    scancel --signal=STOP "$SLURM_JOB_ID"
+    sleep 60
+    scancel --signal=CONT "$SLURM_JOB_ID"
+    exit 0
+    ;;
   *)
     echo "unsupported DAG_JOB_BEHAVIOR=${DAG_JOB_BEHAVIOR}" >&2
     exit 64
