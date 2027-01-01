@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 import yaml
 
 CHART = Path(__file__).resolve().parents[1]
-PROVIDER_VALUES = CHART.parent / "scripts/fixtures/log-query-provider-values.yaml"
+PROVIDER_VALUES = CHART.parent / "scripts/fixtures/umbrella-provider-values.yaml"
 
 
 def render(values, release="recovery"):
