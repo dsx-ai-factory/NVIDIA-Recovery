@@ -24,7 +24,7 @@ func TestReconcileJobsBoundsConcurrentHeimdallUpserts(t *testing.T) {
 
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- controller.reconcileJobs(context.Background(), snapshot, nil)
+		errCh <- controller.reconcileJobs(context.Background(), snapshot, nil).err
 	}()
 
 	for range 2 {
@@ -64,7 +64,7 @@ func TestReconcileJobsCancellationDoesNotStartQueuedUpserts(t *testing.T) {
 
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- controller.reconcileJobs(ctx, snapshot, nil)
+		errCh <- controller.reconcileJobs(ctx, snapshot, nil).err
 	}()
 
 	for range 2 {
@@ -105,7 +105,7 @@ func TestReconcileJobsJoinsErrorsInStableJobOrder(t *testing.T) {
 
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- controller.reconcileJobs(context.Background(), snapshot, &observation)
+		errCh <- controller.reconcileJobs(context.Background(), snapshot, &observation).err
 	}()
 
 	for range 3 {
@@ -185,7 +185,7 @@ func TestReconcileJobsPreservesSeenStoreOrderingAcrossWorkers(t *testing.T) {
 		ModePolicy: ModePolicy{DefaultMode: cluster.JobModeObserve},
 	}
 
-	err := controller.reconcileJobs(context.Background(), snapshot, nil)
+	err := controller.reconcileJobs(context.Background(), snapshot, nil).err
 	if !errors.Is(err, err300) {
 		t.Fatalf("reconcileJobs() error = %v, want failed finalized upsert", err)
 	}

@@ -548,6 +548,44 @@ func TestControllerCancellationStopsAdviceReconciliation(t *testing.T) {
 	}
 }
 
+func TestControllerContinuesAdviceForOtherJobsAfterUpsertFailure(t *testing.T) {
+	invalidJob := managedJob(cluster.JobExecutionRecord{
+		JobID: "100", WorkflowID: "workflow-100", State: cluster.JobStateRunning,
+	})
+	validJob := managedJob(cluster.JobExecutionRecord{
+		JobID: "200", WorkflowID: "workflow-200", State: cluster.JobStateRunning,
+	})
+	advice := terminateAdviceSnapshot(t, invalidJob.JobID, validJob.JobID)
+	reader := newMockJobReader(t)
+	expectActiveJobs(reader, []cluster.JobExecutionRecord{invalidJob, validJob})
+	upsertErr := errors.New("job upsert rejected")
+	client := &fakeControllerClient{
+		getJobsResponses: map[string]*pb.GetJobsResponse{"": {}},
+		listAdviceResponses: map[string]*pb.ListAdviceResponse{
+			"": {Advice: sortedSnapshotAdvice(advice)},
+		},
+		upsertErrByJobID: map[string]error{invalidJob.JobID: upsertErr},
+	}
+	executor := newMockJobMutator(t)
+	executor.EXPECT().JobKill(gomock.Any(), validJob.JobID).Return(nil)
+	controller := Controller{
+		JobReader:      reader,
+		HeimdallClient: client,
+		SeenJobs:       state.NewMemorySeenJobStore(),
+		ActionExecutor: executor,
+		ModePolicy:     ModePolicy{DefaultMode: cluster.JobModeAct, AllowAct: true},
+	}
+
+	result, err := controller.SyncOnce(context.Background())
+	if !errors.Is(err, upsertErr) {
+		t.Fatalf("SyncOnce() error = %v, want rejected upsert reported", err)
+	}
+	wantSkips := []AdviceSkip{{AdviceID: "terminate-100", JobID: invalidJob.JobID, Reason: AdviceSkipJobUpsertFailed}}
+	if diff := cmp.Diff(wantSkips, result.Advice.Skips); diff != "" {
+		t.Fatalf("Advice skips mismatch (-want +got):\n%s", diff)
+	}
+}
+
 func TestControllerEffectiveModeGatesTrackingAndAdvice(t *testing.T) {
 	tests := []struct {
 		name           string

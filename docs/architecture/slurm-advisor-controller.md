@@ -280,6 +280,10 @@ to `ignore` are not upserted and are removed from the controller's local seen
 set. Active attempts are marked seen before publication; finalized attempts are
 removed from the seen set only after their upsert succeeds.
 
+A failed upsert defers Advice for that scheduler job ID for the current tick,
+including Advice targeting an earlier attempt of the job. The tick reports the
+publication error and continues reconciling Advice for other jobs.
+
 Slurm-owned dashboard metadata—including cluster, partition, user, command,
 state reason, node count, and aggregate CPU, GPU, and memory—is carried in
 `scheduler_metadata`. Job Manager validates and projects those values into its
