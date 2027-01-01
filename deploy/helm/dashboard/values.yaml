@@ -28,6 +28,11 @@ app:
   loggingLevel: info
   notificationsHostPostfix: notifications
   notificationsPort: 8080
+  # A literal hostname (without scheme or port) takes precedence over discovery.
+  notificationsHost: ""
+  # The umbrella chart enables same-release Service naming. Standalone
+  # installations retain the literal <release>-<postfix> contract.
+  notificationsSameRelease: false
   apiGatewayBasePath: "/mission-control/recovery-engine-api"
   METRICS_ENABLED: true
   API_KEYS_ENABLED: true

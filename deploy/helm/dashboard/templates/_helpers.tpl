@@ -60,6 +60,23 @@ instead of silently invalidating sessions when existing keys cannot be recovered
 {{- end -}}
 
 {{/*
+Use chart fullname rules only for the bundled Notifications Service.
+A standalone Dashboard can point at a separately released Service.
+*/}}
+{{- define "dashboard.notificationsServiceName" -}}
+{{- $postfix := .Values.app.notificationsHostPostfix -}}
+{{- if .Values.app.notificationsHost -}}
+{{- .Values.app.notificationsHost -}}
+{{- else if or (not .Values.app.notificationsSameRelease) (ne $postfix "notifications") -}}
+{{- printf "%s-%s" .Release.Name $postfix -}}
+{{- else if contains $postfix .Release.Name -}}
+{{- .Release.Name -}}
+{{- else -}}
+{{- printf "%s-%s" .Release.Name $postfix | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Resolve the canonical dashboard origin used by NextAuth.
 */}}
 {{- define "dashboard.nextAuthUrl" -}}
