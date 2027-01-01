@@ -55,3 +55,16 @@ def test_validates_the_rules_file_the_service_would_use(watcher_config_path: Pat
     rules.write_text("- name: group1\n  workflow: []\n- name: group2\n  workflow: []\n")
 
     assert main([str(watcher_config_path), "--rules", str(rules)]) == 1
+
+
+def test_rejects_duplicate_top_level_workflow_in_rules_file(watcher_config_path: Path, tmp_path: Path):
+    from importlib import resources
+
+    import yaml
+
+    default_rules = yaml.safe_load(resources.files("watcher.rules").joinpath("default.yaml").read_text())
+    default_rules[0]["workflow"].append(dict(default_rules[0]["workflow"][0]))
+    rules = tmp_path / "dup_rules.yaml"
+    rules.write_text(yaml.safe_dump(default_rules))
+
+    assert main([str(watcher_config_path), "--rules", str(rules)]) == 1

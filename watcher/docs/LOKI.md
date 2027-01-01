@@ -55,28 +55,28 @@ details (per-query attribution, observation counts, etc.).
 
 ### Log filtering convention
 
-All logs related to the `watcher_loki_degraded` gauge lifecycle are tagged
-with the literal token **`[LOKI_DEGRADED]`** so they can be retrieved with
+Logs related to the `watcher_loki_degraded` gauge lifecycle are tagged with
+**`[LOKI_DEGRADED]`** for Loki-specific signals and **`[LOG_QUERY_DEGRADED]`**
+for backend-neutral poller degradation so they can be retrieved together with
 a single grep:
 
 ```bash
-grep LOKI_DEGRADED watcher.log
+grep -E '\[(LOKI|LOG_QUERY|VICTORIALOGS)_DEGRADED\]' watcher.log
 ```
 
 Tagged log sites:
 
-| Where | Level | Purpose |
-|---|---|---|
-| `LogQueryPoller._poll_iteration` (`plugins/log_query/poller.py`) | WARNING | Iteration budget exceeded (root cause for `ITERATION_BUDGET_EXCEEDED` signal) |
-| `LogQueryPoller._poll_iteration` (`plugins/log_query/poller.py`) | INFO | Per-query timing breakdown + list of deferred queries |
-| `LokiQueryPerformanceMonitor.evaluate` (`utils/loki_stats.py`) | WARNING | Degradation detected — active signals summary |
-| `LokiQueryPerformanceMonitor.evaluate` (`utils/loki_stats.py`) | INFO | Per-signal "why" with per-query attribution |
-| `LokiQueryPerformanceMonitor.evaluate` (`utils/loki_stats.py`) | INFO | Recovery — gauge set back to 0 |
-| `_process_hangnooutput_anomalies` (`workflow.py`) | WARNING | Downstream suppression of a HANGNOOUTPUT anomaly while the gauge is 1 |
-| `LogQueryBatcher.batch_query` (`plugins/log_query/batcher.py`) | WARNING | `HTTP_MAX_QUERY_WINDOW_SECS` safety cap tripped — cursor was lagging far enough that the query window would have been rejected by the backend |
+| Where | Tag | Level | Purpose |
+|---|---|---|---|
+| `LogQueryPoller._report_budget_exceeded` (`plugins/log_query/poller.py`) | `[LOG_QUERY_DEGRADED]` | WARNING | Per-query cooperative iteration budget exceeded (root cause for `ITERATION_BUDGET_EXCEEDED` signal) |
+| `LokiQueryPerformanceMonitor.evaluate` (`utils/loki_stats.py`) | `[LOKI_DEGRADED]` | WARNING | Degradation detected — active signals summary |
+| `LokiQueryPerformanceMonitor.evaluate` (`utils/loki_stats.py`) | `[LOKI_DEGRADED]` | INFO | Per-signal "why" with per-query attribution |
+| `LokiQueryPerformanceMonitor.evaluate` (`utils/loki_stats.py`) | `[LOKI_DEGRADED]` | INFO | Recovery — gauge set back to 0 |
+| `_process_hangnooutput_anomalies` (`workflow.py`) | `[LOKI_DEGRADED]` | WARNING | Downstream suppression of a HANGNOOUTPUT anomaly while the gauge is 1 |
+| `LogQueryBatcher.batch_query` (`plugins/log_query/batcher.py`) | `[<BACKEND>_DEGRADED]` | WARNING | `HTTP_MAX_QUERY_WINDOW_SECS` safety cap tripped — cursor was lagging far enough that the query window would have been rejected by the backend |
 
 New code that sets/clears the gauge, explains why a signal fired, or
-changes behavior based on the gauge MUST include the `[LOKI_DEGRADED]`
+changes behavior based on the gauge MUST include the matching degradation
 token in its log message to preserve this filter.
 
 ### Signal 1: CONSECUTIVE_EMPTY_RESPONSES
@@ -96,13 +96,14 @@ occur simultaneously across different jobs (e.g. 13 failures in 6 minutes).
 
 ### Signal 2: ITERATION_BUDGET_EXCEEDED
 
-The `LogQueryPoller` exceeded its iteration time budget since the last evaluation.
+The `LogQueryPoller` exceeded its cooperative per-query iteration budget since the last evaluation.
 Detected by reading the delta of the
 `watcher_log_query_poller_iteration_budget_exceeded_total` Prometheus counter.
 
-This indicates Loki is under heavy load — iterations taking 2x or more of
-the configured budget (default 120s) signal that queriers are struggling to
-keep up. Fires on any delta > 0 since budget exceeded is already a rare event.
+Each workflow runs on its own independent poll task and checks
+`LOG_QUERY_POLLER_ITERATION_BUDGET_SECS` (default 300s) after each chunk
+commits so in-flight work is never cancelled mid-chunk. Fires on any delta > 0
+since budget exceeded signals that the log-query backend is struggling to keep up.
 
 ### Signal 3: ZERO_SCAN_EMPTY
 
