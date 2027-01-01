@@ -194,7 +194,11 @@ class SlurmJobExecutionStatus(BaseModel):
     failed_node_list: list[str] | None = None
     sticky_exclusion_node_list: list[str] | None = None
 
-    scheduler_metadata: dict = Field(default={}, serialization_alias="schedulerMetadata")
+    scheduler_metadata: dict = Field(
+        default={},
+        serialization_alias="schedulerMetadata",
+        validation_alias=AliasChoices("scheduler_metadata", "schedulerMetadata"),
+    )
 
     anomalies: list[JobAnomaly] | None = None
     checkpoints: list[JobCheckpointInfo] | None = None
@@ -856,10 +860,12 @@ class NodeAnalysisResponse(BaseModel):
     grouped_by_rack: dict[str, list[str]] | None = Field(
         default=None,
         serialization_alias="groupedByRack",
+        validation_alias=AliasChoices("grouped_by_rack", "groupedByRack"),
         description="Nodes grouped by rack identifier (only present when group_by=rack)",
     )
     jobs_queried: list[str] = Field(
         serialization_alias="jobsQueried",
+        validation_alias=AliasChoices("jobs_queried", "jobsQueried"),
         description="List of job IDs (format: job_id/attempt_index) that were queried",
     )
 
