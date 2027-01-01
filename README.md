@@ -90,8 +90,9 @@ Ampere through Hopper to Blackwell, with Slurm or Slurm-on-Kubernetes through
 Slinky. Kubernetes-native workload recovery is not currently implemented.
 
 The project distributes source and Helm charts; operators build their own
-images. NVIDIA Attribution is enabled by default; its source is not yet publicly
-fetchable. See [Attribution prerequisites and degraded OFF mode](docs/public-api/optional-attribution.md).
+images. NVIDIA Attribution is enabled by default. Its pinned build source is
+available from the public Attribution repository. See
+[Attribution prerequisites and degraded OFF mode](docs/public-api/optional-attribution.md).
 The local demo explicitly selects OFF and requires no private provider credentials.
 NVIDIA Recovery manages workloads, not hardware repair or checkpoint storage.
 Refer to the [Support](SUPPORT.md) and [Releases](RELEASE.md) sections for

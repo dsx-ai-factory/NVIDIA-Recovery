@@ -61,7 +61,7 @@ jobs:
       FORCE_COLOR: "1"
       # Keep build/deploy progress while suppressing continuous pod log streams.
       TILT_LOG_SOURCE: "build"
-      # Explicit degraded lane until Attribution source is publicly fetchable.
+      # Run the degraded lane without provider source or credentials.
       # Public ON qualification remains a release blocker; never pass private keys here.
       E2E_ATTRIBUTION_MODE: unavailable
       E2E_PROFILE: ${{ matrix.profile }}

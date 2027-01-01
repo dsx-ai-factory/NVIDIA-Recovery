@@ -10,7 +10,7 @@ then continue with exactly one scheduler integration.
 > RabbitMQ, and Loki, unauthenticated application endpoints, and local dashboard
 > access. Public distribution covers source and Helm charts; no prebuilt public
 > NVIDIA Recovery application images are provided. Attribution is enabled and
-> currently requires authorized upstream source access.
+> built from its pinned source revision.
 
 Run workstation commands in Bash. Retain the selected source revision, exported
 variables, and operator-owned values files across the [Slurm](slurm.md),
@@ -45,11 +45,10 @@ The build workstation requires:
 - network access to the base-image registries and Helm repositories.
 
 The default installation includes NVIDIA Attribution and requires its pinned
-upstream source. Anonymous source access was unavailable on 2026-10-06; see
-[NVIDIA Attribution](../public-api/optional-attribution.md) for authorized builds,
-publication prerequisites, and explicit degraded OFF operation. The provider
-currently requires an amd64 node; native amd64 qualification remains required
-and arm64 qualification is pending.
+public source. See [NVIDIA Attribution](../public-api/optional-attribution.md)
+for build and publication prerequisites and explicit degraded OFF operation.
+The provider currently requires an amd64 node; native amd64 qualification
+remains required and arm64 qualification is pending.
 
 The conventional-Slurm path also requires Go at the version declared in
 `slurm-advisor-controller/go.mod` (currently 1.27.3) on a compatible Linux

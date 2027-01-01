@@ -61,16 +61,16 @@ Node/system logs are a separate evidence source.
 An arbitrary log stream is not automatically a useful detector input. Start with
 the [installation guide](operators/installation.md) and [log-query configuration](ops/configure-log-query-backends.md).
 
-## Can I use it without private NVIDIA Attribution?
+## Can I use it without NVIDIA Attribution?
 
 Yes, with explicit degraded OFF configuration. Attribution is enabled by default
-and currently needs authorized upstream source access. With OFF selected, the
+and uses a pinned public source revision. With OFF selected, the
 recovery pipeline, including Anomaly Detection Isolator, works without its
 source or credentials. Public detectors recognize configured symptoms in
 application logs, including PyTorch, NCCL, CUDA, and NVLink error patterns;
 recognizing a symptom is not the same as establishing its root cause.
 NVIDIA Attribution adds diagnosis using application and node evidence.
-Without it, policy-driven recovery continues, but private root-cause diagnosis
+Without it, policy-driven recovery continues, but provider root-cause diagnosis
 and provider-derived placement exclusions are unavailable. See
 [Attribution configuration](public-api/optional-attribution.md).
 

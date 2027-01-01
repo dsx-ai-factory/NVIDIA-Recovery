@@ -168,8 +168,9 @@ interactive environment, use the [local tutorial](../getting-started.md);
 Kind cluster.
 
 Provider-free component tests require no private Attribution credentials.
-The full development and image-build defaults include Attribution and currently
-require authorized upstream access. Set `E2E_ATTRIBUTION_MODE=unavailable` for
+Full development and image builds use the pinned public Attribution source.
+Private source overrides require access to the selected repository.
+Set `E2E_ATTRIBUTION_MODE=unavailable` for
 explicit degraded development or `ATTRIBUTION_ENABLED=false` for degraded image
 builds; see [NVIDIA Attribution](../public-api/optional-attribution.md).
 

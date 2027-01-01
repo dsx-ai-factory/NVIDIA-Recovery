@@ -31,10 +31,8 @@ COPY recovery_libs/ ./recovery_libs/
 COPY attribution_adapter/ ./attribution_adapter/
 RUN uv sync --frozen --no-dev --no-editable --package attribution-adapter
 
-# Release blocker: the generated NVIDIA Attribution client is required at runtime but its
-# source is not anonymously available. The default build supplies it from the
-# pinned provider checkout as a named BuildKit context. Once upstream publishes
-# the client, declare its verified public coordinate in pyproject.toml/uv.lock.
+# The generated NVIDIA Attribution client is required at runtime. The default
+# build provides it from the pinned public checkout as a named BuildKit context.
 # Public dependency resolution must never require private credentials.
 COPY --from=attribution-client . /tmp/attribution-client/
 RUN uv pip install --system --no-deps /tmp/attribution-client

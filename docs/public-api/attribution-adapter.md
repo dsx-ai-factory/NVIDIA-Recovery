@@ -4,20 +4,21 @@ The Adapter provides `POST /v1/attribution` and `GET /healthz` on port 8000.
 The [public models](../../recovery_libs/recovery_libs/schema/attribution_interface/request.py)
 are owned by NVIDIA Recovery. The checked-in OpenAPI input is exported from
 `attribution_adapter.main:app.openapi()` without starting a server, constructing
-Settings, importing the private FACT client, or calling a provider.
+Settings, importing the generated FACT client, or calling a provider.
 
 ## Optional provider boundary
 
-The public installation disables attribution in ADI and omits the Adapter and
-FACT workloads. Disabled attribution returns an empty normal result to ADI;
-it does not claim a diagnosis. Importable models and a successful `/healthz`
-response establish only the public boundary. Starting the Adapter workload explicitly initializes its provider. Missing
-dependencies or configuration fail startup visibly; they do not become a healthy
-provider-off deployment.
+The umbrella chart enables Attribution by default. The
+[degraded OFF configuration](optional-attribution.md#explicit-degraded-off-mode)
+disables attribution in ADI and omits the Adapter and provider workloads.
+Disabled attribution returns an empty result to ADI without claiming a
+diagnosis. Importable models and a successful `/healthz` response establish
+only the public boundary. The Adapter initializes its provider on startup
+and fails if required dependencies or configuration are missing.
 
-The [optional deployment guide](optional-attribution.md) requires separately
-authorized private provider source. The private FACT protocol and generated
-client are implementation details, not another public API.
+The [build instructions](optional-attribution.md#source-and-release-prerequisites)
+use a pinned public checkout. The FACT protocol and generated client remain
+internal implementation details.
 
 ## Request and phases
 
