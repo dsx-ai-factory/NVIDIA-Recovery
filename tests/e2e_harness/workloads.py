@@ -93,11 +93,13 @@ def dag_job(
     hold: bool = False,
     policy: RecoveryPolicy = SCHEDULER_BOUNDARY_RECOVERY,
     aps: Mapping[str, object] | None = None,
+    finish_file: str | None = None,
 ) -> JobSpec:
     """A job in a Heimdall DAG workflow, running the shared DAG job for `runtime` seconds with `behavior`.
 
     `depends_on` takes `shared.dag.dependency_by_id` or `dependency_by_name` targets; `action` is what Heimdall
-    does to this job once they complete, such as "release".
+    does to this job once they complete, such as "release". With `behavior="finish"`, the job exits 0 once
+    `finish_file` exists on the Slurm shared filesystem.
     """
 
     overrides: dict[str, object] = {"workflow_id": workflow, **(aps or {})}
@@ -108,6 +110,10 @@ def dag_job(
     return JobSpec(
         name=name,
         workload=slurm_batch(DAG_JOB_SCRIPT, hold=hold),
-        environment={"DAG_JOB_BEHAVIOR": behavior, "DAG_JOB_RUNTIME_SECONDS": str(runtime)},
+        environment={
+            "DAG_JOB_BEHAVIOR": behavior,
+            "DAG_JOB_RUNTIME_SECONDS": str(runtime),
+            **({"DAG_JOB_FINISH_FILE": finish_file} if finish_file else {}),
+        },
         metadata=recovery_metadata(policy, overrides),
     )
