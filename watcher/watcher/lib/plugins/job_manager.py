@@ -5,7 +5,8 @@ import json
 import time
 
 import httpx
-from recovery_libs.schema.job_manager.models import JobExecutionStatuses, SlurmJobExecutionStatus
+from recovery_libs.job_manager_client import JobManagerClient
+from recovery_libs.schema.job_manager.models import SlurmJobExecutionStatus
 
 from watcher.lib.utils.constants import JOB_MANAGER_PATH_GET_STATUS
 from watcher.lib.utils.http import get_async
@@ -89,13 +90,13 @@ def get_job_info_sync(
 
 
 def get_job_attempts_sync(
-    endpoint: str,
+    job_manager: JobManagerClient,
     job_id: str,
 ) -> list[SlurmJobExecutionStatus] | None:
     """Fetch all attempts for a job, ordered by descending attempt index.
 
     Args:
-        endpoint: Job Manager endpoint.
+        job_manager: Job Manager client.
         job_id: The unique identifier of the job to query.
 
     Returns:
@@ -103,37 +104,25 @@ def get_job_attempts_sync(
         if fetching or validating any page fails. Pagination tolerates new
         attempts being registered and does not provide a consistent snapshot.
     """
-    url = f"{endpoint}/jobs"
     attempts: list[SlurmJobExecutionStatus] = []
     seen_attempts: set[int] = set()
     offset = 0
     try:
-        with httpx.Client() as client:
-            while True:
-                response = client.get(
-                    url,
-                    params={
-                        "job_id": job_id,
-                        "sort_by": "job_attempt_index:desc",
-                        "limit": 50,
-                        "offset": offset,
-                    },
-                )
-                response.raise_for_status()
-                page = JobExecutionStatuses.model_validate(response.json())
-                if not page.statuses:
-                    return attempts
+        while True:
+            page = job_manager.jobs.list(job_id=job_id, sort_by="job_attempt_index:desc", limit=50, offset=offset)
+            if not page.statuses:
+                return attempts
 
-                # New retries can shift offsets and repeat attempts across pages.
-                # Advance by the raw page size so deduplication does not stall progress.
-                offset += len(page.statuses)
+            # New retries can shift offsets and repeat attempts across pages.
+            # Advance by the raw page size so deduplication does not stall progress.
+            offset += len(page.statuses)
 
-                for attempt in page.statuses:
-                    if attempt.job_attempt_index in seen_attempts:
-                        continue
+            for attempt in page.statuses:
+                if attempt.job_attempt_index in seen_attempts:
+                    continue
 
-                    seen_attempts.add(attempt.job_attempt_index)
-                    attempts.append(attempt)
+                seen_attempts.add(attempt.job_attempt_index)
+                attempts.append(attempt)
     except (httpx.HTTPError, ValueError) as err:
         logger.error(f"Unable to retrieve job attempt history for {job_id}: {err}")
 
