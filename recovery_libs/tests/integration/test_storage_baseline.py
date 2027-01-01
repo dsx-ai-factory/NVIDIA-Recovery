@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import pytest
@@ -20,7 +22,7 @@ from recovery_libs.storage.dataclass import (
 )
 from recovery_libs.storage.mysql_connection import MySQLConnection
 from recovery_libs.storage.mysql_storage import MySQLStorage
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import URL, Connection
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -109,6 +111,86 @@ def _alembic_config(connection: Connection) -> Config:
 def _upgrade(connection: Connection) -> None:
     command.upgrade(_alembic_config(connection), "head")
     connection.commit()
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("start_revision", [None, BASELINE_REVISION], ids=["fresh", "upgrade"])
+def test_concurrent_bootstrap(
+    migration_connection: Connection, db_config: dict[str, Any], start_revision: str | None
+) -> None:
+    """The second replica must read the new revision without repeating the migration."""
+    cfg = _alembic_config(migration_connection)
+    if start_revision:
+        command.upgrade(cfg, start_revision)
+        migration_connection.commit()
+
+    config = {**db_config, "database_name": migration_connection.engine.url.database, "write_pool_enabled": False}
+    owner = MySQLConnection(**config)
+    waiter = MySQLConnection(**config)
+    acquired = Event()
+    waiting = Event()
+    waiter_ddl: list[str] = []
+
+    @event.listens_for(owner.engine, "after_cursor_execute")
+    def hold_lock(conn, cursor, statement, parameters, context, executemany):
+        """Hold the lock until the second session requests it."""
+        if "GET_LOCK(" in statement:
+            acquired.set()
+            assert waiting.wait(timeout=15)
+
+    @event.listens_for(waiter.engine, "before_cursor_execute")
+    def observe_waiter(conn, cursor, statement, parameters, context, executemany):
+        """Signal the lock request. Record each attempt by the second replica to change the schema."""
+        if "GET_LOCK(" in statement:
+            waiting.set()
+        if context.isddl:
+            waiter_ddl.append(statement)
+
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            first = pool.submit(owner.bootstrap)
+            assert acquired.wait(timeout=15)
+            assert waiter.bootstrap()
+            assert first.result()
+        assert not waiter_ddl
+        command.current(cfg, check_heads=True)
+    finally:
+        owner.engine.dispose()
+        waiter.engine.dispose()
+
+
+@pytest.mark.regression
+def test_other_database_does_not_block_upgrade(migration_connection, db_config, monkeypatch):
+    """A replica can upgrade its database while another replica holds a lock on a different database."""
+    config = {**db_config, "database_name": migration_connection.engine.url.database, "write_pool_enabled": False}
+    app = MySQLConnection(**config)
+    other = MySQLConnection(**db_config, write_pool_enabled=False)
+    monkeypatch.setattr("recovery_libs.storage.mysql_connection.SCHEMA_UPGRADE_LOCK_TIMEOUT_SECS", 0)
+    try:
+        with other._locked_connection():
+            assert app.bootstrap()
+            assert app.bootstrap(schema_upgrade=False)
+    finally:
+        app.engine.dispose()
+        other.engine.dispose()
+
+
+@pytest.mark.regression
+def test_database_lock_blocks_schema_creation(migration_connection, db_config, monkeypatch):
+    """The second replica must wait for the same database lock before it checks or creates tables."""
+    config = {**db_config, "database_name": migration_connection.engine.url.database, "write_pool_enabled": False}
+    app = MySQLConnection(**config)
+    monkeypatch.setattr("recovery_libs.storage.mysql_connection.SCHEMA_UPGRADE_LOCK_TIMEOUT_SECS", 0)
+    try:
+        with app._locked_connection() as owner:
+            with pytest.raises(TimeoutError):
+                app.bootstrap()
+            with pytest.raises(TimeoutError):
+                app.bootstrap(schema_upgrade=False)
+            assert not inspect(owner).get_table_names()
+        assert app.bootstrap()
+    finally:
+        app.engine.dispose()
 
 
 def test_storage_baseline_matches_metadata_and_round_trips(migration_connection: Connection) -> None:
