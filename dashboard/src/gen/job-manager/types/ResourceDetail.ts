@@ -4,10 +4,7 @@
 
 /**
  * @description Represents details about a specific resource involved in a remediation action.
- *
  * This model is compatible with the NVIDIA Recovery Advice CRD and matches the Go client schema.
- * @example {"resourceId":"resourceId","details":"details","resourceType":"resourceType"}
- * @type object
  */
 export interface ResourceDetail {
   resourceType: string;

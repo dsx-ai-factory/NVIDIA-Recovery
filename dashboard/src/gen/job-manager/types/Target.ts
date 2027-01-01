@@ -6,7 +6,13 @@ import type { JobReferenceById } from './JobReferenceById'
 import type { JobReferenceByName } from './JobReferenceByName'
 
 export type Target = JobReferenceByName & {
+  /**
+   * @default 'name'
+   */
   type: 'name';
 } | JobReferenceById & {
+  /**
+   * @default 'id'
+   */
   type: 'id';
-};
+}

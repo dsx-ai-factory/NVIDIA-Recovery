@@ -7,13 +7,32 @@ import { adviceReconciliationDispositionSchema } from './adviceReconciliationDis
 import { adviceReconciliationReasonSchema } from './adviceReconciliationReasonSchema'
 
 /**
+ * AdviceReconciliationStatus
  * The reconciliation observation for an Advice generation.
+ * @example {"reason":"DESIRED_STATE_OBSERVED","disposition":"PENDING","observedAt":"2000-01-23T04:56:07.000+00:00","transitionedAt":"2000-01-23T04:56:07.000+00:00","observedGeneration":1,"diagnosticMessage":"diagnosticMessage"}
  */
 export const adviceReconciliationStatusSchema = z.object({
+  /**
+   * Observedgeneration
+   */
   observedGeneration: z.int().min(1),
-  disposition: adviceReconciliationDispositionSchema.describe('Lifecycle disposition reported by an Advice reconciler.'),
-  reason: adviceReconciliationReasonSchema.describe('Bounded machine-readable reasons for Advice reconciliation status.'),
+  /**
+   * AdviceReconciliationDisposition
+   * Lifecycle disposition reported by an Advice reconciler.
+   */
+  disposition: adviceReconciliationDispositionSchema,
+  /**
+   * AdviceReconciliationReason
+   * Bounded machine-readable reasons for Advice reconciliation status.
+   */
+  reason: adviceReconciliationReasonSchema,
+  /**
+   * Observedat
+   */
   observedAt: z.iso.datetime(),
+  /**
+   * Transitionedat
+   */
   transitionedAt: z.iso.datetime(),
   diagnosticMessage: z.string().max(1024).nullish(),
-}).describe('The reconciliation observation for an Advice generation.').meta({ examples: [{"reason":"DESIRED_STATE_OBSERVED","disposition":"PENDING","observedAt":"2000-01-23T04:56:07.000+00:00","transitionedAt":"2000-01-23T04:56:07.000+00:00","observedGeneration":1,"diagnosticMessage":"diagnosticMessage"}] })
+})

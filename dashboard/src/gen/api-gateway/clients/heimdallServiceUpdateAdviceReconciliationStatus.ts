@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function heimdallServiceUpdateAdviceReconciliationStatus<ThrowOnError extends boolean = true>(options: Options<HeimdallServiceUpdateAdviceReconciliationStatusOptions, ThrowOnError>): Unwrappable<RequestResult<HeimdallServiceUpdateAdviceReconciliationStatusResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<HeimdallServiceUpdateAdviceReconciliationStatusResponses, ThrowOnError>({ method: 'PUT', url: '/v1/advice/{heimdallJobId}/reconciliation-status', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<HeimdallServiceUpdateAdviceReconciliationStatusResponses, ThrowOnError>>(apiClient<HeimdallServiceUpdateAdviceReconciliationStatusResponses, ThrowOnError>({ method: 'PUT', url: '/v1/advice/{heimdallJobId}/reconciliation-status', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

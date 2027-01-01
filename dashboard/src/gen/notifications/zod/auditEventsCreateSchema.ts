@@ -7,10 +7,17 @@ import { HTTPValidationErrorSchema } from './HTTPValidationErrorSchema'
 import { auditEventIngestionResponseSchema } from './auditEventIngestionResponseSchema'
 import { producerAuditEventBatchSchema } from './producerAuditEventBatchSchema'
 
-export const auditEventsCreateStatus202Schema = auditEventIngestionResponseSchema.describe('Result of accepting an audit-event batch.')
+/**
+ * AuditEventIngestionResponse
+ * Result of accepting an audit-event batch.
+ */
+export const auditEventsCreateStatus202Schema = auditEventIngestionResponseSchema
 
 export const auditEventsCreateStatus413Schema = z.unknown()
 
+/**
+ * HTTPValidationError
+ */
 export const auditEventsCreateStatus422Schema = HTTPValidationErrorSchema
 
 export const auditEventsCreateStatus429Schema = z.unknown()
@@ -19,4 +26,8 @@ export const auditEventsCreateResponseSchema = auditEventsCreateStatus202Schema
 
 export const auditEventsCreateErrorSchema = z.union([auditEventsCreateStatus413Schema, auditEventsCreateStatus422Schema, auditEventsCreateStatus429Schema])
 
-export const auditEventsCreateBodySchema = producerAuditEventBatchSchema.describe('A batch of audit events to ingest.')
+/**
+ * ProducerAuditEventBatch
+ * A batch of audit events to ingest.
+ */
+export const auditEventsCreateBodySchema = producerAuditEventBatchSchema

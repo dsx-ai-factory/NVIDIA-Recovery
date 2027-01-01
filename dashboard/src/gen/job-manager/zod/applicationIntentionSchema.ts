@@ -6,12 +6,27 @@ import * as z from 'zod'
 import { applicationIntentionDesiredStateSchema } from './applicationIntentionDesiredStateSchema'
 
 /**
+ * ApplicationIntention
  * Durably accepted application intention for a scheduler job.
+ * @example {"reason":"reason","job_id":"job_id","created_at":"2000-01-23T04:56:07.000+00:00","desired_state":"CANCELLED","id":0}
  */
 export const applicationIntentionSchema = z.object({
+  /**
+   * Id
+   */
   id: z.int(),
+  /**
+   * Job Id
+   */
   job_id: z.string(),
-  desired_state: applicationIntentionDesiredStateSchema.describe('Desired states that an application may request for its scheduler job.'),
+  /**
+   * ApplicationIntentionDesiredState
+   * Desired states that an application may request for its scheduler job.
+   */
+  desired_state: applicationIntentionDesiredStateSchema,
   reason: z.string().nullish(),
+  /**
+   * Created At
+   */
   created_at: z.iso.datetime(),
-}).describe('Durably accepted application intention for a scheduler job.').meta({ examples: [{"reason":"reason","job_id":"job_id","created_at":"2000-01-23T04:56:07.000+00:00","desired_state":"CANCELLED","id":0}] })
+})

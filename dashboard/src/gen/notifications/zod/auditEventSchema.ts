@@ -7,14 +7,43 @@ import { auditEventHumanSummarySchema } from './auditEventHumanSummarySchema'
 import { auditEventLevelSchema } from './auditEventLevelSchema'
 
 /**
+ * AuditEvent
  * An audit event visible through the query API.
  */
 export const auditEventSchema = z.object({
-  heimdall_job_id: z.string().describe('NVIDIA Recovery\'s internal identifier for the job.'),
-  event_producer: z.string().describe('The component that produced the event.'),
-  event_type: z.string().describe('The type of event.'),
-  event_level: auditEventLevelSchema.describe('The audit event level.'),
-  payload: z.looseObject({}).describe('Event-specific structured data.'),
-  event_produced_at: z.int().describe('Producer emission time as Unix microseconds.'),
-  summary: auditEventHumanSummarySchema.describe('Human-readable descriptions of the audit event.'),
-}).describe('An audit event visible through the query API.')
+  /**
+   * Heimdall Job Id
+   * NVIDIA Recovery's internal identifier for the job.
+   */
+  heimdall_job_id: z.string(),
+  /**
+   * Event Producer
+   * The component that produced the event.
+   */
+  event_producer: z.string(),
+  /**
+   * Event Type
+   * The type of event.
+   */
+  event_type: z.string(),
+  /**
+   * AuditEventLevel
+   * The audit event level.
+   */
+  event_level: auditEventLevelSchema,
+  /**
+   * Payload
+   * Event-specific structured data.
+   */
+  payload: z.looseObject({}),
+  /**
+   * Event Produced At
+   * Producer emission time as Unix microseconds.
+   */
+  event_produced_at: z.int(),
+  /**
+   * AuditEventHumanSummary
+   * Human-readable descriptions of the audit event.
+   */
+  summary: auditEventHumanSummarySchema,
+})

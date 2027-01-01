@@ -4,10 +4,7 @@
 
 /**
  * @description Contains scheduling constraints for a job.
- *
  * This model is compatible with the NVIDIA Recovery Advice CRD and matches the Go client schema.
- * @example {"exclusions":["exclusions","exclusions"],"inclusions":["inclusions","inclusions"]}
- * @type object
  */
 export interface NodeConstraints {
   exclusions?: string[] | null;

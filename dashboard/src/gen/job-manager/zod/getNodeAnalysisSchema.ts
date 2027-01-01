@@ -7,18 +7,31 @@ import { HTTPValidationErrorSchema } from './HTTPValidationErrorSchema'
 import { nodeAnalysisResponseSchema } from './nodeAnalysisResponseSchema'
 
 /**
+ * Expr
  * Set algebra expression (e.g., '12345/0 U 12346/0 - 12347/0')
  */
-export const getNodeAnalysisQueryExprSchema = z.string().describe('Set algebra expression (e.g., \'12345/0 U 12346/0 - 12347/0\')')
+export const getNodeAnalysisQueryExprSchema = z.string()
 
 /**
+ * Group By
  * Group results by 'rack' or 'none'. Default is 'none'.
  */
-export const getNodeAnalysisQueryGroupBySchema = z.string().optional().default('none').describe('Group results by \'rack\' or \'none\'. Default is \'none\'.')
+export const getNodeAnalysisQueryGroupBySchema = z.string().optional().default('none')
 
-export const getNodeAnalysisStatus200Schema = nodeAnalysisResponseSchema.describe('Response model for node set analysis endpoint.\n\nThis response contains the result of evaluating a set algebra expression\nover job node lists, optionally grouped by rack.').meta({ examples: [{"result":{"nodes":["nodes","nodes"],"count":0},"expression":"expression","jobsQueried":["jobsQueried","jobsQueried"],"groupedByRack":{"key":["groupedByRack","groupedByRack"]}}] })
+/**
+ * NodeAnalysisResponse
+ * Response model for node set analysis endpoint.
+ * This response contains the result of evaluating a set algebra expression
+ * over job node lists, optionally grouped by rack.
+ * @example {"result":{"nodes":["nodes","nodes"],"count":0},"expression":"expression","jobsQueried":["jobsQueried","jobsQueried"],"groupedByRack":{"key":["groupedByRack","groupedByRack"]}}
+ */
+export const getNodeAnalysisStatus200Schema = nodeAnalysisResponseSchema
 
-export const getNodeAnalysisStatus422Schema = HTTPValidationErrorSchema.meta({ examples: [{"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}] })
+/**
+ * HTTPValidationError
+ * @example {"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}
+ */
+export const getNodeAnalysisStatus422Schema = HTTPValidationErrorSchema
 
 export const getNodeAnalysisResponseSchema = getNodeAnalysisStatus200Schema
 

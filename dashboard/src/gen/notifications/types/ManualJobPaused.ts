@@ -6,7 +6,6 @@ import type { User } from './User'
 
 /**
  * @description A user has manually paused a job via cockpit.
- *
  * Examples:
  *     >>> message = ManualJobPaused(
  *     ...     job_id="456",
@@ -19,15 +18,12 @@ import type { User } from './User'
  *     ... Job 456(7) (job name: some-job) has been `PAUSED` manually via Cockpit by job-killer-guy.
  *     ... '''
  *     >>> assert_equal(message.render_message(), expected_message)
- *
  *     >>> expected_title = "Manually paused job 456"
  *     >>> assert_equal(message.render_title(), expected_title)
- * @type object
  */
 export interface ManualJobPaused {
   /**
    * @default '/templates/ManualJobPaused'
-   * @type string | undefined
    */
   template_id?: '/templates/ManualJobPaused';
   job_id: string;
@@ -37,7 +33,6 @@ export interface ManualJobPaused {
    * @description A representation of a user.
    *
    * The default template just shows the user, but it can be overridden to show more interesting representations.
-   * @type object
    */
   triggerer: User;
   user: string;

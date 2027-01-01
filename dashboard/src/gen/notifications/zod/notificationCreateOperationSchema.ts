@@ -6,12 +6,23 @@ import { HTTPValidationErrorSchema } from './HTTPValidationErrorSchema'
 import { notificationCreateSchema } from './notificationCreateSchema'
 import { notificationPublicSchema } from './notificationPublicSchema'
 
-export const notificationCreateStatus201Schema = notificationPublicSchema.describe('A fully formed notification object.')
+/**
+ * NotificationPublic
+ * A fully formed notification object.
+ */
+export const notificationCreateStatus201Schema = notificationPublicSchema
 
+/**
+ * HTTPValidationError
+ */
 export const notificationCreateStatus422Schema = HTTPValidationErrorSchema
 
 export const notificationCreateResponseSchema = notificationCreateStatus201Schema
 
 export const notificationCreateErrorSchema = notificationCreateStatus422Schema
 
-export const notificationCreateBodySchema = notificationCreateSchema.describe('Payload for creating a schema.')
+/**
+ * NotificationCreate
+ * Payload for creating a schema.
+ */
+export const notificationCreateBodySchema = notificationCreateSchema

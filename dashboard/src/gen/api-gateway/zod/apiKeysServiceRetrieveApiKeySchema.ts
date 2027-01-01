@@ -9,7 +9,7 @@ import { v1RetrieveApiKeyResponseSchema } from './v1RetrieveApiKeyResponseSchema
 /**
  * Legacy key ID path parameter retained for compatibility.
  */
-export const apiKeysServiceRetrieveApiKeyPathKeyIdSchema = z.string().describe('Legacy key ID path parameter retained for compatibility.')
+export const apiKeysServiceRetrieveApiKeyPathKeyIdSchema = z.string()
 
 export const apiKeysServiceRetrieveApiKeyStatus200Schema = v1RetrieveApiKeyResponseSchema
 

@@ -5,6 +5,7 @@
 import * as z from 'zod'
 
 /**
+ * InvalidJobConfig
  * Notify user that the job config is not compatible with NVIDIA Recovery's requirements.
  * Examples:
  *     >>> message = InvalidJobConfig(
@@ -23,10 +24,28 @@ import * as z from 'zod'
  *     >>> assert_equal(message.render_title(), expected_title)
  */
 export const invalidJobConfigSchema = z.object({
+  /**
+   * Template Id
+   */
   template_id: z.enum(['/templates/InvalidJobConfig']).optional().default('/templates/InvalidJobConfig'),
+  /**
+   * Job Id
+   */
   job_id: z.string(),
+  /**
+   * Job Attempt Index
+   */
   job_attempt_index: z.int(),
+  /**
+   * Job Name
+   */
   job_name: z.string(),
+  /**
+   * Reason
+   */
   reason: z.string(),
+  /**
+   * User
+   */
   user: z.string(),
-}).describe('Notify user that the job config is not compatible with NVIDIA Recovery\'s requirements.\n\nExamples:\n    >>> message = InvalidJobConfig(\n    ...     job_id="456",\n    ...     job_attempt_index=0,\n    ...     job_name="some-job",\n    ...     reason="Invalid job log file name",\n    ...     user="some-person",\n    ... )\n    >>> expected_message = \'\'\'\\\n    ... Job 456(0) (job name: some-job) has invalid configuration that\'s not compatible with NVIDIA Recovery\'s requirements.\n    ... Reason: Invalid job log file name.\n    ... \'\'\'\n    >>> assert_equal(message.render_message(), expected_message)\n\n    >>> expected_title = "Invalid configuration for job 456"\n    >>> assert_equal(message.render_title(), expected_title)')
+})

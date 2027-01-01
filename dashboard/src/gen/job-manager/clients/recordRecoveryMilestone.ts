@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function recordRecoveryMilestone<ThrowOnError extends boolean = true>(options: Options<RecordRecoveryMilestoneOptions, ThrowOnError>): Unwrappable<RequestResult<RecordRecoveryMilestoneResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<RecordRecoveryMilestoneResponses, ThrowOnError>({ method: 'POST', url: '/recovery/milestones', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<RecordRecoveryMilestoneResponses, ThrowOnError>>(apiClient<RecordRecoveryMilestoneResponses, ThrowOnError>({ method: 'POST', url: '/recovery/milestones', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

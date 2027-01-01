@@ -10,24 +10,20 @@ export interface GetRecoverySequenceQuery {
   /**
    * @minLength 1
    * @maxLength 32
-   * @type string
    */
   scheduler_system: string;
   /**
    * @minLength 1
    * @maxLength 256
-   * @type string
    */
   scheduler_scope: string;
   /**
    * @minLength 1
    * @maxLength 256
-   * @type string
    */
   job_id: string;
   /**
    * @minimum 0
-   * @type integer
    */
   source_attempt_index: number;
   operation: RecoveryOperationKey;
@@ -35,16 +31,10 @@ export interface GetRecoverySequenceQuery {
 
 /**
  * @description Canonical context of an existing backend-owned recovery sequence.
- * @example {"recoveryContext":{"tracestate":"tracestate","traceparent":"traceparent","triggeredAt":"2000-01-23T04:56:07.000+00:00","sequenceId":"sequenceId","operation":"restart"}}
- * @type object
  */
-export type GetRecoverySequenceStatus200 = GetRecoverySequenceResponse;
+export type GetRecoverySequenceStatus200 = GetRecoverySequenceResponse
 
-/**
- * @example {"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}
- * @type object
- */
-export type GetRecoverySequenceStatus422 = HTTPValidationError;
+export type GetRecoverySequenceStatus422 = HTTPValidationError
 
 export interface GetRecoverySequenceOptions {
   body?: never;
@@ -61,4 +51,4 @@ export interface GetRecoverySequenceResponses {
 /**
  * @description Union of all possible responses
  */
-export type GetRecoverySequenceResponse2 = GetRecoverySequenceStatus200;
+export type GetRecoverySequenceResponse2 = GetRecoverySequenceStatus200

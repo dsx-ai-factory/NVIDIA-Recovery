@@ -10,4 +10,4 @@ export const dagDependencyReasonCodeEnum = {
   PARENT_TERMINATED: 'PARENT_TERMINATED',
 } as const;
 
-export type DagDependencyReasonCodeEnumKey = (typeof dagDependencyReasonCodeEnum)[keyof typeof dagDependencyReasonCodeEnum];
+export type DagDependencyReasonCodeEnumKey = (typeof dagDependencyReasonCodeEnum)[keyof typeof dagDependencyReasonCodeEnum]

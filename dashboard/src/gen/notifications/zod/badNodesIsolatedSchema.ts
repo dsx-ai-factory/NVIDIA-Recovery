@@ -5,6 +5,7 @@
 import * as z from 'zod'
 
 /**
+ * BadNodesIsolated
  * Advice to exclude nodes from a job attempt has been issued.
  * Examples:
  *     >>> message = BadNodesIsolated(
@@ -23,11 +24,32 @@ import * as z from 'zod'
  *     >>> assert_equal(message.render_title(), expected_title)
  */
 export const badNodesIsolatedSchema = z.object({
+  /**
+   * Template Id
+   */
   template_id: z.enum(['/templates/BadNodesIsolated']).optional().default('/templates/BadNodesIsolated'),
+  /**
+   * Job Id
+   */
   job_id: z.string(),
+  /**
+   * Job Attempt Index
+   */
   job_attempt_index: z.int(),
+  /**
+   * Job Name
+   */
   job_name: z.string(),
+  /**
+   * Bad Nodes
+   */
   bad_nodes: z.record(z.string(), z.array(z.string())),
+  /**
+   * Non Isolated Nodes
+   */
   non_isolated_nodes: z.record(z.string(), z.array(z.string())),
+  /**
+   * User
+   */
   user: z.string(),
-}).describe('Advice to exclude nodes from a job attempt has been issued.\n\nExamples:\n    >>> message = BadNodesIsolated(\n    ...     job_id="456",\n    ...     job_attempt_index=7,\n    ...     job_name="some-job",\n    ...     bad_nodes={"aaa": ["a1", "a2"], "bbb": ["b1"]},\n    ...     non_isolated_nodes={"ccc": ["c1"], "ddd": ["d1", "d2"]},\n    ...     user="some-user",\n    ... )\n    >>> expected_message = \'\'\'\\\n    ... Advice to exclude nodes {\'aaa\': [\'a1\', \'a2\'], \'bbb\': [\'b1\']} from job 456(7) (job name: some-job) issued.\n    ... \'\'\'\n    >>> assert_equal(message.render_message(), expected_message)\n\n    >>> expected_title = "Advice to isolate nodes for job 456 issued"\n    >>> assert_equal(message.render_title(), expected_title)')
+})

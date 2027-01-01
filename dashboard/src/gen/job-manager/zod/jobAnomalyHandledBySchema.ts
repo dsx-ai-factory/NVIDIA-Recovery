@@ -4,4 +4,7 @@
 
 import * as z from 'zod'
 
+/**
+ * JobAnomalyHandledBy
+ */
 export const jobAnomalyHandledBySchema = z.enum(['HEIMDALL', 'UNHANDLED'])

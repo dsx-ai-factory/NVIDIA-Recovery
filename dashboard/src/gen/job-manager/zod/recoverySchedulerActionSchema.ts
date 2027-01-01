@@ -4,4 +4,7 @@
 
 import * as z from 'zod'
 
+/**
+ * RecoverySchedulerAction
+ */
 export const recoverySchedulerActionSchema = z.enum(['slurm.requeue_hold', 'slurm.update_constraints', 'slurm.release', 'slurm.cancel'])

@@ -6,7 +6,16 @@ import * as z from 'zod'
 import { v1ApiKeyAuthorizationsSchema } from './v1ApiKeyAuthorizationsSchema'
 
 export const v1CreateApiKeyRequestSchema = z.object({
-  description: z.string().optional().describe('Legacy key description input ignored by the disabled compatibility endpoint.'),
-  expiresAt: z.iso.datetime().optional().describe('Legacy expiration input ignored by the disabled compatibility endpoint.'),
-  authorizations: v1ApiKeyAuthorizationsSchema.optional().describe('Legacy authorization input ignored by the disabled compatibility endpoint.'),
+  /**
+   * Legacy key description input ignored by the disabled compatibility endpoint.
+   */
+  description: z.string().optional(),
+  /**
+   * Legacy expiration input ignored by the disabled compatibility endpoint.
+   */
+  expiresAt: z.iso.datetime().optional(),
+  /**
+   * Legacy authorization input ignored by the disabled compatibility endpoint.
+   */
+  authorizations: v1ApiKeyAuthorizationsSchema.optional(),
 })

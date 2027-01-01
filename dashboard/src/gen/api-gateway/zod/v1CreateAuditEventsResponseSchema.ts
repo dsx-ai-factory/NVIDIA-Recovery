@@ -9,5 +9,8 @@ import { v1AuditEventPartialSuccessSchema } from './v1AuditEventPartialSuccessSc
  * CreateAuditEventsResponse reports full or partial batch acceptance.
  */
 export const v1CreateAuditEventsResponseSchema = z.object({
-  partialSuccess: v1AuditEventPartialSuccessSchema.optional().describe('Present only when the downstream audit service rejected some events.'),
-}).describe('CreateAuditEventsResponse reports full or partial batch acceptance.')
+  /**
+   * Present only when the downstream audit service rejected some events.
+   */
+  partialSuccess: v1AuditEventPartialSuccessSchema.optional(),
+})

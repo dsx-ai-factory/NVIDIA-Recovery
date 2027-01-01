@@ -7,4 +7,4 @@ export const auditEventHumanSummaryGranularityClass = {
   '11': 11,
 } as const;
 
-export type AuditEventHumanSummaryGranularityClassKey = (typeof auditEventHumanSummaryGranularityClass)[keyof typeof auditEventHumanSummaryGranularityClass];
+export type AuditEventHumanSummaryGranularityClassKey = (typeof auditEventHumanSummaryGranularityClass)[keyof typeof auditEventHumanSummaryGranularityClass]

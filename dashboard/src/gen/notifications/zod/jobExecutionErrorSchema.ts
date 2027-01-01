@@ -5,10 +5,20 @@
 import * as z from 'zod'
 
 /**
+ * JobExecutionError
  * A representation of a job execution error.
  */
 export const jobExecutionErrorSchema = z.object({
+  /**
+   * Template Id
+   */
   template_id: z.enum(['/partials/JobExecutionError']).optional().default('/partials/JobExecutionError'),
+  /**
+   * Error Message
+   */
   error_message: z.union([z.string(), z.null().nullable()]).optional(),
+  /**
+   * Error Signature
+   */
   error_signature: z.union([z.string(), z.null().nullable()]).optional(),
-}).describe('A representation of a job execution error.')
+})

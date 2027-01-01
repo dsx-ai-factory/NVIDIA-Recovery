@@ -4,10 +4,28 @@
 
 import * as z from 'zod'
 
+/**
+ * ValidationError
+ */
 export const validationErrorSchema = z.object({
+  /**
+   * Location
+   */
   loc: z.array(z.union([z.string(), z.int()])),
+  /**
+   * Message
+   */
   msg: z.string(),
+  /**
+   * Error Type
+   */
   type: z.string(),
+  /**
+   * Input
+   */
   input: z.unknown().optional(),
+  /**
+   * Context
+   */
   ctx: z.object({}).optional(),
 })

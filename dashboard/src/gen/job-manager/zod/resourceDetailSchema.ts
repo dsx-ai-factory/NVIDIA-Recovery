@@ -5,11 +5,19 @@
 import * as z from 'zod'
 
 /**
+ * ResourceDetail
  * Represents details about a specific resource involved in a remediation action.
  * This model is compatible with the NVIDIA Recovery Advice CRD and matches the Go client schema.
+ * @example {"resourceId":"resourceId","details":"details","resourceType":"resourceType"}
  */
 export const resourceDetailSchema = z.object({
+  /**
+   * Resourcetype
+   */
   resourceType: z.string(),
+  /**
+   * Resourceid
+   */
   resourceId: z.string(),
   details: z.string().nullish(),
-}).describe('Represents details about a specific resource involved in a remediation action.\n\nThis model is compatible with the NVIDIA Recovery Advice CRD and matches the Go client schema.').meta({ examples: [{"resourceId":"resourceId","details":"details","resourceType":"resourceType"}] })
+})

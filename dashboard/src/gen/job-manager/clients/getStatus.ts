@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function getStatus<ThrowOnError extends boolean = true>(options: Options<GetStatusOptions, ThrowOnError> = {}): Unwrappable<RequestResult<GetStatusResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<GetStatusResponses, ThrowOnError>({ method: 'GET', url: '/status', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<GetStatusResponses, ThrowOnError>>(apiClient<GetStatusResponses, ThrowOnError>({ method: 'GET', url: '/status', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

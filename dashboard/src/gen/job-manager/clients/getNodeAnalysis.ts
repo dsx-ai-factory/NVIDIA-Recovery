@@ -47,5 +47,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function getNodeAnalysis<ThrowOnError extends boolean = true>(options: Options<GetNodeAnalysisOptions, ThrowOnError>): Unwrappable<RequestResult<GetNodeAnalysisResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<GetNodeAnalysisResponses, ThrowOnError>({ method: 'GET', url: '/jobs/node-analysis', ...config, styles: { ...config.styles, query: { expr: { style: 'form', explode: true }, group_by: { style: 'form', explode: true }, ...config.styles?.query } }, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<GetNodeAnalysisResponses, ThrowOnError>>(apiClient<GetNodeAnalysisResponses, ThrowOnError>({ method: 'GET', url: '/jobs/node-analysis', ...config, styles: { ...config.styles, query: { expr: { style: 'form', explode: true }, group_by: { style: 'form', explode: true }, ...config.styles?.query } }, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

@@ -8,12 +8,9 @@ import type { Target } from './Target'
 /**
  * @description A single DAG dependency step that describes a dependency that must meet a trigger condition
  * before the current job can run.
- *
  * Attributes:
  *     target (JobReference): The dependency job, identified by name or id.
  *     trigger (DagTriggerConditionEnum): The condition that triggers this step. Defaults to COMPLETED.
- * @example {"trigger":"completed","target":{"name":"name","type":"name"}}
- * @type object
  */
 export interface DagDependencyStep {
   target: Target;
@@ -21,7 +18,6 @@ export interface DagDependencyStep {
    * @description The condition under which a DAG step should be triggered.
    *
    * COMPLETED: Trigger when the current job finishes successfully (Slurm COMPLETED state).
-   * @type string | undefined
    */
   trigger?: DagTriggerConditionEnumKey;
 }

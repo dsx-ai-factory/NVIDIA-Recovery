@@ -5,6 +5,12 @@
 import * as z from 'zod'
 import { validationErrorSchema } from './validationErrorSchema'
 
+/**
+ * HTTPValidationError
+ */
 export const HTTPValidationErrorSchema = z.object({
+  /**
+   * Detail
+   */
   detail: z.array(validationErrorSchema).optional(),
 })

@@ -10,4 +10,4 @@ export const v1RecoverySchedulerActionOutcome = {
   RECOVERY_SCHEDULER_ACTION_OUTCOME_ALREADY_SATISFIED: 'RECOVERY_SCHEDULER_ACTION_OUTCOME_ALREADY_SATISFIED',
 } as const;
 
-export type V1RecoverySchedulerActionOutcomeKey = (typeof v1RecoverySchedulerActionOutcome)[keyof typeof v1RecoverySchedulerActionOutcome];
+export type V1RecoverySchedulerActionOutcomeKey = (typeof v1RecoverySchedulerActionOutcome)[keyof typeof v1RecoverySchedulerActionOutcome]

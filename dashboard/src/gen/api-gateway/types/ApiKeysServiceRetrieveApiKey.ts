@@ -8,16 +8,15 @@ import type { V1RetrieveApiKeyResponse } from './V1RetrieveApiKeyResponse'
 export interface ApiKeysServiceRetrieveApiKeyPath {
   /**
    * @description Legacy key ID path parameter retained for compatibility.
-   * @type string
    */
   keyId: string;
 }
 
-export type ApiKeysServiceRetrieveApiKeyStatus200 = V1RetrieveApiKeyResponse;
+export type ApiKeysServiceRetrieveApiKeyStatus200 = V1RetrieveApiKeyResponse
 
-export type ApiKeysServiceRetrieveApiKeyStatus500 = unknown;
+export type ApiKeysServiceRetrieveApiKeyStatus500 = unknown
 
-export type ApiKeysServiceRetrieveApiKeyStatusDefault = RpcStatus;
+export type ApiKeysServiceRetrieveApiKeyStatusDefault = RpcStatus
 
 export interface ApiKeysServiceRetrieveApiKeyOptions {
   body?: never;
@@ -35,4 +34,4 @@ export interface ApiKeysServiceRetrieveApiKeyResponses {
 /**
  * @description Union of all possible responses
  */
-export type ApiKeysServiceRetrieveApiKeyResponse = ApiKeysServiceRetrieveApiKeyStatus200;
+export type ApiKeysServiceRetrieveApiKeyResponse = ApiKeysServiceRetrieveApiKeyStatus200

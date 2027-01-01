@@ -7,4 +7,4 @@ export const jobDagDependencyTriggerCondition = {
   TRIGGER_CONDITION_COMPLETED: 'TRIGGER_CONDITION_COMPLETED',
 } as const;
 
-export type JobDagDependencyTriggerConditionKey = (typeof jobDagDependencyTriggerCondition)[keyof typeof jobDagDependencyTriggerCondition];
+export type JobDagDependencyTriggerConditionKey = (typeof jobDagDependencyTriggerCondition)[keyof typeof jobDagDependencyTriggerCondition]

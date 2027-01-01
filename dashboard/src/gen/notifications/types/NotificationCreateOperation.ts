@@ -8,17 +8,15 @@ import type { NotificationPublic } from './NotificationPublic'
 
 /**
  * @description A fully formed notification object.
- * @type object
  */
-export type NotificationCreateStatus201 = NotificationPublic;
+export type NotificationCreateStatus201 = NotificationPublic
 
-export type NotificationCreateStatus422 = HTTPValidationError;
+export type NotificationCreateStatus422 = HTTPValidationError
 
 /**
  * @description Payload for creating a schema.
- * @type object
  */
-export type NotificationCreateBody = NotificationCreate;
+export type NotificationCreateBody = NotificationCreate
 
 export interface NotificationCreateOptions {
   body: NotificationCreateBody;
@@ -35,4 +33,4 @@ export interface NotificationCreateResponses {
 /**
  * @description Union of all possible responses
  */
-export type NotificationCreateResponse = NotificationCreateStatus201;
+export type NotificationCreateResponse = NotificationCreateStatus201

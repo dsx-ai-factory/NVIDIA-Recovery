@@ -4,12 +4,10 @@
 
 /**
  * @description A representation of a node attribution event.
- * @type object
  */
 export interface NodeEvent {
   /**
    * @default '/partials/NodeEvent'
-   * @type string | undefined
    */
   template_id?: '/partials/NodeEvent';
   node: string;

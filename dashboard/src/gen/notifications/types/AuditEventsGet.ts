@@ -10,62 +10,59 @@ export interface AuditEventsGetQuery {
   /**
    * @description Audit event level to match exactly.
    */
-  event_level?: AuditEventLevelKey | (null | null);
+  event_level?: AuditEventLevelKey | null;
   /**
    * @description Producer service to match.
    */
-  event_producer?: string | (null | null);
+  event_producer?: string | null;
   /**
    * @description Event type to match exactly.
    */
-  event_type?: string | (null | null);
+  event_type?: string | null;
   /**
    * @description Minimum Unix-microsecond event timestamp, inclusive.
    */
-  min_event_produced_at?: number | (null | null);
+  min_event_produced_at?: number | null;
   /**
    * @description Maximum Unix-microsecond event timestamp, inclusive.
    */
-  max_event_produced_at?: number | (null | null);
+  max_event_produced_at?: number | null;
   /**
    * @description Maximum number of events to return.
    * @minimum 1
    * @maximum 100
    * @default 100
-   * @type integer | undefined
    */
   limit?: number;
   /**
    * @description Producer time order: asc or desc.
    * @default 'event_produced_at:desc'
-   * @type string | undefined
    */
   sort_by?: string;
   /**
    * @description Opaque cursor returned for an adjacent page.
    */
-  cursor?: string | (null | null);
+  cursor?: string | null;
   /**
    * @description NVIDIA Recovery job ID; exclusive with job_id.
    */
-  heimdall_job_id?: string | (null | null);
+  heimdall_job_id?: string | null;
   /**
    * @description Scheduler job ID; omit attempt_index for all attempts.
    */
-  job_id?: string | (null | null);
+  job_id?: string | null;
   /**
    * @description Scheduler job attempt; requires job_id.
    */
-  attempt_index?: number | (null | null);
+  attempt_index?: number | null;
 }
 
 /**
  * @description One page of audit events.
- * @type object
  */
-export type AuditEventsGetStatus200 = AuditEventPage;
+export type AuditEventsGetStatus200 = AuditEventPage
 
-export type AuditEventsGetStatus422 = HTTPValidationError;
+export type AuditEventsGetStatus422 = HTTPValidationError
 
 export interface AuditEventsGetOptions {
   body?: never;
@@ -82,4 +79,4 @@ export interface AuditEventsGetResponses {
 /**
  * @description Union of all possible responses
  */
-export type AuditEventsGetResponse = AuditEventsGetStatus200;
+export type AuditEventsGetResponse = AuditEventsGetStatus200

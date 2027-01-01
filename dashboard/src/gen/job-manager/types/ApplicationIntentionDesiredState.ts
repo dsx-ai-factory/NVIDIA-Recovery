@@ -6,4 +6,4 @@ export const applicationIntentionDesiredState = {
   CANCELLED: 'CANCELLED',
 } as const;
 
-export type ApplicationIntentionDesiredStateKey = (typeof applicationIntentionDesiredState)[keyof typeof applicationIntentionDesiredState];
+export type ApplicationIntentionDesiredStateKey = (typeof applicationIntentionDesiredState)[keyof typeof applicationIntentionDesiredState]

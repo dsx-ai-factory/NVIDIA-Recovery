@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function heimdallServiceRecordRecoveryMilestone<ThrowOnError extends boolean = true>(options: Options<HeimdallServiceRecordRecoveryMilestoneOptions, ThrowOnError>): Unwrappable<RequestResult<HeimdallServiceRecordRecoveryMilestoneResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<HeimdallServiceRecordRecoveryMilestoneResponses, ThrowOnError>({ method: 'POST', url: '/v1/recovery/milestones', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<HeimdallServiceRecordRecoveryMilestoneResponses, ThrowOnError>>(apiClient<HeimdallServiceRecordRecoveryMilestoneResponses, ThrowOnError>({ method: 'POST', url: '/v1/recovery/milestones', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

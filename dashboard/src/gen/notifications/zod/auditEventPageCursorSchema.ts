@@ -5,9 +5,18 @@
 import * as z from 'zod'
 
 /**
+ * AuditEventPageCursor
  * Opaque cursors for navigating between audit event pages.
  */
 export const auditEventPageCursorSchema = z.object({
-  prev_cursor: z.string().describe('Cursor for the previous page; empty on the first page.'),
-  next_cursor: z.string().describe('Cursor for the next page, or an empty string at the end.'),
-}).describe('Opaque cursors for navigating between audit event pages.')
+  /**
+   * Prev Cursor
+   * Cursor for the previous page; empty on the first page.
+   */
+  prev_cursor: z.string(),
+  /**
+   * Next Cursor
+   * Cursor for the next page, or an empty string at the end.
+   */
+  next_cursor: z.string(),
+})

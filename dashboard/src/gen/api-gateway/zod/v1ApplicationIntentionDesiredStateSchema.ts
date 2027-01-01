@@ -8,4 +8,4 @@ import * as z from 'zod'
  * State requested directly by the application for a scheduler job.
  *  - APPLICATION_INTENTION_DESIRED_STATE_CANCELLED: Stop recovery and cancel the current or next observed attempt.
  */
-export const v1ApplicationIntentionDesiredStateSchema = z.enum(['APPLICATION_INTENTION_DESIRED_STATE_UNSPECIFIED', 'APPLICATION_INTENTION_DESIRED_STATE_CANCELLED']).default('APPLICATION_INTENTION_DESIRED_STATE_UNSPECIFIED').describe('State requested directly by the application for a scheduler job.\n\n - APPLICATION_INTENTION_DESIRED_STATE_CANCELLED: Stop recovery and cancel the current or next observed attempt.')
+export const v1ApplicationIntentionDesiredStateSchema = z.enum(['APPLICATION_INTENTION_DESIRED_STATE_UNSPECIFIED', 'APPLICATION_INTENTION_DESIRED_STATE_CANCELLED']).default('APPLICATION_INTENTION_DESIRED_STATE_UNSPECIFIED')

@@ -7,42 +7,55 @@ import { HTTPValidationErrorSchema } from './HTTPValidationErrorSchema'
 import { itemsNotificationPublicSchema } from './itemsNotificationPublicSchema'
 
 /**
+ * Id
  * The id of the notification.
  */
-export const notificationsGetQueryIdSchema = z.union([z.string(), z.null().nullable()]).optional().describe('The id of the notification.')
+export const notificationsGetQueryIdSchema = z.union([z.string(), z.null().nullable()]).optional()
 
 /**
+ * Recipient
  * The recipient the notifications were sent to.
  */
-export const notificationsGetQueryRecipientSchema = z.union([z.string(), z.null().nullable()]).optional().describe('The recipient the notifications were sent to.')
+export const notificationsGetQueryRecipientSchema = z.union([z.string(), z.null().nullable()]).optional()
 
 /**
+ * Job Id
  * The job_id associated with the job.
  */
-export const notificationsGetQueryJobIdSchema = z.union([z.string(), z.null().nullable()]).optional().describe('The job_id associated with the job.')
+export const notificationsGetQueryJobIdSchema = z.union([z.string(), z.null().nullable()]).optional()
 
 /**
+ * Limit
  * The maximum number of records to return.
  */
-export const notificationsGetQueryLimitSchema = z.int().optional().default(50).describe('The maximum number of records to return.')
+export const notificationsGetQueryLimitSchema = z.int().optional().default(50)
 
 /**
+ * Offset
  * The offset to start the records from.
  */
-export const notificationsGetQueryOffsetSchema = z.int().optional().default(0).describe('The offset to start the records from.')
+export const notificationsGetQueryOffsetSchema = z.int().optional().default(0)
 
 /**
+ * Created After
  * Only show notifications created after this time.
  */
-export const notificationsGetQueryCreatedAfterSchema = z.union([z.iso.datetime(), z.null().nullable()]).optional().describe('Only show notifications created after this time.')
+export const notificationsGetQueryCreatedAfterSchema = z.union([z.iso.datetime(), z.null().nullable()]).optional()
 
 /**
+ * Created Before
  * Only show notifications created before this time.
  */
-export const notificationsGetQueryCreatedBeforeSchema = z.union([z.iso.datetime(), z.null().nullable()]).optional().describe('Only show notifications created before this time.')
+export const notificationsGetQueryCreatedBeforeSchema = z.union([z.iso.datetime(), z.null().nullable()]).optional()
 
+/**
+ * Items[NotificationPublic]
+ */
 export const notificationsGetStatus200Schema = itemsNotificationPublicSchema
 
+/**
+ * HTTPValidationError
+ */
 export const notificationsGetStatus422Schema = HTTPValidationErrorSchema
 
 export const notificationsGetResponseSchema = notificationsGetStatus200Schema

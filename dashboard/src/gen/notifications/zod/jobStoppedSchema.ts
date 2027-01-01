@@ -5,6 +5,7 @@
 import * as z from 'zod'
 
 /**
+ * JobStopped
  * Advice to stop a job attempt has been issued.
  * Examples:
  *     >>> message = JobStopped(
@@ -38,11 +39,32 @@ import * as z from 'zod'
  *     >>> assert_equal(message.render_message(), expected_message)
  */
 export const jobStoppedSchema = z.object({
+  /**
+   * Template Id
+   */
   template_id: z.enum(['/templates/JobStopped']).optional().default('/templates/JobStopped'),
+  /**
+   * Job Id
+   */
   job_id: z.string(),
+  /**
+   * Job Attempt Index
+   */
   job_attempt_index: z.int(),
+  /**
+   * Job Name
+   */
   job_name: z.string(),
+  /**
+   * Event Type
+   */
   event_type: z.string(),
+  /**
+   * Event Body
+   */
   event_body: z.union([z.string(), z.null().nullable()]).optional(),
+  /**
+   * User
+   */
   user: z.string(),
-}).describe('Advice to stop a job attempt has been issued.\n\nExamples:\n    >>> message = JobStopped(\n    ...     job_id="456",\n    ...     job_attempt_index=7,\n    ...     job_name="some-job",\n    ...     event_type="SILLY",\n    ...     event_body="this is the event body",\n    ...     user="some-user",\n    ... )\n    >>> expected_message = \'\'\'\\\n    ... Advice to stop job 456(7) (job name: some-job) issued.\n    ... Reason: `SILLY`.\n    ... Log: `this is the event body`.\n    ... \'\'\'\n    >>> assert_equal(message.render_message(), expected_message)\n\n    >>> expected_title = "Advice to stop job 456 issued"\n    >>> assert_equal(message.render_title(), expected_title)\n\n    The `event_body` is optional:\n\n    >>> message = JobStopped(\n    ...     job_id="456",\n    ...     job_attempt_index=7,\n    ...     job_name="some-job",\n    ...     event_type="SILLY",\n    ...     user="some-user",\n    ... )\n    >>> expected_message = \'\'\'\\\n    ... Advice to stop job 456(7) (job name: some-job) issued.\n    ... Reason: `SILLY`.\n    ... \'\'\'\n    >>> assert_equal(message.render_message(), expected_message)')
+})

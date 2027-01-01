@@ -14,4 +14,7 @@ export const heimdallServiceCreateApplicationIntentionResponseSchema = heimdallS
 
 export const heimdallServiceCreateApplicationIntentionErrorSchema = heimdallServiceCreateApplicationIntentionStatusDefaultSchema
 
-export const heimdallServiceCreateApplicationIntentionBodySchema = v1CreateApplicationIntentionRequestSchema.describe('CreateApplicationIntentionRequest records an application-owned job decision.')
+/**
+ * CreateApplicationIntentionRequest records an application-owned job decision.
+ */
+export const heimdallServiceCreateApplicationIntentionBodySchema = v1CreateApplicationIntentionRequestSchema

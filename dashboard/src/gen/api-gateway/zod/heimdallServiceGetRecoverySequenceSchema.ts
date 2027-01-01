@@ -9,22 +9,22 @@ import { v1GetRecoverySequenceResponseSchema } from './v1GetRecoverySequenceResp
 /**
  * Scheduler system name, for example "slurm".
  */
-export const heimdallServiceGetRecoverySequenceQuerySchedulerSystemSchema = z.string().describe('Scheduler system name, for example "slurm".')
+export const heimdallServiceGetRecoverySequenceQuerySchedulerSystemSchema = z.string()
 
 /**
  * Deployment or cluster scope that disambiguates scheduler job identifiers.
  */
-export const heimdallServiceGetRecoverySequenceQuerySchedulerScopeSchema = z.string().describe('Deployment or cluster scope that disambiguates scheduler job identifiers.')
+export const heimdallServiceGetRecoverySequenceQuerySchedulerScopeSchema = z.string()
 
 /**
  * Scheduler-specific job identifier.
  */
-export const heimdallServiceGetRecoverySequenceQueryJobIdSchema = z.string().describe('Scheduler-specific job identifier.')
+export const heimdallServiceGetRecoverySequenceQueryJobIdSchema = z.string()
 
 /**
  * Zero-based attempt index on which recovery was triggered.
  */
-export const heimdallServiceGetRecoverySequenceQuerySourceAttemptIndexSchema = z.int32().describe('Zero-based attempt index on which recovery was triggered.')
+export const heimdallServiceGetRecoverySequenceQuerySourceAttemptIndexSchema = z.int32()
 
 /**
  * Scheduler-neutral recovery operation.
@@ -33,9 +33,12 @@ export const heimdallServiceGetRecoverySequenceQuerySourceAttemptIndexSchema = z
  *  - RECOVERY_OPERATION_TERMINATE: Terminate the source attempt.
  *  - RECOVERY_OPERATION_DAG_RELEASE: Release a held job after its DAG dependencies are satisfied.
  */
-export const heimdallServiceGetRecoverySequenceQueryOperationSchema = z.enum(['RECOVERY_OPERATION_UNSPECIFIED', 'RECOVERY_OPERATION_RESTART', 'RECOVERY_OPERATION_TERMINATE', 'RECOVERY_OPERATION_DAG_RELEASE']).default('RECOVERY_OPERATION_UNSPECIFIED').describe('Scheduler-neutral recovery operation.\n\n - RECOVERY_OPERATION_UNSPECIFIED: No recovery operation was specified.\n - RECOVERY_OPERATION_RESTART: Restart the failed source attempt.\n - RECOVERY_OPERATION_TERMINATE: Terminate the source attempt.\n - RECOVERY_OPERATION_DAG_RELEASE: Release a held job after its DAG dependencies are satisfied.')
+export const heimdallServiceGetRecoverySequenceQueryOperationSchema = z.enum(['RECOVERY_OPERATION_UNSPECIFIED', 'RECOVERY_OPERATION_RESTART', 'RECOVERY_OPERATION_TERMINATE', 'RECOVERY_OPERATION_DAG_RELEASE']).default('RECOVERY_OPERATION_UNSPECIFIED')
 
-export const heimdallServiceGetRecoverySequenceStatus200Schema = v1GetRecoverySequenceResponseSchema.describe('GetRecoverySequenceResponse returns the sequence\'s canonical context.')
+/**
+ * GetRecoverySequenceResponse returns the sequence's canonical context.
+ */
+export const heimdallServiceGetRecoverySequenceStatus200Schema = v1GetRecoverySequenceResponseSchema
 
 export const heimdallServiceGetRecoverySequenceStatusDefaultSchema = rpcStatusSchema
 

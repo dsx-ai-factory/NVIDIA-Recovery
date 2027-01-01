@@ -8,62 +8,80 @@ import { auditEventLevelSchema } from './auditEventLevelSchema'
 import { auditEventPageSchema } from './auditEventPageSchema'
 
 /**
+ * Event Level
  * Audit event level to match exactly.
  */
-export const auditEventsGetQueryEventLevelSchema = z.union([auditEventLevelSchema, z.null().nullable()]).optional().describe('Audit event level to match exactly.')
+export const auditEventsGetQueryEventLevelSchema = z.union([auditEventLevelSchema, z.null().nullable()]).optional()
 
 /**
+ * Event Producer
  * Producer service to match.
  */
-export const auditEventsGetQueryEventProducerSchema = z.union([z.string(), z.null().nullable()]).optional().describe('Producer service to match.')
+export const auditEventsGetQueryEventProducerSchema = z.union([z.string(), z.null().nullable()]).optional()
 
 /**
+ * Event Type
  * Event type to match exactly.
  */
-export const auditEventsGetQueryEventTypeSchema = z.union([z.string(), z.null().nullable()]).optional().describe('Event type to match exactly.')
+export const auditEventsGetQueryEventTypeSchema = z.union([z.string(), z.null().nullable()]).optional()
 
 /**
+ * Min Event Produced At
  * Minimum Unix-microsecond event timestamp, inclusive.
  */
-export const auditEventsGetQueryMinEventProducedAtSchema = z.union([z.int(), z.null().nullable()]).optional().describe('Minimum Unix-microsecond event timestamp, inclusive.')
+export const auditEventsGetQueryMinEventProducedAtSchema = z.union([z.int(), z.null().nullable()]).optional()
 
 /**
+ * Max Event Produced At
  * Maximum Unix-microsecond event timestamp, inclusive.
  */
-export const auditEventsGetQueryMaxEventProducedAtSchema = z.union([z.int(), z.null().nullable()]).optional().describe('Maximum Unix-microsecond event timestamp, inclusive.')
+export const auditEventsGetQueryMaxEventProducedAtSchema = z.union([z.int(), z.null().nullable()]).optional()
 
 /**
+ * Limit
  * Maximum number of events to return.
  */
-export const auditEventsGetQueryLimitSchema = z.int().min(1).max(100).optional().default(100).describe('Maximum number of events to return.')
+export const auditEventsGetQueryLimitSchema = z.int().min(1).max(100).optional().default(100)
 
 /**
+ * Sort By
  * Producer time order: asc or desc.
  */
-export const auditEventsGetQuerySortBySchema = z.string().optional().default('event_produced_at:desc').describe('Producer time order: asc or desc.')
+export const auditEventsGetQuerySortBySchema = z.string().optional().default('event_produced_at:desc')
 
 /**
+ * Cursor
  * Opaque cursor returned for an adjacent page.
  */
-export const auditEventsGetQueryCursorSchema = z.union([z.string(), z.null().nullable()]).optional().describe('Opaque cursor returned for an adjacent page.')
+export const auditEventsGetQueryCursorSchema = z.union([z.string(), z.null().nullable()]).optional()
 
 /**
+ * Heimdall Job Id
  * NVIDIA Recovery job ID; exclusive with job_id.
  */
-export const auditEventsGetQueryHeimdallJobIdSchema = z.union([z.string(), z.null().nullable()]).optional().describe('NVIDIA Recovery job ID; exclusive with job_id.')
+export const auditEventsGetQueryHeimdallJobIdSchema = z.union([z.string(), z.null().nullable()]).optional()
 
 /**
+ * Job Id
  * Scheduler job ID; omit attempt_index for all attempts.
  */
-export const auditEventsGetQueryJobIdSchema = z.union([z.string().min(1).regex(/\S/), z.null().nullable()]).optional().describe('Scheduler job ID; omit attempt_index for all attempts.')
+export const auditEventsGetQueryJobIdSchema = z.union([z.string().min(1).regex(/\S/), z.null().nullable()]).optional()
 
 /**
+ * Attempt Index
  * Scheduler job attempt; requires job_id.
  */
-export const auditEventsGetQueryAttemptIndexSchema = z.union([z.int().min(0), z.null().nullable()]).optional().describe('Scheduler job attempt; requires job_id.')
+export const auditEventsGetQueryAttemptIndexSchema = z.union([z.int().min(0), z.null().nullable()]).optional()
 
-export const auditEventsGetStatus200Schema = auditEventPageSchema.describe('One page of audit events.')
+/**
+ * AuditEventPage
+ * One page of audit events.
+ */
+export const auditEventsGetStatus200Schema = auditEventPageSchema
 
+/**
+ * HTTPValidationError
+ */
 export const auditEventsGetStatus422Schema = HTTPValidationErrorSchema
 
 export const auditEventsGetResponseSchema = auditEventsGetStatus200Schema

@@ -7,7 +7,6 @@ import type { V1ApplicationIntention } from './V1ApplicationIntention'
 export interface V1CreateApplicationIntentionResponse {
   /**
    * @description Durable application request accepted by Job Manager.
-   * @type object | undefined
    */
   applicationIntention?: V1ApplicationIntention;
 }

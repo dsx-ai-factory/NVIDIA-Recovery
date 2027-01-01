@@ -9,40 +9,38 @@ export interface NotificationsGetQuery {
   /**
    * @description The id of the notification.
    */
-  id?: string | (null | null);
+  id?: string | null;
   /**
    * @description The recipient the notifications were sent to.
    */
-  recipient?: string | (null | null);
+  recipient?: string | null;
   /**
    * @description The job_id associated with the job.
    */
-  job_id?: string | (null | null);
+  job_id?: string | null;
   /**
    * @description The maximum number of records to return.
    * @default 50
-   * @type integer | undefined
    */
   limit?: number;
   /**
    * @description The offset to start the records from.
    * @default 0
-   * @type integer | undefined
    */
   offset?: number;
   /**
    * @description Only show notifications created after this time.
    */
-  created_after?: string | (null | null);
+  created_after?: string | null;
   /**
    * @description Only show notifications created before this time.
    */
-  created_before?: string | (null | null);
+  created_before?: string | null;
 }
 
-export type NotificationsGetStatus200 = ItemsNotificationPublic;
+export type NotificationsGetStatus200 = ItemsNotificationPublic
 
-export type NotificationsGetStatus422 = HTTPValidationError;
+export type NotificationsGetStatus422 = HTTPValidationError
 
 export interface NotificationsGetOptions {
   body?: never;
@@ -59,4 +57,4 @@ export interface NotificationsGetResponses {
 /**
  * @description Union of all possible responses
  */
-export type NotificationsGetResponse = NotificationsGetStatus200;
+export type NotificationsGetResponse = NotificationsGetStatus200

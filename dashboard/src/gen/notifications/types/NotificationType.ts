@@ -9,4 +9,4 @@ export const notificationType = {
   warning: 'warning',
 } as const;
 
-export type NotificationTypeKey = (typeof notificationType)[keyof typeof notificationType];
+export type NotificationTypeKey = (typeof notificationType)[keyof typeof notificationType]

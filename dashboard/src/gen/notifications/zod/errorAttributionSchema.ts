@@ -8,11 +8,25 @@ import { jobExecutionErrorSchema } from './jobExecutionErrorSchema'
 import { nodeEventSchema } from './nodeEventSchema'
 
 /**
+ * ErrorAttribution
  * A representation of an error attribution that's made of a JobExecutionError and a list of NodeEvent and GlobalEvent.
  */
 export const errorAttributionSchema = z.object({
+  /**
+   * Template Id
+   */
   template_id: z.enum(['/partials/ErrorAttribution']).optional().default('/partials/ErrorAttribution'),
-  job_execution_error: jobExecutionErrorSchema.describe('A representation of a job execution error.'),
+  /**
+   * JobExecutionError
+   * A representation of a job execution error.
+   */
+  job_execution_error: jobExecutionErrorSchema,
+  /**
+   * Node Events
+   */
   node_events: z.array(nodeEventSchema),
+  /**
+   * Global Events
+   */
   global_events: z.union([z.array(globalEventSchema), z.null().nullable()]).optional().default([]),
-}).describe('A representation of an error attribution that\'s made of a JobExecutionError and a list of NodeEvent and GlobalEvent.')
+})

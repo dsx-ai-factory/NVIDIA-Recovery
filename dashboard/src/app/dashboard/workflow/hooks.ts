@@ -5,7 +5,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { DEFAULT_AUTO_REFRESH_INTERVAL } from "~/const/statics";
-import type { GetWorkflowsWorkflowIdMatchKey } from "~/gen/job-manager/types";
+import type { GetWorkflowsWorkflowIdMatchEnumKey } from "~/gen/job-manager/types";
 import { useUserPreferences } from "~/provider/userPreferencesProvider";
 import {
   fetchDagDependencies,
@@ -24,7 +24,7 @@ export function useGetWorkflows({
   pageSize = 10,
 }: {
   workflowId?: string;
-  workflowIdMatch?: GetWorkflowsWorkflowIdMatchKey;
+  workflowIdMatch?: GetWorkflowsWorkflowIdMatchEnumKey;
   pageIndex?: number;
   pageSize?: number;
 }) {

@@ -4,9 +4,24 @@
 
 import * as z from 'zod'
 
+/**
+ * NotificationTypePreferences
+ */
 export const notificationTypePreferencesSchema = z.object({
+  /**
+   * Optional
+   */
   optional: z.boolean().optional().default(false),
+  /**
+   * Info
+   */
   info: z.boolean().optional().default(true),
+  /**
+   * Performance Alert
+   */
   performance_alert: z.boolean().optional().default(true),
+  /**
+   * Warning
+   */
   warning: z.boolean().optional().default(true),
 })

@@ -8,17 +8,15 @@ import type { V1CreateAuditEventsResponse } from './V1CreateAuditEventsResponse'
 
 /**
  * @description CreateAuditEventsResponse reports full or partial batch acceptance.
- * @type object
  */
-export type AuditServiceCreateAuditEventsStatus200 = V1CreateAuditEventsResponse;
+export type AuditServiceCreateAuditEventsStatus200 = V1CreateAuditEventsResponse
 
-export type AuditServiceCreateAuditEventsStatusDefault = RpcStatus;
+export type AuditServiceCreateAuditEventsStatusDefault = RpcStatus
 
 /**
  * @description CreateAuditEventsRequest is a batch of producer audit events to ingest.
- * @type object
  */
-export type AuditServiceCreateAuditEventsBody = V1CreateAuditEventsRequest;
+export type AuditServiceCreateAuditEventsBody = V1CreateAuditEventsRequest
 
 export interface AuditServiceCreateAuditEventsOptions {
   body: AuditServiceCreateAuditEventsBody;
@@ -35,4 +33,4 @@ export interface AuditServiceCreateAuditEventsResponses {
 /**
  * @description Union of all possible responses
  */
-export type AuditServiceCreateAuditEventsResponse = AuditServiceCreateAuditEventsStatus200;
+export type AuditServiceCreateAuditEventsResponse = AuditServiceCreateAuditEventsStatus200

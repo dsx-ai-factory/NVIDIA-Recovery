@@ -13,7 +13,7 @@ import {
 import { Filter } from "@nvidia/react-gui-icons/icons";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import type { GetJobsJobNameMatchKey } from "~/gen/job-manager/types";
+import type { GetJobsJobNameMatchEnumKey } from "~/gen/job-manager/types";
 
 export function SearchBar({
   defaultValue,
@@ -21,7 +21,7 @@ export function SearchBar({
   paramName = "query",
 }: {
   defaultValue?: string;
-  defaultJobNameMatch: GetJobsJobNameMatchKey;
+  defaultJobNameMatch: GetJobsJobNameMatchEnumKey;
   paramName?: string;
 }) {
   const searchParams = useSearchParams();
@@ -30,7 +30,7 @@ export function SearchBar({
 
   const urlQuery = searchParams.get(paramName) ?? defaultValue ?? "";
   const urlJobNameMatch =
-    (searchParams.get("jobNameMatch") as GetJobsJobNameMatchKey | null) ??
+    (searchParams.get("jobNameMatch") as GetJobsJobNameMatchEnumKey | null) ??
     defaultJobNameMatch;
 
   const [val, setVal] = useState<string>(urlQuery);
@@ -41,9 +41,9 @@ export function SearchBar({
   }
 
   const [jobNameMatchFilter, setJobNameMatchFilter] =
-    useState<GetJobsJobNameMatchKey>(urlJobNameMatch);
+    useState<GetJobsJobNameMatchEnumKey>(urlJobNameMatch);
   const [trackedMatch, setTrackedMatch] =
-    useState<GetJobsJobNameMatchKey>(urlJobNameMatch);
+    useState<GetJobsJobNameMatchEnumKey>(urlJobNameMatch);
   if (urlJobNameMatch !== trackedMatch) {
     setTrackedMatch(urlJobNameMatch);
     setJobNameMatchFilter(urlJobNameMatch);
@@ -97,7 +97,7 @@ export function SearchBar({
                 ]}
                 value={jobNameMatchFilter}
                 onValueChange={(value) =>
-                  setJobNameMatchFilter(value as GetJobsJobNameMatchKey)
+                  setJobNameMatchFilter(value as GetJobsJobNameMatchEnumKey)
                 }
               />
             }

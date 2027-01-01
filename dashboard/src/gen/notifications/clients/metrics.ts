@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function metrics<ThrowOnError extends boolean = true>(options: Options<MetricsOptions, ThrowOnError> = {}): Unwrappable<RequestResult<MetricsResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<MetricsResponses, ThrowOnError>({ method: 'GET', url: '/metrics', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<MetricsResponses, ThrowOnError>>(apiClient<MetricsResponses, ThrowOnError>({ method: 'GET', url: '/metrics', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

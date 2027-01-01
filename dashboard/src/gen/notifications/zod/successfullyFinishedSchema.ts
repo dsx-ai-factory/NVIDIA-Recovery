@@ -5,6 +5,7 @@
 import * as z from 'zod'
 
 /**
+ * SuccessfullyFinished
  * The job successfully finished.
  * Examples:
  *     >>> message = SuccessfullyFinished(job_id="123", job_attempt_index=7, job_name="some-job")
@@ -14,8 +15,20 @@ import * as z from 'zod'
  *     >>> assert_equal(message.render_title(), expected_title)
  */
 export const successfullyFinishedSchema = z.object({
+  /**
+   * Template Id
+   */
   template_id: z.enum(['/templates/SuccessfullyFinished']).optional().default('/templates/SuccessfullyFinished'),
+  /**
+   * Job Id
+   */
   job_id: z.string(),
+  /**
+   * Job Attempt Index
+   */
   job_attempt_index: z.int(),
+  /**
+   * Job Name
+   */
   job_name: z.string(),
-}).describe('The job successfully finished.\n\nExamples:\n    >>> message = SuccessfullyFinished(job_id="123", job_attempt_index=7, job_name="some-job")\n    >>> expected_message = "Job 123(7) (some-job) finished."\n    >>> assert_equal(message.render_message(), expected_message)\n\n    >>> expected_title = "Job 123 finished successfully"\n    >>> assert_equal(message.render_title(), expected_title)')
+})

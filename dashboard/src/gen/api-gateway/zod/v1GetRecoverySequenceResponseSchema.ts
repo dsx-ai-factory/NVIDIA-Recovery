@@ -9,5 +9,8 @@ import { v1RecoveryContextSchema } from './v1RecoveryContextSchema'
  * GetRecoverySequenceResponse returns the sequence's canonical context.
  */
 export const v1GetRecoverySequenceResponseSchema = z.object({
-  recoveryContext: v1RecoveryContextSchema.describe('Canonical durable correlation context for this recovery operation.'),
-}).describe('GetRecoverySequenceResponse returns the sequence\'s canonical context.')
+  /**
+   * Canonical durable correlation context for this recovery operation.
+   */
+  recoveryContext: v1RecoveryContextSchema,
+})

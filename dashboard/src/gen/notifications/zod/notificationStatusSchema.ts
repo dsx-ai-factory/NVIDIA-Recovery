@@ -4,4 +4,7 @@
 
 import * as z from 'zod'
 
+/**
+ * NotificationStatus
+ */
 export const notificationStatusSchema = z.enum(['PENDING', 'SENT', 'FAILTOSEND', 'DISABLED'])

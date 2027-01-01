@@ -18,5 +18,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function getRequeueJob<ThrowOnError extends boolean = true>(options: Options<GetRequeueJobOptions, ThrowOnError> = {}): Unwrappable<RequestResult<GetRequeueJobResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<GetRequeueJobResponses, ThrowOnError>({ method: 'GET', url: '/config/requeue', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<GetRequeueJobResponses, ThrowOnError>>(apiClient<GetRequeueJobResponses, ThrowOnError>({ method: 'GET', url: '/config/requeue', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

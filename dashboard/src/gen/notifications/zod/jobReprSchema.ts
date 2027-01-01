@@ -5,13 +5,23 @@
 import * as z from 'zod'
 
 /**
+ * JobRepr
  * A representation of a job, including id and attempt index.
  * Examples:
  *     >>> JobRepr(job_id="456", job_attempt_index=7).render_message()
  *     '456(7)'
  */
 export const jobReprSchema = z.object({
+  /**
+   * Template Id
+   */
   template_id: z.enum(['/partials/JobRepr']).optional().default('/partials/JobRepr'),
+  /**
+   * Job Id
+   */
   job_id: z.string(),
+  /**
+   * Job Attempt Index
+   */
   job_attempt_index: z.int(),
-}).describe('A representation of a job, including id and attempt index.\n\nExamples:\n    >>> JobRepr(job_id="456", job_attempt_index=7).render_message()\n    \'456(7)\'')
+})

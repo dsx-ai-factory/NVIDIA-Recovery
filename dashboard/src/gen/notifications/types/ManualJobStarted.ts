@@ -6,7 +6,6 @@ import type { User } from './User'
 
 /**
  * @description A user has manually requeued a job via cockpit.
- *
  * Examples:
  *     >>> message = ManualJobStarted(
  *     ...     job_id="456",
@@ -19,15 +18,12 @@ import type { User } from './User'
  *     ... Job 456(7) (job name: some-job) has been `STARTED` manually via Cockpit by job-killer-guy.
  *     ... '''
  *     >>> assert_equal(message.render_message(), expected_message)
- *
  *     >>> expected_title = "Manually started job 456"
  *     >>> assert_equal(message.render_title(), expected_title)
- * @type object
  */
 export interface ManualJobStarted {
   /**
    * @default '/templates/ManualJobStarted'
-   * @type string | undefined
    */
   template_id?: '/templates/ManualJobStarted';
   job_id: string;
@@ -37,7 +33,6 @@ export interface ManualJobStarted {
    * @description A representation of a user.
    *
    * The default template just shows the user, but it can be overridden to show more interesting representations.
-   * @type object
    */
   triggerer: User;
   user: string;

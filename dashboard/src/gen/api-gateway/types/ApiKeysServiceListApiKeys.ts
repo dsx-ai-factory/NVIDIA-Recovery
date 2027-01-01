@@ -5,11 +5,11 @@
 import type { RpcStatus } from './RpcStatus'
 import type { V1ListApiKeysResponse } from './V1ListApiKeysResponse'
 
-export type ApiKeysServiceListApiKeysStatus200 = V1ListApiKeysResponse;
+export type ApiKeysServiceListApiKeysStatus200 = V1ListApiKeysResponse
 
-export type ApiKeysServiceListApiKeysStatus500 = unknown;
+export type ApiKeysServiceListApiKeysStatus500 = unknown
 
-export type ApiKeysServiceListApiKeysStatusDefault = RpcStatus;
+export type ApiKeysServiceListApiKeysStatusDefault = RpcStatus
 
 export interface ApiKeysServiceListApiKeysOptions {
   body?: never;
@@ -27,4 +27,4 @@ export interface ApiKeysServiceListApiKeysResponses {
 /**
  * @description Union of all possible responses
  */
-export type ApiKeysServiceListApiKeysResponse = ApiKeysServiceListApiKeysStatus200;
+export type ApiKeysServiceListApiKeysResponse = ApiKeysServiceListApiKeysStatus200

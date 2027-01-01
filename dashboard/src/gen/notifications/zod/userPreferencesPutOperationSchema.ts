@@ -7,19 +7,37 @@ import { HTTPValidationErrorSchema } from './HTTPValidationErrorSchema'
 import { userPreferencesPublicSchema } from './userPreferencesPublicSchema'
 import { userPreferencesPutSchema } from './userPreferencesPutSchema'
 
+/**
+ * Username
+ */
 export const userPreferencesPutPathUsernameSchema = z.string()
 
-export const userPreferencesPutStatus200Schema = userPreferencesPublicSchema.describe('A user\'s notification preferences.')
+/**
+ * UserPreferencesPublic
+ * A user's notification preferences.
+ */
+export const userPreferencesPutStatus200Schema = userPreferencesPublicSchema
 
-export const userPreferencesPutStatus201Schema = userPreferencesPublicSchema.describe('A user\'s notification preferences.')
+/**
+ * UserPreferencesPublic
+ * A user's notification preferences.
+ */
+export const userPreferencesPutStatus201Schema = userPreferencesPublicSchema
 
+/**
+ * HTTPValidationError
+ */
 export const userPreferencesPutStatus422Schema = HTTPValidationErrorSchema
 
 export const userPreferencesPutResponseSchema = z.union([userPreferencesPutStatus200Schema, userPreferencesPutStatus201Schema])
 
 export const userPreferencesPutErrorSchema = userPreferencesPutStatus422Schema
 
-export const userPreferencesPutBodySchema = userPreferencesPutSchema.describe('Payload for creating/updating user preferences.')
+/**
+ * UserPreferencesPut
+ * Payload for creating/updating user preferences.
+ */
+export const userPreferencesPutBodySchema = userPreferencesPutSchema
 
 export const userPreferencesPutPathSchema = z.object({
   username: userPreferencesPutPathUsernameSchema,

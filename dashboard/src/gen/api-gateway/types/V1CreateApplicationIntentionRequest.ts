@@ -6,23 +6,19 @@ import type { V1ApplicationIntentionDesiredStateKey } from './V1ApplicationInten
 
 /**
  * @description CreateApplicationIntentionRequest records an application-owned job decision.
- * @type object
  */
 export interface V1CreateApplicationIntentionRequest {
   /**
    * @description Scheduler job ID. The job does not need to be registered yet.
-   * @type string
    */
   jobId: string;
   /**
    * @description Desired terminal state. CANCELLED is the only supported value.
    * @default 'APPLICATION_INTENTION_DESIRED_STATE_UNSPECIFIED'
-   * @type string
    */
   desiredState: V1ApplicationIntentionDesiredStateKey;
   /**
    * @description Optional human-readable reason retained with the durable request.
-   * @type string | undefined
    */
   reason?: string;
 }

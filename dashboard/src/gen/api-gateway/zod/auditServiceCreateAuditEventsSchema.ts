@@ -6,7 +6,10 @@ import { rpcStatusSchema } from './rpcStatusSchema'
 import { v1CreateAuditEventsRequestSchema } from './v1CreateAuditEventsRequestSchema'
 import { v1CreateAuditEventsResponseSchema } from './v1CreateAuditEventsResponseSchema'
 
-export const auditServiceCreateAuditEventsStatus200Schema = v1CreateAuditEventsResponseSchema.describe('CreateAuditEventsResponse reports full or partial batch acceptance.')
+/**
+ * CreateAuditEventsResponse reports full or partial batch acceptance.
+ */
+export const auditServiceCreateAuditEventsStatus200Schema = v1CreateAuditEventsResponseSchema
 
 export const auditServiceCreateAuditEventsStatusDefaultSchema = rpcStatusSchema
 
@@ -14,4 +17,7 @@ export const auditServiceCreateAuditEventsResponseSchema = auditServiceCreateAud
 
 export const auditServiceCreateAuditEventsErrorSchema = auditServiceCreateAuditEventsStatusDefaultSchema
 
-export const auditServiceCreateAuditEventsBodySchema = v1CreateAuditEventsRequestSchema.describe('CreateAuditEventsRequest is a batch of producer audit events to ingest.')
+/**
+ * CreateAuditEventsRequest is a batch of producer audit events to ingest.
+ */
+export const auditServiceCreateAuditEventsBodySchema = v1CreateAuditEventsRequestSchema

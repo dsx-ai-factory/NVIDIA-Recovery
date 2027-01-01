@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function apiKeysServiceUpdateApiKeyAuthorizations<ThrowOnError extends boolean = true>(options: Options<ApiKeysServiceUpdateApiKeyAuthorizationsOptions, ThrowOnError>): Unwrappable<RequestResult<ApiKeysServiceUpdateApiKeyAuthorizationsResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<ApiKeysServiceUpdateApiKeyAuthorizationsResponses, ThrowOnError>({ method: 'PUT', url: '/v1/keys/{keyId}/authorizations', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<ApiKeysServiceUpdateApiKeyAuthorizationsResponses, ThrowOnError>>(apiClient<ApiKeysServiceUpdateApiKeyAuthorizationsResponses, ThrowOnError>({ method: 'PUT', url: '/v1/keys/{keyId}/authorizations', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

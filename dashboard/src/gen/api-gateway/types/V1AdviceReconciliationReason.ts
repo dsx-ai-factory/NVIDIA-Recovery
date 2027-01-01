@@ -15,4 +15,4 @@ export const v1AdviceReconciliationReason = {
   ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED: 'ADVICE_RECONCILIATION_REASON_ADVICE_REJECTED',
 } as const;
 
-export type V1AdviceReconciliationReasonKey = (typeof v1AdviceReconciliationReason)[keyof typeof v1AdviceReconciliationReason];
+export type V1AdviceReconciliationReasonKey = (typeof v1AdviceReconciliationReason)[keyof typeof v1AdviceReconciliationReason]

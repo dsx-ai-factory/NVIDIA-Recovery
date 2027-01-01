@@ -5,6 +5,7 @@
 import * as z from 'zod'
 
 /**
+ * ReachedMaxRequeueTime
  * The job has reached the maximum requeue time.
  * Examples:
  *     >>> message = ReachedMaxRequeueTime(
@@ -17,9 +18,24 @@ import * as z from 'zod'
  *     >>> assert_equal(message.render_title(), "Max requeue limit reached for job 123")
  */
 export const reachedMaxRequeueTimeSchema = z.object({
+  /**
+   * Template Id
+   */
   template_id: z.enum(['/templates/ReachedMaxRequeueTime']).optional().default('/templates/ReachedMaxRequeueTime'),
+  /**
+   * Job Id
+   */
   job_id: z.string(),
+  /**
+   * Job Attempt Index
+   */
   job_attempt_index: z.int(),
+  /**
+   * Job Name
+   */
   job_name: z.string(),
+  /**
+   * Message
+   */
   message: z.string(),
-}).describe('The job has reached the maximum requeue time.\n\nExamples:\n    >>> message = ReachedMaxRequeueTime(\n    ...     job_id="123", job_attempt_index=7, job_name="some-job", message="hello message"\n    ... )\n    >>> expected_message = (\n    ...     "The job 123(7) job name some-job has reached the max requeue time, reason: hello message."\n    ... )\n    >>> assert_equal(message.render_message(), expected_message)\n\n    >>> assert_equal(message.render_title(), "Max requeue limit reached for job 123")')
+})

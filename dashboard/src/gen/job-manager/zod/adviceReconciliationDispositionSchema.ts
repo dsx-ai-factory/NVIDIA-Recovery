@@ -5,6 +5,7 @@
 import * as z from 'zod'
 
 /**
+ * AdviceReconciliationDisposition
  * Lifecycle disposition reported by an Advice reconciler.
  */
-export const adviceReconciliationDispositionSchema = z.enum(['PENDING', 'CONVERGED', 'ABANDONED']).describe('Lifecycle disposition reported by an Advice reconciler.')
+export const adviceReconciliationDispositionSchema = z.enum(['PENDING', 'CONVERGED', 'ABANDONED'])

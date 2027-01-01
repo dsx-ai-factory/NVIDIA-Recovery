@@ -10,21 +10,17 @@ import type { JobCheckpointInfo } from './JobCheckpointInfo'
  * @description The public facing data model of the Slurm job execution status that gets
  * returned from job manager's REST APIs. It contains a subset fields of the
  * internal data model (SlurmJobExecutionRecord class) to achieve separation.
- * @type object
  */
 export interface SlurmJobExecutionStatusInput {
   job_id: string;
   /**
-   * @description
    * Format: `uuid`
-   * @type string | undefined
    */
   heimdall_job_id?: string | null;
   job_attempt_index: number;
   /**
    * @minLength 1
    * @maxLength 256
-   * @type string
    */
   workflow_id: string;
   job_group_id?: string | null;
@@ -32,21 +28,15 @@ export interface SlurmJobExecutionStatusInput {
   state?: string | null;
   state_reason?: string | null;
   /**
-   * @description
    * Format: `date-time`
-   * @type string | undefined
    */
   submit_time?: string | null;
   /**
-   * @description
    * Format: `date-time`
-   * @type string | undefined
    */
   start_time?: string | null;
   /**
-   * @description
    * Format: `date-time`
-   * @type string | undefined
    */
   end_time?: string | null;
   cluster?: string | null;
@@ -68,7 +58,6 @@ export interface SlurmJobExecutionStatusInput {
   sticky_exclusion_node_list?: string[] | null;
   /**
    * @default {}
-   * @type object | undefined
    */
   scheduler_metadata?: {
     [key: string]: unknown;
@@ -108,15 +97,12 @@ export interface SlurmJobExecutionStatusInput {
    *     dag_action (Optional[DagActionEnum]): The action to take on this job after all its dag_dependencies are
    *         satisfied. For example, RELEASE will release the job so it becomes eligible for scheduling.
    * @example {"workflow_id":"workflow_id","environment":"environment","workflow_name":"workflow_name","log_file_paths_shared_across_attempts":false,"max_requeue_times":2,"anomaly_detection_config":{"log_based_timeout_threshold_trainingloop":9,"log_based_timeout_enabled":true,"log_based_timeout_threshold_pretraining":7,"log_based_crash_enabled":true},"auto_resume_mode":"singleton_dependency","requeue_on_completion":true,"nvrx":"nvrx","dag_action":"release","dag_dependencies":[{"trigger":"completed","target":{"name":"name","type":"name"}},{"trigger":"completed","target":{"name":"name","type":"name"}}]}
-   * @type object | undefined
    */
   aps_spec?: ApsSlurmJobSpecInput;
   config_validation_failure_types?: string[] | null;
   retry_of?: string | null;
   /**
-   * @description
    * Format: `date-time`
-   * @type string | undefined
    */
   last_updated_at?: string | null;
   log_file_paths?: string[] | null;

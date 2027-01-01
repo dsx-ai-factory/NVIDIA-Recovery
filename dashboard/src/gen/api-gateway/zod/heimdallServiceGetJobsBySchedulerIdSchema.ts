@@ -9,19 +9,22 @@ import { v1GetJobsBySchedulerIdResponseSchema } from './v1GetJobsBySchedulerIdRe
 /**
  * The scheduler job ID to search for.
  */
-export const heimdallServiceGetJobsBySchedulerIdPathSchedulerJobIdSchema = z.string().describe('The scheduler job ID to search for.')
+export const heimdallServiceGetJobsBySchedulerIdPathSchedulerJobIdSchema = z.string()
 
 /**
  * A decimal zero-based offset from the previous response's next_page_token field.
  */
-export const heimdallServiceGetJobsBySchedulerIdQueryPageSchema = z.string().optional().describe('A decimal zero-based offset from the previous response\'s next_page_token field.')
+export const heimdallServiceGetJobsBySchedulerIdQueryPageSchema = z.string().optional()
 
 /**
  * The maximum number of jobs to return. Defaults to 100 and cannot exceed 250.
  */
-export const heimdallServiceGetJobsBySchedulerIdQueryLimitSchema = z.int32().optional().describe('The maximum number of jobs to return. Defaults to 100 and cannot exceed 250.')
+export const heimdallServiceGetJobsBySchedulerIdQueryLimitSchema = z.int32().optional()
 
-export const heimdallServiceGetJobsBySchedulerIdStatus200Schema = v1GetJobsBySchedulerIdResponseSchema.describe('GetJobsBySchedulerIdResponse is the response for getting jobs by scheduler ID.')
+/**
+ * GetJobsBySchedulerIdResponse is the response for getting jobs by scheduler ID.
+ */
+export const heimdallServiceGetJobsBySchedulerIdStatus200Schema = v1GetJobsBySchedulerIdResponseSchema
 
 export const heimdallServiceGetJobsBySchedulerIdStatusDefaultSchema = rpcStatusSchema
 

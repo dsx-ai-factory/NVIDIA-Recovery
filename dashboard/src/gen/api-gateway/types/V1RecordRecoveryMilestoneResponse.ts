@@ -4,24 +4,20 @@
 
 /**
  * @description RecordRecoveryMilestoneResponse reports durable milestone acceptance.
- * @type object
  */
 export interface V1RecordRecoveryMilestoneResponse {
   /**
    * @description Whether this idempotency key had already been recorded.
-   * @type boolean | undefined
    */
   duplicate?: boolean;
   /**
    * @description Whether the sequence is completed after accepting this report.
-   * @type boolean | undefined
    */
   sequenceCompleted?: boolean;
   /**
    * @description Trigger-to-terminal-milestone duration when this report newly completed its sequence.
    *
    * Format: `double`
-   * @type number | undefined
    */
   endToEndDurationSeconds?: number;
 }

@@ -4,14 +4,11 @@
 
 /**
  * @description A representation of a user.
- *
  * The default template just shows the user, but it can be overridden to show more interesting representations.
- * @type object
  */
 export interface User {
   /**
    * @default '/partials/User'
-   * @type string | undefined
    */
   template_id?: '/partials/User';
   user: string;

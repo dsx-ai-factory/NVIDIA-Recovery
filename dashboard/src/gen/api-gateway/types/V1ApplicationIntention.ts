@@ -6,13 +6,10 @@ import type { V1ApplicationIntentionDesiredStateKey } from './V1ApplicationInten
 
 /**
  * @description Durable application request accepted by Job Manager.
- * @type object
  */
 export interface V1ApplicationIntention {
   /**
-   * @description
    * Format: `int64`
-   * @type string | undefined
    */
   id?: string;
   jobId?: string;
@@ -21,14 +18,11 @@ export interface V1ApplicationIntention {
    *
    *  - APPLICATION_INTENTION_DESIRED_STATE_CANCELLED: Stop recovery and cancel the current or next observed attempt.
    * @default 'APPLICATION_INTENTION_DESIRED_STATE_UNSPECIFIED'
-   * @type string | undefined
    */
   desiredState?: V1ApplicationIntentionDesiredStateKey;
   reason?: string;
   /**
-   * @description
    * Format: `date-time`
-   * @type string | undefined
    */
   createdAt?: string;
 }

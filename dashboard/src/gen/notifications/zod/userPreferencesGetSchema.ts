@@ -6,10 +6,20 @@ import * as z from 'zod'
 import { HTTPValidationErrorSchema } from './HTTPValidationErrorSchema'
 import { userPreferencesPublicSchema } from './userPreferencesPublicSchema'
 
+/**
+ * Username
+ */
 export const userPreferencesGetPathUsernameSchema = z.string()
 
-export const userPreferencesGetStatus200Schema = userPreferencesPublicSchema.describe('A user\'s notification preferences.')
+/**
+ * UserPreferencesPublic
+ * A user's notification preferences.
+ */
+export const userPreferencesGetStatus200Schema = userPreferencesPublicSchema
 
+/**
+ * HTTPValidationError
+ */
 export const userPreferencesGetStatus422Schema = HTTPValidationErrorSchema
 
 export const userPreferencesGetResponseSchema = userPreferencesGetStatus200Schema

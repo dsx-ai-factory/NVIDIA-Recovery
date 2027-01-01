@@ -13,4 +13,4 @@ export const v1JobStatus = {
   JOB_STATUS_DELETED: 'JOB_STATUS_DELETED',
 } as const;
 
-export type V1JobStatusKey = (typeof v1JobStatus)[keyof typeof v1JobStatus];
+export type V1JobStatusKey = (typeof v1JobStatus)[keyof typeof v1JobStatus]

@@ -22,5 +22,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function deleteAdvice<ThrowOnError extends boolean = true>(options: Options<DeleteAdviceOptions, ThrowOnError>): Unwrappable<RequestResult<DeleteAdviceResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<DeleteAdviceResponses, ThrowOnError>({ method: 'DELETE', url: '/advice/{heimdall_id}', ...config, styles: { ...config.styles, path: { heimdall_id: { style: 'simple', explode: false }, ...config.styles?.path } }, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<DeleteAdviceResponses, ThrowOnError>>(apiClient<DeleteAdviceResponses, ThrowOnError>({ method: 'DELETE', url: '/advice/{heimdall_id}', ...config, styles: { ...config.styles, path: { heimdall_id: { style: 'simple', explode: false }, ...config.styles?.path } }, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

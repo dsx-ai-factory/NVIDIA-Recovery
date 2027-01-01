@@ -125,20 +125,20 @@ importers:
         specifier: 2.6.10
         version: 2.6.10
       '@kubb/adapter-oas':
-        specifier: ^5.41.5
-        version: 5.41.5(@scalar/openapi-types@0.9.10)
+        specifier: ^5.42.0
+        version: 5.42.0(@scalar/openapi-types@0.9.10)
       '@kubb/cli':
-        specifier: ^5.41.5
-        version: 5.41.5(@kubb/adapter-oas@5.41.5(@scalar/openapi-types@0.9.10))(@kubb/studio@5.41.5)
+        specifier: ^5.42.0
+        version: 5.42.0(@kubb/adapter-oas@5.42.0(@scalar/openapi-types@0.9.10))(@kubb/studio@5.42.0)
       '@kubb/core':
-        specifier: ^5.41.5
-        version: 5.41.5
+        specifier: ^5.42.0
+        version: 5.42.0
       '@kubb/plugin-axios':
         specifier: ^6.10.0
-        version: 6.10.0(@kubb/parser-ts@5.41.5(@kubb/ast@5.41.5)(@kubb/core@5.41.5))(@kubb/plugin-zod@5.14.2(zod@4.6.7))(axios@1.22.0)(typescript@5.5.4)
+        version: 6.10.0(@kubb/parser-ts@5.42.0(@kubb/ast@5.42.0)(@kubb/core@5.42.0))(@kubb/plugin-zod@5.14.2(zod@4.6.7))(axios@1.22.0)(typescript@5.5.4)
       '@kubb/plugin-ts':
         specifier: ^6.0.14
-        version: 6.0.14(@kubb/parser-ts@5.41.5(@kubb/ast@5.41.5)(@kubb/core@5.41.5))(typescript@5.5.4)
+        version: 6.0.14(@kubb/parser-ts@5.42.0(@kubb/ast@5.42.0)(@kubb/core@5.42.0))(typescript@5.5.4)
       '@kubb/plugin-zod':
         specifier: ^5.14.2
         version: 5.14.2(zod@4.6.7)
@@ -173,8 +173,8 @@ importers:
         specifier: ^31.2.0
         version: 31.2.0
       kubb:
-        specifier: ^5.41.5
-        version: 5.41.5(@scalar/openapi-types@0.9.10)(rolldown@1.4.0)(vite@8.4.2(@types/node@24.0.0)(jiti@2.7.0)(yaml@2.9.1))
+        specifier: ^5.42.0
+        version: 5.42.0(@scalar/openapi-types@0.9.10)(rolldown@1.4.0)(vite@8.4.2(@types/node@24.0.0)(jiti@2.7.0)(yaml@2.9.1))
       lint-staged:
         specifier: ^16.4.0
         version: 16.4.0
@@ -446,26 +446,26 @@ packages:
     peerDependencies:
       solid-js: ^1.9.8
 
-  '@kubb/adapter-oas@5.41.5':
-    resolution: {integrity: sha512-xdPSvmlAlvIl4IEg7yMytsT74hFr39m1D7hO59VRo2tXlXO8BVKH2RHfjU8cfkYr6I9c6d8zoxMfcm2ffVZlbA==}
-    engines: {node: '>=22.22'}
-
-  '@kubb/ast@5.41.5':
-    resolution: {integrity: sha512-MFMC44ANzHV7ILVJKtsjh+3jMXJifmhROYOx6p7OUrMBL463PCVeayoReNfSssYlLFMAaAVGKm1Pq5M5LNhCtw==}
+  '@kubb/adapter-oas@5.42.0':
+    resolution: {integrity: sha512-gh1CQbkT7hP9hQsTnnHlq7GJ2bo8pdrAzdkC4ZFis/qu5Ov2eBXd/q3EYtGuVhOu0Y8AGsMwSHzGfmo0Mzznlg==}
     engines: {node: '>=22.22'}
 
   '@kubb/ast@5.41.6':
     resolution: {integrity: sha512-DBY0B/v+KjfZ8WY0g3ENC2+9JeUywTr0Fv4ogh18RoMWKr0MvJRqTNURmPgzYfui3gt7xYFQfsV+8Iw8Ebmb2A==}
     engines: {node: '>=22.22'}
 
-  '@kubb/cli@5.41.5':
-    resolution: {integrity: sha512-mLm0qHvvYCLXny9oEztovxFq43F46wAjhR7pPulDaRFUtSS5PzFw0MSs2kMIsG+yTsWd7xo/eE+Vn/VlYsqEmA==}
+  '@kubb/ast@5.42.0':
+    resolution: {integrity: sha512-Y+6diapeo8+yOojc1ugdTTG6DkWMe71uZO5eg2FUuXl6IJi2NHOLHlNux/m/4ud/aPfQjiREYOlgP2V6qWTWPA==}
+    engines: {node: '>=22.22'}
+
+  '@kubb/cli@5.42.0':
+    resolution: {integrity: sha512-tl3o5HtBtG3Yk8aHsuLZvDHxlD4F3j64Ys9BPPRoVTfnvyxdb2oNysFdF3niCFxX13Jz9+zdjYGhU8FGKeIVMQ==}
     engines: {node: '>=22.22'}
     hasBin: true
     peerDependencies:
-      '@kubb/adapter-oas': 5.41.5
-      '@kubb/build': 5.41.5
-      '@kubb/studio': 5.41.5
+      '@kubb/adapter-oas': 5.42.0
+      '@kubb/build': 5.42.0
+      '@kubb/studio': 5.42.0
     peerDependenciesMeta:
       '@kubb/adapter-oas':
         optional: true
@@ -474,35 +474,31 @@ packages:
       '@kubb/studio':
         optional: true
 
-  '@kubb/core@5.41.5':
-    resolution: {integrity: sha512-VduX2xmN3L9YMXjjWNKQHIrfKzHufMSqsLVypHRzeW8W5QwTo7Kse+2OISZL09NNe0/Y1NH5NBld6qDPhTtDig==}
-    engines: {node: '>=22.22'}
-
-  '@kubb/core@5.41.6':
-    resolution: {integrity: sha512-0iEImN7bjZmBwFJAYm13J5AdTAiT9sdzm1JRdsqs+vrTFDtJg46SDa6GgIxIH0mJeUiAHSAN8lGH2MvzkcORng==}
-    engines: {node: '>=22.22'}
-
-  '@kubb/kit@5.41.5':
-    resolution: {integrity: sha512-KbeCQyqbW3NrFgQIKvEJ09LirVW4jIBwEgyc9QzFV20l22w08FTjkJ1ZHZINyl3z7/OjTkS3YhNCl1rT2QFUIw==}
+  '@kubb/core@5.42.0':
+    resolution: {integrity: sha512-9nPJIx6gfBczd56UQJpZGSBHOhRldhxsd5HP4egpEqYBbhjKGzVfKSASOfFhvOteP7F99guhlDezCS+L++Uh6w==}
     engines: {node: '>=22.22'}
 
   '@kubb/kit@5.41.6':
     resolution: {integrity: sha512-e08ukfKBHSKbHeKYlLoboMXsplBYR09EuM+q48Z5WRdC9XbAoob4M3cEWty1SH4zN7EfVwDGJ53FB7v6QhrzBA==}
     engines: {node: '>=22.22'}
 
-  '@kubb/parser-md@5.41.5':
-    resolution: {integrity: sha512-Wr/dfLGS4uohBz7MiY+F+xOEfCztPz88DFOfp9tb2gL4E7CXBRbSK6+i7jwqVamuHrjG/onXyLK7TVrBJeUr4Q==}
+  '@kubb/kit@5.42.0':
+    resolution: {integrity: sha512-PsfT1vr8HfEuzAxKjlNdwjTCVbTA32pJnjo1jAdDoT7YT3HM98B6xIT6NaODLy2QgZ5giEDO3uMUZaPY9eZplw==}
     engines: {node: '>=22.22'}
-    peerDependencies:
-      '@kubb/ast': ^5.41.5
-      '@kubb/core': ^5.41.5
 
-  '@kubb/parser-ts@5.41.5':
-    resolution: {integrity: sha512-v5ALsGEECOe8SbJUtvuAXbTDOP1krTOZm+dujDZzUUVdhllQ9aWZ7udZ7DO1lwco2NOKzcOz9byc2wfNhaQueg==}
+  '@kubb/parser-md@5.42.0':
+    resolution: {integrity: sha512-n4r4u9IoKJyXaBKJlv5Qa0hLbPYe3cdg+iDQW5frVFiDQ+2vPKBElW9gwm27T5F95lYdAQMzczx6eevQLis4Cw==}
     engines: {node: '>=22.22'}
     peerDependencies:
-      '@kubb/ast': ^5.41.5
-      '@kubb/core': ^5.41.5
+      '@kubb/ast': ^5.42.0
+      '@kubb/core': ^5.42.0
+
+  '@kubb/parser-ts@5.42.0':
+    resolution: {integrity: sha512-Z6MkbOiG5hPIKJYINoFGG4rERX5uSmZ3XLdKPIp/tLyLYuPUY8ezXDu4D8L0J2X+4NWW/mmgnw1Q2uy8Dm0u/g==}
+    engines: {node: '>=22.22'}
+    peerDependencies:
+      '@kubb/ast': ^5.42.0
+      '@kubb/core': ^5.42.0
 
   '@kubb/plugin-axios@6.10.0':
     resolution: {integrity: sha512-4TH0Bh+44xLl5GYCE/nbHtRZeyZMqMVQfaI2dExWFhDHrozTHhjE/4JuadZpOwAerusmhYelCIAwCaMmI7OTxw==}
@@ -513,8 +509,8 @@ packages:
       axios:
         optional: true
 
-  '@kubb/plugin-barrel@5.41.5':
-    resolution: {integrity: sha512-t3i6xlY4yeTEjo4LnPFsqmlImWuXk7qcKCzxCFsfkKCR76wYZ0So2we8T3TbOTNgJgV4tGuopFOvn8+A8qjjyA==}
+  '@kubb/plugin-barrel@5.42.0':
+    resolution: {integrity: sha512-plDijUF0oBhIYKLLnl1oFFPAjoH1JycNQ8oz4WLwdDk6ZscIZOD2lBm5xJdnmW8FWlXKSd17xAEfXTKbIXi3aA==}
     engines: {node: '>=22.22'}
 
   '@kubb/plugin-client@6.9.0':
@@ -553,20 +549,20 @@ packages:
       zod:
         optional: true
 
-  '@kubb/renderer-jsx@5.41.5':
-    resolution: {integrity: sha512-g0aUMx5NMNOX1Dw3/n0j1fTyDCWN+UtF3ySU1MCAdsjs/6/YxMgPPHbXOIN7VlSzsU1XUPeI151twr2weLWoxg==}
-    engines: {node: '>=22.22'}
-    peerDependencies:
-      '@kubb/ast': ^5.41.5
-
   '@kubb/renderer-jsx@5.41.6':
     resolution: {integrity: sha512-TKby/+z9mp+R0ufYHm9BZ5lhjuyx96DEeA8/yotHIE8+TBv6weAcsSw+0dAEmmpMWRQyJx5XsXMyS6GZ5w1x0g==}
     engines: {node: '>=22.22'}
     peerDependencies:
       '@kubb/ast': ^5.41.6
 
-  '@kubb/studio@5.41.5':
-    resolution: {integrity: sha512-vcwiUCrJ6J9itbnI/5ujRDV78ubZ3gqp9j7KR0hbv4mVcWhzQ15qb1arvApr483vllppeujpzih7HXJe3GTrNw==}
+  '@kubb/renderer-jsx@5.42.0':
+    resolution: {integrity: sha512-ToI0v9F2rAzNNmZy6l0YzIHn7qsLi55ybgKB1L/+ajSTH5eIvVKS8ksq9AMM+ozjpvttjKtCzWWRgBeEchhtvw==}
+    engines: {node: '>=22.22'}
+    peerDependencies:
+      '@kubb/ast': ^5.42.0
+
+  '@kubb/studio@5.42.0':
+    resolution: {integrity: sha512-U+rs8YXT7kxlCy2Rfe5pnv9svl/I2Ypfyx2PVkt6BhFgoxYwZgk0xKyGbQ+2EpyZFhiBsFJjMO0NZT2/SfPHvA==}
     engines: {node: '>=22.22'}
 
   '@kurkle/color@0.6.6':
@@ -972,8 +968,8 @@ packages:
     peerDependencies:
       ajv: 4.11.8 - 8
 
-  '@readme/openapi-parser@11.0.0':
-    resolution: {integrity: sha512-8dEfU4yIJg8BuFLDHg4tiKZQODQKpyZCHge7WpTA2CAtdCgJVBYFnO3BpmxFvI5zW5AkfJEK0hXKzGRCsxzQlw==}
+  '@readme/openapi-parser@12.0.1':
+    resolution: {integrity: sha512-rgSEOaqQ8PTtxGgc6tT6V5pVUorQO8whXE3pVHdc1Fk+HJUzIZUatabm+JZ4sBaUMgHvsHspxrt3wmXg5egTkg==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       '@scalar/openapi-types': '>=0.9.0'
@@ -1062,16 +1058,16 @@ packages:
   '@rolldown/pluginutils@1.1.2':
     resolution: {integrity: sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==}
 
-  '@scalar/helpers@0.21.2':
-    resolution: {integrity: sha512-chB1k4RMUNfZZozfn8tQpgX//s1yKd5rTqBAwdeiAvbqU71mhf6mAGG4o7EFMdy/Fs1/X2yoNF/7Zbc2014UHw==}
+  '@scalar/helpers@0.21.5':
+    resolution: {integrity: sha512-cg2fDVn1+77nh1U7O7u1bhkMEptJVy9zO4dMiZkes6omK+5vZQqHnGEhpqNdw/yq3qiz1YUhenKI03WciEy35g==}
     engines: {node: '>=22'}
 
   '@scalar/openapi-types@0.9.10':
     resolution: {integrity: sha512-rQVlvSLXvP3ljCY7BqKeJ07EjqtzJyaj1OTMVRVRBftmNmxupmmx1xNTnuLnaJIfGnrNEFLW7kyJofzH43wUPg==}
     engines: {node: '>=22'}
 
-  '@scalar/openapi-upgrader@0.5.7':
-    resolution: {integrity: sha512-g0gDlQQU2LbUOUkeVSsJH8QGXoeW+pn05AXVR768bHCZ1r+4+bmBTyXhCgFCeOq8b5LkJakClssQ0/hY72tzPg==}
+  '@scalar/openapi-upgrader@0.5.10':
+    resolution: {integrity: sha512-n1EfsQDyKCAHH76zG/i4fNk5Wxu7Sr6WKK/r6U4ksjNv1Y1+qFDqbk4mmeV3H+dYJkgzZMyaqFy+3rYvv61b8A==}
     engines: {node: '>=22'}
 
   '@shikijs/core@4.6.1':
@@ -1441,8 +1437,8 @@ packages:
     resolution: {integrity: sha512-bN798gFfQX+viw3R7yrGWRqnrN2oRkEkUjjl4JNn4E8GxxbjtG3FbrEIIY3l8/hrwUwIeCZvi4QuOTP4MErVug==}
     engines: {node: '>=12'}
 
-  api-ref-bundler@1.1.0:
-    resolution: {integrity: sha512-jNWO4ZTX6u4NMcfa/MzqGhK0Zt36h0hcXZO3p+kj4YdH5JKLkcvrTaFHsWmSkyYcLqrS6YO2YBIIWJrZJmSFxQ==}
+  api-ref-bundler@1.2.0:
+    resolution: {integrity: sha512-8JYr+6+7+DxEz1eK+i/+4ojZ0acIgyB+KX6UE4+XFdseQJJeJ+/7cR2TtTuee3D6dCHMoV8GXzDLnS9GTHQ0xg==}
     engines: {node: '>=20.19.0'}
 
   argparse@3.0.4:
@@ -1907,8 +1903,8 @@ packages:
       '@napi-rs/canvas':
         optional: true
 
-  json-crawl@1.2.0:
-    resolution: {integrity: sha512-fNVoylzzpQx++/XEqChuX4Hyf3M1U1mM8zpWn6kAfQHbuHsSxuW1AgnjqL62kPl2PHuMdCMKgWs6iU1Go1gj9Q==}
+  json-crawl@1.3.0:
+    resolution: {integrity: sha512-eebBbsoULkzy4aq2s2RS0/+VSxpMuLdH/VRkAJZco0pEv/jL974qpKY0+IhMytC6J4/YAZw8NAQSiQ575BOhgw==}
     engines: {node: '>=18.0.0'}
 
   json-schema-traverse@1.0.0:
@@ -1918,8 +1914,8 @@ packages:
     resolution: {integrity: sha512-p/nXbhSEcu3pZRdkW1OfJhpsVtW1gd4Wa1fnQc9YLiTfAjn0312eMKimbdIQzuZl9aa9xUGaRlP9T/CJE/ditQ==}
     engines: {node: '>=0.10.0'}
 
-  kubb@5.41.5:
-    resolution: {integrity: sha512-Q9nfOgsgal5Rqbt2lLrEa4jY05mJuv6DzN1Qq5sL5TG8gyWIp+1Yt0ATz85oFNcpufCsYM36FxjLKX3UIkI6WA==}
+  kubb@5.42.0:
+    resolution: {integrity: sha512-K7NckFmyXq4zghWm7vCpvggQugtfg+736lgwUHYQk+/zWMpja1781sNGMZbK/v3bhXxucHh3bhQaryb13aoFyA==}
     engines: {node: '>=22.22'}
     hasBin: true
 
@@ -2534,8 +2530,8 @@ packages:
   unist-util-visit@5.2.0:
     resolution: {integrity: sha512-fpsYs/VVoZxfGY9/j3FQpZmN8wdLJaV1Pt38AaJNZu9uKIHcFU3halCdBveEq1HGKO1OEfJY65w1zvoFV1b3qQ==}
 
-  unplugin-kubb@5.41.5:
-    resolution: {integrity: sha512-BbiBPUTL4pIkxW4yNEMDOVfzN+QovLBQb3bYnw5YB/2c8Xj6p2dI2iwNfifSfPQ98m47BfCFct68wJCoxIs1dA==}
+  unplugin-kubb@5.42.0:
+    resolution: {integrity: sha512-HaiYlwK09p4VApJCBCg24d3C/SufcY5caG8sLXzLJC8sVKhmk1CJBsMTfva0rtEp/4BpQLhQo6nj91rBhJ33WA==}
     engines: {node: '>=22.22'}
     peerDependencies:
       '@farmfe/core': ^1.7.0 || ^2.0.0
@@ -2564,8 +2560,8 @@ packages:
       webpack:
         optional: true
 
-  unplugin@3.7.0:
-    resolution: {integrity: sha512-GrM2uq3DQo3hvLU2FjeYhooJ8BY9N6j1Fbzgx7Pta3VVJevsD3VP4dPjZkZOS0mLvN8w9zzr9OlP+31bSMyuLw==}
+  unplugin@3.8.0:
+    resolution: {integrity: sha512-41GuRch/ihay31XndI1aSC1hvZm8a2JcqlWrC+YJjwIDSbnjALsSlii0uKJ9p0SIUjrlz1yZkZMaZ3dyiId3tg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       '@farmfe/core': '*'
@@ -3016,27 +3012,27 @@ snapshots:
       '@solid-primitives/utils': 6.4.3(solid-js@1.9.21)
       solid-js: 1.9.21
 
-  '@kubb/adapter-oas@5.41.5(@scalar/openapi-types@0.9.10)':
+  '@kubb/adapter-oas@5.42.0(@scalar/openapi-types@0.9.10)':
     dependencies:
-      '@kubb/core': 5.41.5
-      '@kubb/kit': 5.41.5
-      '@readme/openapi-parser': 11.0.0(@scalar/openapi-types@0.9.10)
-      '@scalar/openapi-upgrader': 0.5.7
-      api-ref-bundler: 1.1.0
+      '@kubb/core': 5.42.0
+      '@kubb/kit': 5.42.0
+      '@readme/openapi-parser': 12.0.1(@scalar/openapi-types@0.9.10)
+      '@scalar/openapi-upgrader': 0.5.10
+      api-ref-bundler: 1.2.0
       js-yaml: 5.6.0
     transitivePeerDependencies:
       - '@scalar/openapi-types'
 
-  '@kubb/ast@5.41.5': {}
-
   '@kubb/ast@5.41.6': {}
 
-  '@kubb/cli@5.41.5(@kubb/adapter-oas@5.41.5(@scalar/openapi-types@0.9.10))(@kubb/studio@5.41.5)':
+  '@kubb/ast@5.42.0': {}
+
+  '@kubb/cli@5.42.0(@kubb/adapter-oas@5.42.0(@scalar/openapi-types@0.9.10))(@kubb/studio@5.42.0)':
     dependencies:
       '@clack/core': 1.6.0
       '@clack/prompts': 1.9.0
       '@gunshi/plugin-dryrun': 0.37.3
-      '@kubb/core': 5.41.5
+      '@kubb/core': 5.42.0
       '@napi-rs/keyring': 2.1.3
       chokidar: 6.0.1
       gunshi: 0.37.3
@@ -3047,55 +3043,48 @@ snapshots:
       verkit: 0.5.0
       yuku: 0.30.2
     optionalDependencies:
-      '@kubb/adapter-oas': 5.41.5(@scalar/openapi-types@0.9.10)
-      '@kubb/studio': 5.41.5
+      '@kubb/adapter-oas': 5.42.0(@scalar/openapi-types@0.9.10)
+      '@kubb/studio': 5.42.0
     transitivePeerDependencies:
       - '@yuku-toolchain/wasm'
 
-  '@kubb/core@5.41.5':
+  '@kubb/core@5.42.0':
     dependencies:
-      '@kubb/ast': 5.41.5
+      '@kubb/ast': 5.42.0
       pretty-ms: 10.0.0
       tinyexec: 1.5.1
       verkit: 0.5.0
-
-  '@kubb/core@5.41.6':
-    dependencies:
-      '@kubb/ast': 5.41.6
-      pretty-ms: 10.0.0
-      tinyexec: 1.5.1
-      verkit: 0.5.0
-
-  '@kubb/kit@5.41.5':
-    dependencies:
-      '@kubb/ast': 5.41.5
-      '@kubb/core': 5.41.5
-      '@kubb/renderer-jsx': 5.41.5(@kubb/ast@5.41.5)
 
   '@kubb/kit@5.41.6':
     dependencies:
       '@kubb/ast': 5.41.6
-      '@kubb/core': 5.41.6
+      '@kubb/core': 5.42.0
       '@kubb/renderer-jsx': 5.41.6(@kubb/ast@5.41.6)
 
-  '@kubb/parser-md@5.41.5(@kubb/ast@5.41.5)(@kubb/core@5.41.5)':
+  '@kubb/kit@5.42.0':
     dependencies:
-      '@kubb/ast': 5.41.5
-      '@kubb/core': 5.41.5
+      '@kubb/ast': 5.42.0
+      '@kubb/core': 5.42.0
+      '@kubb/renderer-jsx': 5.42.0(@kubb/ast@5.42.0)
+
+  '@kubb/parser-md@5.42.0(@kubb/ast@5.42.0)(@kubb/core@5.42.0)':
+    dependencies:
+      '@kubb/ast': 5.42.0
+      '@kubb/core': 5.42.0
       yaml: 2.9.1
 
-  '@kubb/parser-ts@5.41.5(@kubb/ast@5.41.5)(@kubb/core@5.41.5)':
+  '@kubb/parser-ts@5.42.0(@kubb/ast@5.42.0)(@kubb/core@5.42.0)':
     dependencies:
-      '@kubb/ast': 5.41.5
-      '@kubb/core': 5.41.5
+      '@kubb/ast': 5.42.0
+      '@kubb/core': 5.42.0
       yuku: 0.30.2
     transitivePeerDependencies:
       - '@yuku-toolchain/wasm'
 
-  '@kubb/plugin-axios@6.10.0(@kubb/parser-ts@5.41.5(@kubb/ast@5.41.5)(@kubb/core@5.41.5))(@kubb/plugin-zod@5.14.2(zod@4.6.7))(axios@1.22.0)(typescript@5.5.4)':
+  '@kubb/plugin-axios@6.10.0(@kubb/parser-ts@5.42.0(@kubb/ast@5.42.0)(@kubb/core@5.42.0))(@kubb/plugin-zod@5.14.2(zod@4.6.7))(axios@1.22.0)(typescript@5.5.4)':
     dependencies:
       '@kubb/kit': 5.41.6
-      '@kubb/plugin-client': 6.9.0(@kubb/parser-ts@5.41.5(@kubb/ast@5.41.5)(@kubb/core@5.41.5))(@kubb/plugin-zod@5.14.2(zod@4.6.7))(typescript@5.5.4)
+      '@kubb/plugin-client': 6.9.0(@kubb/parser-ts@5.42.0(@kubb/ast@5.42.0)(@kubb/core@5.42.0))(@kubb/plugin-zod@5.14.2(zod@4.6.7))(typescript@5.5.4)
     optionalDependencies:
       axios: 1.22.0
     transitivePeerDependencies:
@@ -3106,16 +3095,16 @@ snapshots:
       - '@yuku-toolchain/wasm'
       - typescript
 
-  '@kubb/plugin-barrel@5.41.5':
+  '@kubb/plugin-barrel@5.42.0':
     dependencies:
-      '@kubb/core': 5.41.6
-      '@kubb/kit': 5.41.5
+      '@kubb/core': 5.42.0
+      '@kubb/kit': 5.42.0
 
-  '@kubb/plugin-client@6.9.0(@kubb/parser-ts@5.41.5(@kubb/ast@5.41.5)(@kubb/core@5.41.5))(@kubb/plugin-zod@5.14.2(zod@4.6.7))(typescript@5.5.4)':
+  '@kubb/plugin-client@6.9.0(@kubb/parser-ts@5.42.0(@kubb/ast@5.42.0)(@kubb/core@5.42.0))(@kubb/plugin-zod@5.14.2(zod@4.6.7))(typescript@5.5.4)':
     dependencies:
       '@kubb/ast': 5.41.6
       '@kubb/kit': 5.41.6
-      '@kubb/plugin-ts': 6.0.14(@kubb/parser-ts@5.41.5(@kubb/ast@5.41.5)(@kubb/core@5.41.5))(typescript@5.5.4)
+      '@kubb/plugin-ts': 6.0.14(@kubb/parser-ts@5.42.0(@kubb/ast@5.42.0)(@kubb/core@5.42.0))(typescript@5.5.4)
       '@kubb/renderer-jsx': 5.41.6(@kubb/ast@5.41.6)
     optionalDependencies:
       '@kubb/plugin-zod': 5.14.2(zod@4.6.7)
@@ -3125,14 +3114,14 @@ snapshots:
       - '@yuku-toolchain/wasm'
       - typescript
 
-  '@kubb/plugin-ts@6.0.14(@kubb/parser-ts@5.41.5(@kubb/ast@5.41.5)(@kubb/core@5.41.5))(typescript@5.5.4)':
+  '@kubb/plugin-ts@6.0.14(@kubb/parser-ts@5.42.0(@kubb/ast@5.42.0)(@kubb/core@5.42.0))(typescript@5.5.4)':
     dependencies:
       '@kubb/ast': 5.41.6
       '@kubb/kit': 5.41.6
       '@kubb/renderer-jsx': 5.41.6(@kubb/ast@5.41.6)
       yuku: 0.30.2
     optionalDependencies:
-      '@kubb/parser-ts': 5.41.5(@kubb/ast@5.41.5)(@kubb/core@5.41.5)
+      '@kubb/parser-ts': 5.42.0(@kubb/ast@5.42.0)(@kubb/core@5.42.0)
       typescript: 5.5.4
     transitivePeerDependencies:
       - '@yuku-toolchain/wasm'
@@ -3145,20 +3134,20 @@ snapshots:
     optionalDependencies:
       zod: 4.6.7
 
-  '@kubb/renderer-jsx@5.41.5(@kubb/ast@5.41.5)':
-    dependencies:
-      '@kubb/ast': 5.41.5
-      yaml: 2.9.1
-
   '@kubb/renderer-jsx@5.41.6(@kubb/ast@5.41.6)':
     dependencies:
       '@kubb/ast': 5.41.6
       yaml: 2.9.1
 
-  '@kubb/studio@5.41.5':
+  '@kubb/renderer-jsx@5.42.0(@kubb/ast@5.42.0)':
     dependencies:
-      '@kubb/ast': 5.41.5
-      '@kubb/core': 5.41.5
+      '@kubb/ast': 5.42.0
+      yaml: 2.9.1
+
+  '@kubb/studio@5.42.0':
+    dependencies:
+      '@kubb/ast': 5.42.0
+      '@kubb/core': 5.42.0
       capnweb: 0.13.1
       ofetch: 1.5.1
       tinyexec: 1.5.1
@@ -3497,7 +3486,7 @@ snapshots:
       leven: 3.1.0
       picocolors: 1.1.1
 
-  '@readme/openapi-parser@11.0.0(@scalar/openapi-types@0.9.10)':
+  '@readme/openapi-parser@12.0.1(@scalar/openapi-types@0.9.10)':
     dependencies:
       '@apidevtools/json-schema-ref-parser': 16.1.1(@types/json-schema@7.0.15)
       '@readme/better-ajv-errors': 2.4.0(ajv@8.20.0)
@@ -3554,13 +3543,13 @@ snapshots:
 
   '@rolldown/pluginutils@1.1.2': {}
 
-  '@scalar/helpers@0.21.2': {}
+  '@scalar/helpers@0.21.5': {}
 
   '@scalar/openapi-types@0.9.10': {}
 
-  '@scalar/openapi-upgrader@0.5.7':
+  '@scalar/openapi-upgrader@0.5.10':
     dependencies:
-      '@scalar/helpers': 0.21.2
+      '@scalar/helpers': 0.21.5
       '@scalar/openapi-types': 0.9.10
 
   '@shikijs/core@4.6.1':
@@ -3889,9 +3878,9 @@ snapshots:
 
   ansi-styles@6.2.1: {}
 
-  api-ref-bundler@1.1.0:
+  api-ref-bundler@1.2.0:
     dependencies:
-      json-crawl: 1.2.0
+      json-crawl: 1.3.0
 
   argparse@3.0.4: {}
 
@@ -4310,25 +4299,25 @@ snapshots:
     transitivePeerDependencies:
       - '@noble/hashes'
 
-  json-crawl@1.2.0: {}
+  json-crawl@1.3.0: {}
 
   json-schema-traverse@1.0.0: {}
 
   jsonpointer@5.0.1: {}
 
-  kubb@5.41.5(@scalar/openapi-types@0.9.10)(rolldown@1.4.0)(vite@8.4.2(@types/node@24.0.0)(jiti@2.7.0)(yaml@2.9.1)):
+  kubb@5.42.0(@scalar/openapi-types@0.9.10)(rolldown@1.4.0)(vite@8.4.2(@types/node@24.0.0)(jiti@2.7.0)(yaml@2.9.1)):
     dependencies:
-      '@kubb/adapter-oas': 5.41.5(@scalar/openapi-types@0.9.10)
-      '@kubb/ast': 5.41.5
-      '@kubb/cli': 5.41.5(@kubb/adapter-oas@5.41.5(@scalar/openapi-types@0.9.10))(@kubb/studio@5.41.5)
-      '@kubb/core': 5.41.5
-      '@kubb/kit': 5.41.5
-      '@kubb/parser-md': 5.41.5(@kubb/ast@5.41.5)(@kubb/core@5.41.5)
-      '@kubb/parser-ts': 5.41.5(@kubb/ast@5.41.5)(@kubb/core@5.41.5)
-      '@kubb/plugin-barrel': 5.41.5
-      '@kubb/renderer-jsx': 5.41.5(@kubb/ast@5.41.5)
-      '@kubb/studio': 5.41.5
-      unplugin-kubb: 5.41.5(@scalar/openapi-types@0.9.10)(rolldown@1.4.0)(vite@8.4.2(@types/node@24.0.0)(jiti@2.7.0)(yaml@2.9.1))
+      '@kubb/adapter-oas': 5.42.0(@scalar/openapi-types@0.9.10)
+      '@kubb/ast': 5.42.0
+      '@kubb/cli': 5.42.0(@kubb/adapter-oas@5.42.0(@scalar/openapi-types@0.9.10))(@kubb/studio@5.42.0)
+      '@kubb/core': 5.42.0
+      '@kubb/kit': 5.42.0
+      '@kubb/parser-md': 5.42.0(@kubb/ast@5.42.0)(@kubb/core@5.42.0)
+      '@kubb/parser-ts': 5.42.0(@kubb/ast@5.42.0)(@kubb/core@5.42.0)
+      '@kubb/plugin-barrel': 5.42.0
+      '@kubb/renderer-jsx': 5.42.0(@kubb/ast@5.42.0)
+      '@kubb/studio': 5.42.0
+      unplugin-kubb: 5.42.0(@scalar/openapi-types@0.9.10)(rolldown@1.4.0)(vite@8.4.2(@types/node@24.0.0)(jiti@2.7.0)(yaml@2.9.1))
     transitivePeerDependencies:
       - '@farmfe/core'
       - '@kubb/build'
@@ -4967,16 +4956,16 @@ snapshots:
       unist-util-is: 6.0.1
       unist-util-visit-parents: 6.1.0
 
-  unplugin-kubb@5.41.5(@scalar/openapi-types@0.9.10)(rolldown@1.4.0)(vite@8.4.2(@types/node@24.0.0)(jiti@2.7.0)(yaml@2.9.1)):
+  unplugin-kubb@5.42.0(@scalar/openapi-types@0.9.10)(rolldown@1.4.0)(vite@8.4.2(@types/node@24.0.0)(jiti@2.7.0)(yaml@2.9.1)):
     dependencies:
-      '@kubb/adapter-oas': 5.41.5(@scalar/openapi-types@0.9.10)
-      '@kubb/ast': 5.41.5
-      '@kubb/core': 5.41.5
-      '@kubb/parser-md': 5.41.5(@kubb/ast@5.41.5)(@kubb/core@5.41.5)
-      '@kubb/parser-ts': 5.41.5(@kubb/ast@5.41.5)(@kubb/core@5.41.5)
-      '@kubb/plugin-barrel': 5.41.5
+      '@kubb/adapter-oas': 5.42.0(@scalar/openapi-types@0.9.10)
+      '@kubb/ast': 5.42.0
+      '@kubb/core': 5.42.0
+      '@kubb/parser-md': 5.42.0(@kubb/ast@5.42.0)(@kubb/core@5.42.0)
+      '@kubb/parser-ts': 5.42.0(@kubb/ast@5.42.0)(@kubb/core@5.42.0)
+      '@kubb/plugin-barrel': 5.42.0
       jiti: 2.7.0
-      unplugin: 3.7.0(rolldown@1.4.0)(vite@8.4.2(@types/node@24.0.0)(jiti@2.7.0)(yaml@2.9.1))
+      unplugin: 3.8.0(rolldown@1.4.0)(vite@8.4.2(@types/node@24.0.0)(jiti@2.7.0)(yaml@2.9.1))
       yuku: 0.30.2
     optionalDependencies:
       rolldown: 1.4.0
@@ -4989,7 +4978,7 @@ snapshots:
       - bun-types-no-globals
       - unloader
 
-  unplugin@3.7.0(rolldown@1.4.0)(vite@8.4.2(@types/node@24.0.0)(jiti@2.7.0)(yaml@2.9.1)):
+  unplugin@3.8.0(rolldown@1.4.0)(vite@8.4.2(@types/node@24.0.0)(jiti@2.7.0)(yaml@2.9.1)):
     dependencies:
       '@jridgewell/remapping': 2.3.5
       '@rolldown/pluginutils': 1.1.2

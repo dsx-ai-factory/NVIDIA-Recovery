@@ -8,18 +8,16 @@ import type { V1GetWorkflowResponse } from './V1GetWorkflowResponse'
 export interface HeimdallServiceGetWorkflow2Path {
   /**
    * @description The opaque identifier of the workflow to get.
-   * @type string
    */
   workflowId: string;
 }
 
 /**
  * @description GetWorkflowResponse is the response for the GetWorkflow method.
- * @type object
  */
-export type HeimdallServiceGetWorkflow2Status200 = V1GetWorkflowResponse;
+export type HeimdallServiceGetWorkflow2Status200 = V1GetWorkflowResponse
 
-export type HeimdallServiceGetWorkflow2StatusDefault = RpcStatus;
+export type HeimdallServiceGetWorkflow2StatusDefault = RpcStatus
 
 export interface HeimdallServiceGetWorkflow2Options {
   body?: never;
@@ -36,4 +34,4 @@ export interface HeimdallServiceGetWorkflow2Responses {
 /**
  * @description Union of all possible responses
  */
-export type HeimdallServiceGetWorkflow2Response = HeimdallServiceGetWorkflow2Status200;
+export type HeimdallServiceGetWorkflow2Response = HeimdallServiceGetWorkflow2Status200

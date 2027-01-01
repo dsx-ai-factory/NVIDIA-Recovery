@@ -3,9 +3,9 @@
 
 import { toQueryParamString } from "~/app/api/utils";
 import type {
-  GetJobsJobNameMatchKey,
+  GetJobsJobNameMatchEnumKey,
   GetWorkflowsResponse,
-  GetWorkflowsWorkflowIdMatchKey,
+  GetWorkflowsWorkflowIdMatchEnumKey,
   JobExecutionStatuses,
   ListDagDependenciesResponse,
   NodeEvents,
@@ -17,7 +17,7 @@ export type JobKey = {
   jobId?: string;
   attemptIndex?: string;
   jobName?: string;
-  jobNameMatch?: GetJobsJobNameMatchKey;
+  jobNameMatch?: GetJobsJobNameMatchEnumKey;
 };
 
 export interface AgentAnalysis {
@@ -54,7 +54,7 @@ export function getJobKeysFromName(query: string | undefined = ""): JobKey[] {
 
 export async function fetchWorkflows(params: {
   workflowId?: string;
-  workflowIdMatch?: GetWorkflowsWorkflowIdMatchKey;
+  workflowIdMatch?: GetWorkflowsWorkflowIdMatchEnumKey;
   limit?: number;
   offset?: number;
 }): Promise<GetWorkflowsResponse> {
@@ -81,7 +81,7 @@ export async function fetchJobs(params: {
   jobGroupId?: string;
   jobId?: string;
   jobName?: string;
-  jobNameMatch?: GetJobsJobNameMatchKey;
+  jobNameMatch?: GetJobsJobNameMatchEnumKey;
   limit?: number;
   offset?: number;
   sortBy?: string;

@@ -8,4 +8,4 @@ export const recoveryOperation = {
   dag_release: 'dag_release',
 } as const;
 
-export type RecoveryOperationKey = (typeof recoveryOperation)[keyof typeof recoveryOperation];
+export type RecoveryOperationKey = (typeof recoveryOperation)[keyof typeof recoveryOperation]

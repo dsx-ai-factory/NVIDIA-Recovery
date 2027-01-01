@@ -25,5 +25,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function postJobs<ThrowOnError extends boolean = true>(options: Options<PostJobsOptions, ThrowOnError>): Unwrappable<RequestResult<PostJobsResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<PostJobsResponses, ThrowOnError>({ method: 'POST', url: '/jobs', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<PostJobsResponses, ThrowOnError>>(apiClient<PostJobsResponses, ThrowOnError>({ method: 'POST', url: '/jobs', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

@@ -6,8 +6,12 @@ import * as z from 'zod'
 import { notificationTypePreferencesSchema } from './notificationTypePreferencesSchema'
 
 /**
+ * UserPreferencesPut
  * Payload for creating/updating user preferences.
  */
 export const userPreferencesPutSchema = z.object({
+  /**
+   * NotificationTypePreferences
+   */
   notification_types: notificationTypePreferencesSchema.optional().default({"optional":false,"info":true,"performance_alert":true,"warning":true}),
-}).describe('Payload for creating/updating user preferences.')
+})

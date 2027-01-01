@@ -10,10 +10,28 @@ import { v1AdviceReconciliationReasonSchema } from './v1AdviceReconciliationReas
  * AdviceReconciliationStatus records one generation-scoped reconciliation observation.
  */
 export const v1AdviceReconciliationStatusSchema = z.object({
-  observedGeneration: z.string().regex(/^-?\d+$/).optional().describe('Advice generation observed by the controller.'),
-  disposition: v1AdviceReconciliationDispositionSchema.optional().default('ADVICE_RECONCILIATION_DISPOSITION_UNSPECIFIED').describe('Current lifecycle disposition for the observed generation.'),
-  reason: v1AdviceReconciliationReasonSchema.optional().default('ADVICE_RECONCILIATION_REASON_UNSPECIFIED').describe('Stable machine-readable explanation for the disposition.'),
-  observedAt: z.iso.datetime().optional().describe('Time of the fresh scheduler or policy observation.'),
-  transitionedAt: z.iso.datetime().optional().describe('Time the disposition or reason last changed.'),
-  diagnosticMessage: z.string().optional().describe('Optional bounded diagnostic text for operators.'),
-}).describe('AdviceReconciliationStatus records one generation-scoped reconciliation observation.')
+  /**
+   * Advice generation observed by the controller.
+   */
+  observedGeneration: z.string().regex(/^-?\d+$/).optional(),
+  /**
+   * Current lifecycle disposition for the observed generation.
+   */
+  disposition: v1AdviceReconciliationDispositionSchema.optional().default('ADVICE_RECONCILIATION_DISPOSITION_UNSPECIFIED'),
+  /**
+   * Stable machine-readable explanation for the disposition.
+   */
+  reason: v1AdviceReconciliationReasonSchema.optional().default('ADVICE_RECONCILIATION_REASON_UNSPECIFIED'),
+  /**
+   * Time of the fresh scheduler or policy observation.
+   */
+  observedAt: z.iso.datetime().optional(),
+  /**
+   * Time the disposition or reason last changed.
+   */
+  transitionedAt: z.iso.datetime().optional(),
+  /**
+   * Optional bounded diagnostic text for operators.
+   */
+  diagnosticMessage: z.string().optional(),
+})

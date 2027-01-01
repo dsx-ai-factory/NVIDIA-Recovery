@@ -7,9 +7,17 @@ import { auditEventPageCursorSchema } from './auditEventPageCursorSchema'
 import { auditEventSchema } from './auditEventSchema'
 
 /**
+ * AuditEventPage
  * One page of audit events.
  */
 export const auditEventPageSchema = z.object({
-  cursor: auditEventPageCursorSchema.describe('Opaque cursors for the adjacent pages.'),
+  /**
+   * AuditEventPageCursor
+   * Opaque cursors for the adjacent pages.
+   */
+  cursor: auditEventPageCursorSchema,
+  /**
+   * Items
+   */
   items: z.array(auditEventSchema),
-}).describe('One page of audit events.')
+})

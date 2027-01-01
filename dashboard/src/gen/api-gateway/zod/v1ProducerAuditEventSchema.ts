@@ -8,11 +8,32 @@ import * as z from 'zod'
  * ProducerAuditEvent is one structured event emitted by an NVIDIA Recovery component.
  */
 export const v1ProducerAuditEventSchema = z.object({
-  heimdallJobId: z.string().optional().describe('NVIDIA Recovery\'s internal identifier for the job.'),
-  eventProducer: z.string().optional().describe('Component that produced the event.'),
-  eventType: z.string().optional().describe('Stable event-type identifier.'),
-  eventLevel: z.string().optional().describe('Stable audit event-level identifier.'),
-  payload: z.object({}).optional().describe('Event-specific structured data.'),
-  eventProducedAt: z.string().regex(/^-?\d+$/).optional().describe('Producer emission time as Unix microseconds.'),
-  idempotencyKey: z.string().optional().describe('Producer-computed key used to discard duplicate events.'),
-}).describe('ProducerAuditEvent is one structured event emitted by an NVIDIA Recovery component.')
+  /**
+   * NVIDIA Recovery's internal identifier for the job.
+   */
+  heimdallJobId: z.string().optional(),
+  /**
+   * Component that produced the event.
+   */
+  eventProducer: z.string().optional(),
+  /**
+   * Stable event-type identifier.
+   */
+  eventType: z.string().optional(),
+  /**
+   * Stable audit event-level identifier.
+   */
+  eventLevel: z.string().optional(),
+  /**
+   * Event-specific structured data.
+   */
+  payload: z.object({}).optional(),
+  /**
+   * Producer emission time as Unix microseconds.
+   */
+  eventProducedAt: z.string().regex(/^-?\d+$/).optional(),
+  /**
+   * Producer-computed key used to discard duplicate events.
+   */
+  idempotencyKey: z.string().optional(),
+})

@@ -6,7 +6,10 @@ import { rpcStatusSchema } from './rpcStatusSchema'
 import { v1CreateOrUpdateJobRequestSchema } from './v1CreateOrUpdateJobRequestSchema'
 import { v1CreateOrUpdateJobResponseSchema } from './v1CreateOrUpdateJobResponseSchema'
 
-export const heimdallServiceCreateOrUpdateJobStatus200Schema = v1CreateOrUpdateJobResponseSchema.describe('CreateOrUpdateJobResponse is the response for creating or updating a job.')
+/**
+ * CreateOrUpdateJobResponse is the response for creating or updating a job.
+ */
+export const heimdallServiceCreateOrUpdateJobStatus200Schema = v1CreateOrUpdateJobResponseSchema
 
 export const heimdallServiceCreateOrUpdateJobStatusDefaultSchema = rpcStatusSchema
 
@@ -14,4 +17,8 @@ export const heimdallServiceCreateOrUpdateJobResponseSchema = heimdallServiceCre
 
 export const heimdallServiceCreateOrUpdateJobErrorSchema = heimdallServiceCreateOrUpdateJobStatusDefaultSchema
 
-export const heimdallServiceCreateOrUpdateJobBodySchema = v1CreateOrUpdateJobRequestSchema.describe('CreateOrUpdateJobRequest is used to create or update a job.\nIf a job with the same heimdall_job_id exists, it will be updated; otherwise, a new job will be created.')
+/**
+ * CreateOrUpdateJobRequest is used to create or update a job.
+ * If a job with the same heimdall_job_id exists, it will be updated; otherwise, a new job will be created.
+ */
+export const heimdallServiceCreateOrUpdateJobBodySchema = v1CreateOrUpdateJobRequestSchema

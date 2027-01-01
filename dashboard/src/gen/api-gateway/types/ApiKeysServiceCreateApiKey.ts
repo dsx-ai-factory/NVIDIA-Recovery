@@ -6,13 +6,13 @@ import type { RpcStatus } from './RpcStatus'
 import type { V1CreateApiKeyRequest } from './V1CreateApiKeyRequest'
 import type { V1CreateApiKeyResponse } from './V1CreateApiKeyResponse'
 
-export type ApiKeysServiceCreateApiKeyStatus200 = V1CreateApiKeyResponse;
+export type ApiKeysServiceCreateApiKeyStatus200 = V1CreateApiKeyResponse
 
-export type ApiKeysServiceCreateApiKeyStatus500 = unknown;
+export type ApiKeysServiceCreateApiKeyStatus500 = unknown
 
-export type ApiKeysServiceCreateApiKeyStatusDefault = RpcStatus;
+export type ApiKeysServiceCreateApiKeyStatusDefault = RpcStatus
 
-export type ApiKeysServiceCreateApiKeyBody = V1CreateApiKeyRequest;
+export type ApiKeysServiceCreateApiKeyBody = V1CreateApiKeyRequest
 
 export interface ApiKeysServiceCreateApiKeyOptions {
   body: ApiKeysServiceCreateApiKeyBody;
@@ -30,4 +30,4 @@ export interface ApiKeysServiceCreateApiKeyResponses {
 /**
  * @description Union of all possible responses
  */
-export type ApiKeysServiceCreateApiKeyResponse = ApiKeysServiceCreateApiKeyStatus200;
+export type ApiKeysServiceCreateApiKeyResponse = ApiKeysServiceCreateApiKeyStatus200

@@ -6,12 +6,10 @@ import type { NotificationTypePreferences } from './NotificationTypePreferences'
 
 /**
  * @description Payload for creating/updating user preferences.
- * @type object
  */
 export interface UserPreferencesPut {
   /**
    * @default {"optional":false,"info":true,"performance_alert":true,"warning":true}
-   * @type object | undefined
    */
   notification_types?: NotificationTypePreferences;
 }

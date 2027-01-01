@@ -5,6 +5,7 @@
 import * as z from 'zod'
 
 /**
+ * ApplicationIntentionDesiredState
  * Desired states that an application may request for its scheduler job.
  */
-export const applicationIntentionDesiredStateSchema = z.enum(['CANCELLED']).describe('Desired states that an application may request for its scheduler job.')
+export const applicationIntentionDesiredStateSchema = z.enum(['CANCELLED'])

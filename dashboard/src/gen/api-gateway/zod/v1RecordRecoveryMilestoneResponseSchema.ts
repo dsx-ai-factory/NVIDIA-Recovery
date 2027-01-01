@@ -8,7 +8,16 @@ import * as z from 'zod'
  * RecordRecoveryMilestoneResponse reports durable milestone acceptance.
  */
 export const v1RecordRecoveryMilestoneResponseSchema = z.object({
-  duplicate: z.boolean().optional().describe('Whether this idempotency key had already been recorded.'),
-  sequenceCompleted: z.boolean().optional().describe('Whether the sequence is completed after accepting this report.'),
-  endToEndDurationSeconds: z.number().optional().describe('Trigger-to-terminal-milestone duration when this report newly completed its sequence.'),
-}).describe('RecordRecoveryMilestoneResponse reports durable milestone acceptance.')
+  /**
+   * Whether this idempotency key had already been recorded.
+   */
+  duplicate: z.boolean().optional(),
+  /**
+   * Whether the sequence is completed after accepting this report.
+   */
+  sequenceCompleted: z.boolean().optional(),
+  /**
+   * Trigger-to-terminal-milestone duration when this report newly completed its sequence.
+   */
+  endToEndDurationSeconds: z.number().optional(),
+})

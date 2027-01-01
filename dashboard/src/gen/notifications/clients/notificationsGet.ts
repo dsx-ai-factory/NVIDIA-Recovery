@@ -13,5 +13,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function notificationsGet<ThrowOnError extends boolean = true>(options: Options<NotificationsGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<NotificationsGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<NotificationsGetResponses, ThrowOnError>({ method: 'GET', url: '/notifications', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<NotificationsGetResponses, ThrowOnError>>(apiClient<NotificationsGetResponses, ThrowOnError>({ method: 'GET', url: '/notifications', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

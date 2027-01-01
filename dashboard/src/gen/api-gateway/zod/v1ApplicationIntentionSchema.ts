@@ -11,7 +11,12 @@ import { v1ApplicationIntentionDesiredStateSchema } from './v1ApplicationIntenti
 export const v1ApplicationIntentionSchema = z.object({
   id: z.string().regex(/^-?\d+$/).optional(),
   jobId: z.string().optional(),
-  desiredState: v1ApplicationIntentionDesiredStateSchema.optional().default('APPLICATION_INTENTION_DESIRED_STATE_UNSPECIFIED').describe('State requested directly by the application for a scheduler job.\n\n - APPLICATION_INTENTION_DESIRED_STATE_CANCELLED: Stop recovery and cancel the current or next observed attempt.'),
+  /**
+   * State requested directly by the application for a scheduler job.
+   *
+   *  - APPLICATION_INTENTION_DESIRED_STATE_CANCELLED: Stop recovery and cancel the current or next observed attempt.
+   */
+  desiredState: v1ApplicationIntentionDesiredStateSchema.optional().default('APPLICATION_INTENTION_DESIRED_STATE_UNSPECIFIED'),
   reason: z.string().optional(),
   createdAt: z.iso.datetime().optional(),
-}).describe('Durable application request accepted by Job Manager.')
+})

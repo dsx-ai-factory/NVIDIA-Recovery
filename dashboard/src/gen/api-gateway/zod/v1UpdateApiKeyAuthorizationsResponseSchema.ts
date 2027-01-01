@@ -6,5 +6,8 @@ import * as z from 'zod'
 import { v1ApiKeySchema } from './v1ApiKeySchema'
 
 export const v1UpdateApiKeyAuthorizationsResponseSchema = z.object({
-  key: v1ApiKeySchema.optional().describe('Legacy response field. Disabled endpoints always return an error instead.'),
+  /**
+   * Legacy response field. Disabled endpoints always return an error instead.
+   */
+  key: v1ApiKeySchema.optional(),
 })

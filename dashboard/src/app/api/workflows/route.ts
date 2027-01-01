@@ -4,7 +4,7 @@
 import type { AxiosError } from "axios";
 import { type NextRequest, NextResponse } from "next/server";
 import {
-  type GetWorkflowsWorkflowIdMatchKey,
+  type GetWorkflowsWorkflowIdMatchEnumKey,
   getWorkflows,
   isResponseError,
 } from "~/gen/job-manager";
@@ -27,9 +27,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     const limit = Math.min(Number(searchParams.get("limit")) || 50, 100);
     const offset = Number(searchParams.get("offset")) || 0;
     const workflowId = searchParams.get("workflowId") || undefined;
-    const workflowIdMatch: GetWorkflowsWorkflowIdMatchKey | undefined =
+    const workflowIdMatch: GetWorkflowsWorkflowIdMatchEnumKey | undefined =
       searchParams.get("workflowIdMatch") as
-        | GetWorkflowsWorkflowIdMatchKey
+        | GetWorkflowsWorkflowIdMatchEnumKey
         | undefined;
 
     const { data: workflowsData } = await getWorkflows({

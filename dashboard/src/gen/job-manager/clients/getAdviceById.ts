@@ -22,5 +22,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function getAdviceById<ThrowOnError extends boolean = true>(options: Options<GetAdviceByIdOptions, ThrowOnError>): Unwrappable<RequestResult<GetAdviceByIdResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<GetAdviceByIdResponses, ThrowOnError>({ method: 'GET', url: '/advice/{heimdall_id}', ...config, styles: { ...config.styles, path: { heimdall_id: { style: 'simple', explode: false }, ...config.styles?.path } }, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<GetAdviceByIdResponses, ThrowOnError>>(apiClient<GetAdviceByIdResponses, ThrowOnError>({ method: 'GET', url: '/advice/{heimdall_id}', ...config, styles: { ...config.styles, path: { heimdall_id: { style: 'simple', explode: false }, ...config.styles?.path } }, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

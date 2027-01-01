@@ -7,19 +7,40 @@ import { HTTPValidationErrorSchema } from './HTTPValidationErrorSchema'
 import { getRecoverySequenceResponseSchema } from './getRecoverySequenceResponseSchema'
 import { recoveryOperationSchema } from './recoveryOperationSchema'
 
+/**
+ * Scheduler System
+ */
 export const getRecoverySequenceQuerySchedulerSystemSchema = z.string().min(1).max(32)
 
+/**
+ * Scheduler Scope
+ */
 export const getRecoverySequenceQuerySchedulerScopeSchema = z.string().min(1).refine((value) => { const characters = Array.from(value); return characters.length <= 256 && characters.every((character) => character.length !== 1 || character.charCodeAt(0) < 0xd800 || character.charCodeAt(0) > 0xdfff); }, { message: "Must contain at most 256 Unicode scalar values" })
 
+/**
+ * Job Id
+ */
 export const getRecoverySequenceQueryJobIdSchema = z.string().min(1).refine((value) => { const characters = Array.from(value); return characters.length <= 256 && characters.every((character) => character.length !== 1 || character.charCodeAt(0) < 0xd800 || character.charCodeAt(0) > 0xdfff); }, { message: "Must contain at most 256 Unicode scalar values" })
 
+/**
+ * Source Attempt Index
+ */
 export const getRecoverySequenceQuerySourceAttemptIndexSchema = z.int().min(0)
 
 export const getRecoverySequenceQueryOperationSchema = recoveryOperationSchema
 
-export const getRecoverySequenceStatus200Schema = getRecoverySequenceResponseSchema.describe('Canonical context of an existing backend-owned recovery sequence.').meta({ examples: [{"recoveryContext":{"tracestate":"tracestate","traceparent":"traceparent","triggeredAt":"2000-01-23T04:56:07.000+00:00","sequenceId":"sequenceId","operation":"restart"}}] })
+/**
+ * GetRecoverySequenceResponse
+ * Canonical context of an existing backend-owned recovery sequence.
+ * @example {"recoveryContext":{"tracestate":"tracestate","traceparent":"traceparent","triggeredAt":"2000-01-23T04:56:07.000+00:00","sequenceId":"sequenceId","operation":"restart"}}
+ */
+export const getRecoverySequenceStatus200Schema = getRecoverySequenceResponseSchema
 
-export const getRecoverySequenceStatus422Schema = HTTPValidationErrorSchema.meta({ examples: [{"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}] })
+/**
+ * HTTPValidationError
+ * @example {"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}
+ */
+export const getRecoverySequenceStatus422Schema = HTTPValidationErrorSchema
 
 export const getRecoverySequenceResponseSchema2 = getRecoverySequenceStatus200Schema
 

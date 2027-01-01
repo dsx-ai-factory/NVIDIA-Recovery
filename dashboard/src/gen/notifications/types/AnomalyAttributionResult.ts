@@ -6,10 +6,8 @@ import type { ErrorAttribution } from './ErrorAttribution'
 
 /**
  * @description Anomaly attribution result for job attempt.
- *
  * Examples:
  *     If `summary` and `insight` are provided, skip the detailed error attribution:
- *
  *         >>> message = AnomalyAttributionResult(
  *         ...     job_id="12345",
  *         ...     job_attempt_index=0,
@@ -50,9 +48,7 @@ import type { ErrorAttribution } from './ErrorAttribution'
  *         ...   Some insights from job manager.
  *         ... '''
  *         >>> assert_equal(message.render_message(), expected_message)
- *
  *     If `summary` and `insight` are omitted, should display all the attribution info:
- *
  *         >>> message = AnomalyAttributionResult(
  *         ...     job_id="12345",
  *         ...     job_attempt_index=0,
@@ -99,9 +95,7 @@ import type { ErrorAttribution } from './ErrorAttribution'
  *         ...     error attribution sources: ['APPLICATION_LOG', 'SYSLOG']
  *         ... '''
  *         >>> assert_equal(message.render_message(), expected_message)
- *
  *     The `error_message` can be `None`:
- *
  *         >>> message_with_none = AnomalyAttributionResult(
  *         ...     job_id="12345",
  *         ...     job_attempt_index=0,
@@ -148,12 +142,10 @@ import type { ErrorAttribution } from './ErrorAttribution'
  *         ...     error attribution sources: ['APPLICATION_LOG', 'SYSLOG']
  *         ... '''
  *         >>> assert_equal(message_with_none.render_message(), expected_message_with_none)
- * @type object
  */
 export interface AnomalyAttributionResult {
   /**
    * @default '/templates/AnomalyAttributionResult'
-   * @type string | undefined
    */
   template_id?: '/templates/AnomalyAttributionResult';
   job_id: string;
@@ -161,6 +153,6 @@ export interface AnomalyAttributionResult {
   anomaly_type: string;
   error_attributions: ErrorAttribution[];
   user: string;
-  summary?: string | (null | null);
-  insight?: string | (null | null);
+  summary?: string | null;
+  insight?: string | null;
 }

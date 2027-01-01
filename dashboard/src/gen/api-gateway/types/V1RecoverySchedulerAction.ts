@@ -10,4 +10,4 @@ export const v1RecoverySchedulerAction = {
   RECOVERY_SCHEDULER_ACTION_SLURM_CANCEL: 'RECOVERY_SCHEDULER_ACTION_SLURM_CANCEL',
 } as const;
 
-export type V1RecoverySchedulerActionKey = (typeof v1RecoverySchedulerAction)[keyof typeof v1RecoverySchedulerAction];
+export type V1RecoverySchedulerActionKey = (typeof v1RecoverySchedulerAction)[keyof typeof v1RecoverySchedulerAction]

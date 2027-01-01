@@ -13,20 +13,68 @@ import { v1NodeConstraintsSchema } from './v1NodeConstraintsSchema'
  * actual (observed) and desired (advisor-set) states.
  */
 export const v1JobSchema = z.object({
-  heimdallJobId: z.string().optional().describe('The UUID assigned by NVIDIA Recovery.'),
-  jobRunId: z.string().optional().describe('Legacy id for job for slurm systems.'),
-  jobId: z.string().optional().describe('Scheduler-specific job identifier.'),
-  workflowId: z.string().min(1).refine((value) => { const characters = Array.from(value); return characters.length <= 256 && characters.every((character) => character.length !== 1 || character.charCodeAt(0) < 0xd800 || character.charCodeAt(0) > 0xdfff); }, { message: "Must contain at most 256 Unicode scalar values" }).describe('The workflow ID this job belongs to.'),
-  attemptIndex: z.int32().optional().describe('The attempt index for this job.'),
-  nodes: z.array(z.string()).optional().describe('List of nodes associated with the job.'),
+  /**
+   * The UUID assigned by NVIDIA Recovery.
+   */
+  heimdallJobId: z.string().optional(),
+  /**
+   * Legacy id for job for slurm systems.
+   */
+  jobRunId: z.string().optional(),
+  /**
+   * Scheduler-specific job identifier.
+   */
+  jobId: z.string().optional(),
+  /**
+   * The workflow ID this job belongs to.
+   */
+  workflowId: z.string().min(1).refine((value) => { const characters = Array.from(value); return characters.length <= 256 && characters.every((character) => character.length !== 1 || character.charCodeAt(0) < 0xd800 || character.charCodeAt(0) > 0xdfff); }, { message: "Must contain at most 256 Unicode scalar values" }),
+  /**
+   * The attempt index for this job.
+   */
+  attemptIndex: z.int32().optional(),
+  /**
+   * List of nodes associated with the job.
+   */
+  nodes: z.array(z.string()).optional(),
+  /**
+   * Number of GPUs per node. kill?
+   */
   gpuCountPerNode: z.int32().optional(),
-  nodeConstraints: v1NodeConstraintsSchema.optional().describe('Node constraints observed on the job.'),
-  additionalProperties: v1JobAdditionalPropertiesSchema.optional().describe('Additional properties for the job.'),
-  state: v1JobStatusSchema.optional().default('JOB_STATUS_UNSPECIFIED').describe('The actual state of the job.'),
-  createdAt: z.iso.datetime().optional().describe('When the job was created.'),
-  lastSeen: z.iso.datetime().optional().describe('When the job was last seen.'),
-  updatedAt: z.iso.datetime().optional().describe('When the job was last updated.'),
+  /**
+   * Node constraints observed on the job.
+   */
+  nodeConstraints: v1NodeConstraintsSchema.optional(),
+  /**
+   * Additional properties for the job.
+   */
+  additionalProperties: v1JobAdditionalPropertiesSchema.optional(),
+  /**
+   * The actual state of the job.
+   */
+  state: v1JobStatusSchema.optional().default('JOB_STATUS_UNSPECIFIED'),
+  /**
+   * When the job was created.
+   */
+  createdAt: z.iso.datetime().optional(),
+  /**
+   * When the job was last seen.
+   */
+  lastSeen: z.iso.datetime().optional(),
+  /**
+   * When the job was last updated.
+   */
+  updatedAt: z.iso.datetime().optional(),
+  /**
+   * The name of the job
+   */
   jobName: z.string().optional(),
-  schedulerMetadata: z.object({}).optional().describe('Scheduler metadata that is specific to the scheduler such as kubernetes namespace or job kind.'),
-  recoveryConfig: v1JobRecoveryConfigSchema.optional().describe('Typed recovery policy for scheduler recovery behavior.'),
-}).describe('Job represents a job tracked by the Advisor, including both\nactual (observed) and desired (advisor-set) states.')
+  /**
+   * Scheduler metadata that is specific to the scheduler such as kubernetes namespace or job kind.
+   */
+  schedulerMetadata: z.object({}).optional(),
+  /**
+   * Typed recovery policy for scheduler recovery behavior.
+   */
+  recoveryConfig: v1JobRecoveryConfigSchema.optional(),
+})

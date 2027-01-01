@@ -5,6 +5,7 @@
 import * as z from 'zod'
 
 /**
+ * NoMoreReleasingJobs
  * autonomous recovery engine can't release any more jobs.
  * Examples:
  *     >>> message = NoMoreReleasingJobs(job_name="some-job", user="some-user")
@@ -16,7 +17,16 @@ import * as z from 'zod'
  *     >>> assert_equal(message.render_title(), expected_title)
  */
 export const noMoreReleasingJobsSchema = z.object({
+  /**
+   * Template Id
+   */
   template_id: z.enum(['/templates/NoMoreReleasingJobs']).optional().default('/templates/NoMoreReleasingJobs'),
+  /**
+   * Job Name
+   */
   job_name: z.string(),
+  /**
+   * User
+   */
   user: z.string(),
-}).describe('autonomous recovery engine can\'t release any more jobs.\n\nExamples:\n    >>> message = NoMoreReleasingJobs(job_name="some-job", user="some-user")\n    >>> expected_message = \'\'\'\\\n    ... No more jobs in `PENDING(JobHeldUser)` state for job name: some-job - won\'t release any new jobs.\n    ... \'\'\'\n    >>> assert_equal(message.render_message(), expected_message)\n\n    >>> expected_title = "No more pending jobs for some-job"\n    >>> assert_equal(message.render_title(), expected_title)')
+})

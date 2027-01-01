@@ -5,36 +5,32 @@
 import type { RpcStatus } from './RpcStatus'
 import type { V1GetRecoverySequenceResponse } from './V1GetRecoverySequenceResponse'
 
-export const heimdallServiceGetRecoverySequenceOperation = {
+export const heimdallServiceGetRecoverySequenceOperationEnum = {
   RECOVERY_OPERATION_UNSPECIFIED: 'RECOVERY_OPERATION_UNSPECIFIED',
   RECOVERY_OPERATION_RESTART: 'RECOVERY_OPERATION_RESTART',
   RECOVERY_OPERATION_TERMINATE: 'RECOVERY_OPERATION_TERMINATE',
   RECOVERY_OPERATION_DAG_RELEASE: 'RECOVERY_OPERATION_DAG_RELEASE',
 } as const;
 
-export type HeimdallServiceGetRecoverySequenceOperationKey = (typeof heimdallServiceGetRecoverySequenceOperation)[keyof typeof heimdallServiceGetRecoverySequenceOperation];
+export type HeimdallServiceGetRecoverySequenceOperationEnumKey = (typeof heimdallServiceGetRecoverySequenceOperationEnum)[keyof typeof heimdallServiceGetRecoverySequenceOperationEnum]
 
 export interface HeimdallServiceGetRecoverySequenceQuery {
   /**
    * @description Scheduler system name, for example "slurm".
-   * @type string
    */
   schedulerSystem: string;
   /**
    * @description Deployment or cluster scope that disambiguates scheduler job identifiers.
-   * @type string
    */
   schedulerScope: string;
   /**
    * @description Scheduler-specific job identifier.
-   * @type string
    */
   jobId: string;
   /**
    * @description Zero-based attempt index on which recovery was triggered.
    *
    * Format: `int32`
-   * @type integer
    */
   sourceAttemptIndex: number;
   /**
@@ -45,18 +41,16 @@ export interface HeimdallServiceGetRecoverySequenceQuery {
    *  - RECOVERY_OPERATION_TERMINATE: Terminate the source attempt.
    *  - RECOVERY_OPERATION_DAG_RELEASE: Release a held job after its DAG dependencies are satisfied.
    * @default 'RECOVERY_OPERATION_UNSPECIFIED'
-   * @type string
    */
-  operation: HeimdallServiceGetRecoverySequenceOperationKey;
+  operation: HeimdallServiceGetRecoverySequenceOperationEnumKey;
 }
 
 /**
  * @description GetRecoverySequenceResponse returns the sequence's canonical context.
- * @type object
  */
-export type HeimdallServiceGetRecoverySequenceStatus200 = V1GetRecoverySequenceResponse;
+export type HeimdallServiceGetRecoverySequenceStatus200 = V1GetRecoverySequenceResponse
 
-export type HeimdallServiceGetRecoverySequenceStatusDefault = RpcStatus;
+export type HeimdallServiceGetRecoverySequenceStatusDefault = RpcStatus
 
 export interface HeimdallServiceGetRecoverySequenceOptions {
   body?: never;
@@ -73,4 +67,4 @@ export interface HeimdallServiceGetRecoverySequenceResponses {
 /**
  * @description Union of all possible responses
  */
-export type HeimdallServiceGetRecoverySequenceResponse = HeimdallServiceGetRecoverySequenceStatus200;
+export type HeimdallServiceGetRecoverySequenceResponse = HeimdallServiceGetRecoverySequenceStatus200

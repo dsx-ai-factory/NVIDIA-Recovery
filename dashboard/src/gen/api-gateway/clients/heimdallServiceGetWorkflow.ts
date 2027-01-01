@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function heimdallServiceGetWorkflow<ThrowOnError extends boolean = true>(options: Options<HeimdallServiceGetWorkflowOptions, ThrowOnError>): Unwrappable<RequestResult<HeimdallServiceGetWorkflowResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<HeimdallServiceGetWorkflowResponses, ThrowOnError>({ method: 'GET', url: '/v1/workflows:lookup', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<HeimdallServiceGetWorkflowResponses, ThrowOnError>>(apiClient<HeimdallServiceGetWorkflowResponses, ThrowOnError>({ method: 'GET', url: '/v1/workflows:lookup', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

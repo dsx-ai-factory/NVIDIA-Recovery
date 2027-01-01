@@ -10,9 +10,12 @@ import { v1UpdateAdviceReconciliationStatusResponseSchema } from './v1UpdateAdvi
 /**
  * UUID of the Advice record being observed.
  */
-export const heimdallServiceUpdateAdviceReconciliationStatusPathHeimdallJobIdSchema = z.string().describe('UUID of the Advice record being observed.')
+export const heimdallServiceUpdateAdviceReconciliationStatusPathHeimdallJobIdSchema = z.string()
 
-export const heimdallServiceUpdateAdviceReconciliationStatusStatus200Schema = v1UpdateAdviceReconciliationStatusResponseSchema.describe('UpdateAdviceReconciliationStatusResponse returns the persisted status.')
+/**
+ * UpdateAdviceReconciliationStatusResponse returns the persisted status.
+ */
+export const heimdallServiceUpdateAdviceReconciliationStatusStatus200Schema = v1UpdateAdviceReconciliationStatusResponseSchema
 
 export const heimdallServiceUpdateAdviceReconciliationStatusStatusDefaultSchema = rpcStatusSchema
 
@@ -20,7 +23,10 @@ export const heimdallServiceUpdateAdviceReconciliationStatusResponseSchema = hei
 
 export const heimdallServiceUpdateAdviceReconciliationStatusErrorSchema = heimdallServiceUpdateAdviceReconciliationStatusStatusDefaultSchema
 
-export const heimdallServiceUpdateAdviceReconciliationStatusBodySchema = v1AdviceReconciliationStatusSchema.describe('Generation-scoped reconciliation status.')
+/**
+ * Generation-scoped reconciliation status.
+ */
+export const heimdallServiceUpdateAdviceReconciliationStatusBodySchema = v1AdviceReconciliationStatusSchema
 
 export const heimdallServiceUpdateAdviceReconciliationStatusPathSchema = z.object({
   heimdallJobId: heimdallServiceUpdateAdviceReconciliationStatusPathHeimdallJobIdSchema,

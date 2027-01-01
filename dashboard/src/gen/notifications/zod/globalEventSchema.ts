@@ -5,10 +5,20 @@
 import * as z from 'zod'
 
 /**
+ * GlobalEvent
  * A representation of a global attribution event (job-level, not tied to specific nodes).
  */
 export const globalEventSchema = z.object({
+  /**
+   * Template Id
+   */
   template_id: z.enum(['/partials/GlobalEvent']).optional().default('/partials/GlobalEvent'),
+  /**
+   * Error Attribution
+   */
   error_attribution: z.string(),
+  /**
+   * Error Attribution Sources
+   */
   error_attribution_sources: z.array(z.string()),
-}).describe('A representation of a global attribution event (job-level, not tied to specific nodes).')
+})

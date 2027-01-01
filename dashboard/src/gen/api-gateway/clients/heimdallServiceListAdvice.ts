@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function heimdallServiceListAdvice<ThrowOnError extends boolean = true>(options: Options<HeimdallServiceListAdviceOptions, ThrowOnError> = {}): Unwrappable<RequestResult<HeimdallServiceListAdviceResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<HeimdallServiceListAdviceResponses, ThrowOnError>({ method: 'GET', url: '/v1/advice', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<HeimdallServiceListAdviceResponses, ThrowOnError>>(apiClient<HeimdallServiceListAdviceResponses, ThrowOnError>({ method: 'GET', url: '/v1/advice', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

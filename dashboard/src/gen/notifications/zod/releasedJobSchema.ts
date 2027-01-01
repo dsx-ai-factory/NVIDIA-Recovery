@@ -5,6 +5,7 @@
 import * as z from 'zod'
 
 /**
+ * ReleasedJob
  * Advice to release a job attempt has been issued.
  * Examples:
  *     >>> message = ReleasedJob(
@@ -21,9 +22,24 @@ import * as z from 'zod'
  *     >>> assert_equal(message.render_title(), expected_title)
  */
 export const releasedJobSchema = z.object({
+  /**
+   * Template Id
+   */
   template_id: z.enum(['/templates/ReleasedJob']).optional().default('/templates/ReleasedJob'),
+  /**
+   * Job Id
+   */
   job_id: z.string(),
+  /**
+   * Job Attempt Index
+   */
   job_attempt_index: z.int(),
+  /**
+   * Job Name
+   */
   job_name: z.string(),
+  /**
+   * User
+   */
   user: z.string(),
-}).describe('Advice to release a job attempt has been issued.\n\nExamples:\n    >>> message = ReleasedJob(\n    ...     job_id="123",\n    ...     job_attempt_index=4,\n    ...     job_name="some-job",\n    ...     user="some-user",\n    ... )\n    >>> expected_message = \'\'\'\\\n    ... Advice to release job 123(4) (job name: some-job) issued.\n    ... \'\'\'\n    >>> assert_equal(message.render_message(), expected_message)\n\n    >>> expected_title = "Advice to release job 123 issued"\n    >>> assert_equal(message.render_title(), expected_title)')
+})

@@ -5,11 +5,22 @@
 import * as z from 'zod'
 
 /**
+ * JobGroupStatus
  * The public facing data model of a job group's aggregated metadata, derived from
  * the job execution records belonging to the group.
+ * @example {"job_group_id":"job_group_id","unique_job_count":6,"total_job_attempt_count":1}
  */
 export const jobGroupStatusSchema = z.object({
+  /**
+   * Job Group Id
+   */
   job_group_id: z.string(),
+  /**
+   * Unique Job Count
+   */
   unique_job_count: z.int(),
+  /**
+   * Total Job Attempt Count
+   */
   total_job_attempt_count: z.int(),
-}).describe('The public facing data model of a job group\'s aggregated metadata, derived from\nthe job execution records belonging to the group.').meta({ examples: [{"job_group_id":"job_group_id","unique_job_count":6,"total_job_attempt_count":1}] })
+})

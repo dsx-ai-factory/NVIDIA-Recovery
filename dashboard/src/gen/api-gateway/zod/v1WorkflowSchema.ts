@@ -9,8 +9,20 @@ import * as z from 'zod'
  */
 export const v1WorkflowSchema = z.object({
   workflowId: z.string().min(1).refine((value) => { const characters = Array.from(value); return characters.length <= 256 && characters.every((character) => character.length !== 1 || character.charCodeAt(0) < 0xd800 || character.charCodeAt(0) > 0xdfff); }, { message: "Must contain at most 256 Unicode scalar values" }),
-  schedulerWorkflowId: z.string().optional().describe('The ID of the workflow.'),
-  name: z.string().optional().describe('The name of the workflow.'),
-  startTime: z.iso.datetime().optional().describe('The start time of the workflow as utc unix timestamp.'),
-  endTime: z.iso.datetime().optional().describe('The end time of the workflow as utc unix timestamp.'),
-}).describe('Workflow is the workflow.')
+  /**
+   * The ID of the workflow.
+   */
+  schedulerWorkflowId: z.string().optional(),
+  /**
+   * The name of the workflow.
+   */
+  name: z.string().optional(),
+  /**
+   * The start time of the workflow as utc unix timestamp.
+   */
+  startTime: z.iso.datetime().optional(),
+  /**
+   * The end time of the workflow as utc unix timestamp.
+   */
+  endTime: z.iso.datetime().optional(),
+})

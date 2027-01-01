@@ -6,5 +6,8 @@ import * as z from 'zod'
 import { v1ApiKeySchema } from './v1ApiKeySchema'
 
 export const v1RetrieveApiKeyResponseSchema = z.object({
-  key: v1ApiKeySchema.optional().describe('API-key metadata retained for disabled compatibility endpoints.'),
+  /**
+   * API-key metadata retained for disabled compatibility endpoints.
+   */
+  key: v1ApiKeySchema.optional(),
 })

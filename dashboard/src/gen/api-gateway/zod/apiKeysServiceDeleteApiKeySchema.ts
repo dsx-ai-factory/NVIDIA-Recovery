@@ -9,7 +9,7 @@ import { v1DeleteApiKeyResponseSchema } from './v1DeleteApiKeyResponseSchema'
 /**
  * Legacy key ID path parameter retained for compatibility.
  */
-export const apiKeysServiceDeleteApiKeyPathKeyIdSchema = z.string().describe('Legacy key ID path parameter retained for compatibility.')
+export const apiKeysServiceDeleteApiKeyPathKeyIdSchema = z.string()
 
 export const apiKeysServiceDeleteApiKeyStatus200Schema = v1DeleteApiKeyResponseSchema
 

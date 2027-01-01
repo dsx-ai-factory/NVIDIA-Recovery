@@ -5,10 +5,26 @@
 import * as z from 'zod'
 import { recoveryOperationSchema } from './recoveryOperationSchema'
 
+/**
+ * RecoveryContext
+ * @example {"tracestate":"tracestate","traceparent":"traceparent","triggeredAt":"2000-01-23T04:56:07.000+00:00","sequenceId":"sequenceId","operation":"restart"}
+ */
 export const recoveryContextSchema = z.object({
+  /**
+   * Sequenceid
+   */
   sequenceId: z.string().min(1).max(64),
+  /**
+   * Traceparent
+   */
   traceparent: z.string().min(1).max(128),
   tracestate: z.string().max(512).nullish(),
+  /**
+   * Triggeredat
+   */
   triggeredAt: z.iso.datetime(),
+  /**
+   * RecoveryOperation
+   */
   operation: recoveryOperationSchema,
-}).meta({ examples: [{"tracestate":"tracestate","traceparent":"traceparent","triggeredAt":"2000-01-23T04:56:07.000+00:00","sequenceId":"sequenceId","operation":"restart"}] })
+})

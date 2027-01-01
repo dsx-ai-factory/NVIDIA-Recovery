@@ -9,9 +9,24 @@ import { v1RemediationActionSchema } from './v1RemediationActionSchema'
  * Issue represents a detected issue with a job.
  */
 export const v1IssueSchema = z.object({
-  issueType: z.string().optional().describe('The type of issue detected.'),
-  timestamp: z.iso.datetime().optional().describe('When the issue was detected.'),
-  detectedBy: z.string().optional().describe('What detected this issue (e.g., "watcher", "advisor").'),
-  relevantLogLines: z.array(z.string()).optional().describe('Relevant log lines related to the issue.'),
-  remediationActions: z.array(v1RemediationActionSchema).optional().describe('Actions taken to remediate this issue.'),
-}).describe('Issue represents a detected issue with a job.')
+  /**
+   * The type of issue detected.
+   */
+  issueType: z.string().optional(),
+  /**
+   * When the issue was detected.
+   */
+  timestamp: z.iso.datetime().optional(),
+  /**
+   * What detected this issue (e.g., "watcher", "advisor").
+   */
+  detectedBy: z.string().optional(),
+  /**
+   * Relevant log lines related to the issue.
+   */
+  relevantLogLines: z.array(z.string()).optional(),
+  /**
+   * Actions taken to remediate this issue.
+   */
+  remediationActions: z.array(v1RemediationActionSchema).optional(),
+})

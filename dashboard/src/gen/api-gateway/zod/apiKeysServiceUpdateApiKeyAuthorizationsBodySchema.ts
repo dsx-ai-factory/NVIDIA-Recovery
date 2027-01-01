@@ -5,5 +5,8 @@
 import * as z from 'zod'
 
 export const apiKeysServiceUpdateApiKeyAuthorizationsBodySchema = z.object({
-  authorizations: z.array(z.string()).optional().describe('Legacy authorization input ignored by the disabled compatibility endpoint.'),
+  /**
+   * Legacy authorization input ignored by the disabled compatibility endpoint.
+   */
+  authorizations: z.array(z.string()).optional(),
 })

@@ -9,4 +9,4 @@ export const v1RecoveryOperation = {
   RECOVERY_OPERATION_DAG_RELEASE: 'RECOVERY_OPERATION_DAG_RELEASE',
 } as const;
 
-export type V1RecoveryOperationKey = (typeof v1RecoveryOperation)[keyof typeof v1RecoveryOperation];
+export type V1RecoveryOperationKey = (typeof v1RecoveryOperation)[keyof typeof v1RecoveryOperation]

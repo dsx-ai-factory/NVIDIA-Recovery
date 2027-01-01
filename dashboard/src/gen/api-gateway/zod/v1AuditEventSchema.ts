@@ -9,11 +9,32 @@ import { v1AuditEventHumanSummarySchema } from './v1AuditEventHumanSummarySchema
  * AuditEvent is the public projection of a persisted event.
  */
 export const v1AuditEventSchema = z.object({
-  heimdallJobId: z.string().optional().describe('Internal job identifier; distinct from the private storage row identifier.'),
-  eventProducer: z.string().optional().describe('Component that produced the event.'),
-  eventType: z.string().optional().describe('Stable event-type identifier.'),
-  eventLevel: z.string().optional().describe('Stable audit event-level identifier.'),
-  payload: z.object({}).optional().describe('Event-specific structured data.'),
-  eventProducedAt: z.string().regex(/^-?\d+$/).optional().describe('Producer emission time as Unix microseconds.'),
-  summary: v1AuditEventHumanSummarySchema.optional().describe('Human-readable event details.'),
-}).describe('AuditEvent is the public projection of a persisted event.')
+  /**
+   * Internal job identifier; distinct from the private storage row identifier.
+   */
+  heimdallJobId: z.string().optional(),
+  /**
+   * Component that produced the event.
+   */
+  eventProducer: z.string().optional(),
+  /**
+   * Stable event-type identifier.
+   */
+  eventType: z.string().optional(),
+  /**
+   * Stable audit event-level identifier.
+   */
+  eventLevel: z.string().optional(),
+  /**
+   * Event-specific structured data.
+   */
+  payload: z.object({}).optional(),
+  /**
+   * Producer emission time as Unix microseconds.
+   */
+  eventProducedAt: z.string().regex(/^-?\d+$/).optional(),
+  /**
+   * Human-readable event details.
+   */
+  summary: v1AuditEventHumanSummarySchema.optional(),
+})

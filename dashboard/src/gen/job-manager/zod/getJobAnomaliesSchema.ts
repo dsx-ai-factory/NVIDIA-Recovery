@@ -6,13 +6,20 @@ import * as z from 'zod'
 import { HTTPValidationErrorSchema } from './HTTPValidationErrorSchema'
 import { jobAnomalySchema } from './jobAnomalySchema'
 
+/**
+ * Job Id
+ */
 export const getJobAnomaliesPathJobIdSchema = z.string()
 
 export const getJobAnomaliesQueryJobAttemptIndexSchema = z.int().nullish()
 
 export const getJobAnomaliesStatus200Schema = z.array(jobAnomalySchema)
 
-export const getJobAnomaliesStatus422Schema = HTTPValidationErrorSchema.meta({ examples: [{"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}] })
+/**
+ * HTTPValidationError
+ * @example {"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}
+ */
+export const getJobAnomaliesStatus422Schema = HTTPValidationErrorSchema
 
 export const getJobAnomaliesResponseSchema = getJobAnomaliesStatus200Schema
 

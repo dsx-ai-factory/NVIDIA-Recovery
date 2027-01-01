@@ -26,5 +26,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function getAdminUsers<ThrowOnError extends boolean = true>(options: Options<GetAdminUsersOptions, ThrowOnError> = {}): Unwrappable<RequestResult<GetAdminUsersResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<GetAdminUsersResponses, ThrowOnError>({ method: 'GET', url: '/admin/users', ...config, styles: { ...config.styles, query: { job_states: { style: 'form', explode: true }, limit: { style: 'form', explode: true }, offset: { style: 'form', explode: true }, desc: { style: 'form', explode: true }, ...config.styles?.query } }, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<GetAdminUsersResponses, ThrowOnError>>(apiClient<GetAdminUsersResponses, ThrowOnError>({ method: 'GET', url: '/admin/users', ...config, styles: { ...config.styles, query: { job_states: { style: 'form', explode: true }, limit: { style: 'form', explode: true }, offset: { style: 'form', explode: true }, desc: { style: 'form', explode: true }, ...config.styles?.query } }, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

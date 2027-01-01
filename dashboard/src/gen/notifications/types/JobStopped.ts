@@ -4,7 +4,6 @@
 
 /**
  * @description Advice to stop a job attempt has been issued.
- *
  * Examples:
  *     >>> message = JobStopped(
  *     ...     job_id="456",
@@ -20,12 +19,9 @@
  *     ... Log: `this is the event body`.
  *     ... '''
  *     >>> assert_equal(message.render_message(), expected_message)
- *
  *     >>> expected_title = "Advice to stop job 456 issued"
  *     >>> assert_equal(message.render_title(), expected_title)
- *
  *     The `event_body` is optional:
- *
  *     >>> message = JobStopped(
  *     ...     job_id="456",
  *     ...     job_attempt_index=7,
@@ -38,18 +34,16 @@
  *     ... Reason: `SILLY`.
  *     ... '''
  *     >>> assert_equal(message.render_message(), expected_message)
- * @type object
  */
 export interface JobStopped {
   /**
    * @default '/templates/JobStopped'
-   * @type string | undefined
    */
   template_id?: '/templates/JobStopped';
   job_id: string;
   job_attempt_index: number;
   job_name: string;
   event_type: string;
-  event_body?: string | (null | null);
+  event_body?: string | null;
   user: string;
 }

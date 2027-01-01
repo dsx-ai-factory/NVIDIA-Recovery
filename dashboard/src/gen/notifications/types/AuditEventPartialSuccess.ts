@@ -4,18 +4,15 @@
 
 /**
  * @description Partial result; accepted equals submitted minus rejected.
- * @type object
  */
 export interface AuditEventPartialSuccess {
   /**
    * @description Number of rejected events.
    * @minimum 1
-   * @type integer
    */
   rejected_events: number;
   /**
    * @description Human-readable explanation of why events were rejected.
-   * @type string
    */
   error_message: string;
 }

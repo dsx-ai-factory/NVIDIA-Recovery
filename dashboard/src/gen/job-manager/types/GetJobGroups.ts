@@ -8,29 +8,24 @@ import type { JobGroupStatuses } from './JobGroupStatuses'
 export interface GetJobGroupsQuery {
   /**
    * @description Filter by a specific job group ID.
-   * @type string | undefined
    */
   job_group_id?: string | null;
   /**
    * @description The user filter.
-   * @type string | undefined
    */
   user?: string | null;
   /**
    * @description The maximum number of records to return.
    * @default 50
-   * @type integer | undefined
    */
   limit?: number;
   /**
    * @description The offset to start the records from.
    * @default 0
-   * @type integer | undefined
    */
   offset?: number;
   /**
    * @description Comma separated list of fields to sort by. Valid fields: job_group_id, unique_job_count, total_job_attempt_count. Format: 'field:order' pairs, e.g., 'total_job_attempt_count:desc'.
-   * @type string | undefined
    */
   sort_by?: string | null;
 }
@@ -38,16 +33,10 @@ export interface GetJobGroupsQuery {
 /**
  * @description This class is used to return a list of job group statuses from the job manager's REST API. Since the response is
  * paginated, this class also contains the total number of items that match the query.
- * @example {"item_count":0,"job_groups":[{"job_group_id":"job_group_id","unique_job_count":6,"total_job_attempt_count":1},{"job_group_id":"job_group_id","unique_job_count":6,"total_job_attempt_count":1}]}
- * @type object
  */
-export type GetJobGroupsStatus200 = JobGroupStatuses;
+export type GetJobGroupsStatus200 = JobGroupStatuses
 
-/**
- * @example {"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}
- * @type object
- */
-export type GetJobGroupsStatus422 = HTTPValidationError;
+export type GetJobGroupsStatus422 = HTTPValidationError
 
 export interface GetJobGroupsOptions {
   body?: never;
@@ -64,4 +53,4 @@ export interface GetJobGroupsResponses {
 /**
  * @description Union of all possible responses
  */
-export type GetJobGroupsResponse = GetJobGroupsStatus200;
+export type GetJobGroupsResponse = GetJobGroupsStatus200

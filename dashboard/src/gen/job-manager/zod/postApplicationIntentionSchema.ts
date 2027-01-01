@@ -6,12 +6,26 @@ import { HTTPValidationErrorSchema } from './HTTPValidationErrorSchema'
 import { applicationIntentionInputSchema } from './applicationIntentionInputSchema'
 import { applicationIntentionSchema } from './applicationIntentionSchema'
 
-export const postApplicationIntentionStatus200Schema = applicationIntentionSchema.describe('Durably accepted application intention for a scheduler job.').meta({ examples: [{"reason":"reason","job_id":"job_id","created_at":"2000-01-23T04:56:07.000+00:00","desired_state":"CANCELLED","id":0}] })
+/**
+ * ApplicationIntention
+ * Durably accepted application intention for a scheduler job.
+ * @example {"reason":"reason","job_id":"job_id","created_at":"2000-01-23T04:56:07.000+00:00","desired_state":"CANCELLED","id":0}
+ */
+export const postApplicationIntentionStatus200Schema = applicationIntentionSchema
 
-export const postApplicationIntentionStatus422Schema = HTTPValidationErrorSchema.meta({ examples: [{"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}] })
+/**
+ * HTTPValidationError
+ * @example {"detail":[{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"},{"msg":"msg","loc":["ValidationError_loc_inner","ValidationError_loc_inner"],"input":"","ctx":"{}","type":"type"}]}
+ */
+export const postApplicationIntentionStatus422Schema = HTTPValidationErrorSchema
 
 export const postApplicationIntentionResponseSchema = postApplicationIntentionStatus200Schema
 
 export const postApplicationIntentionErrorSchema = postApplicationIntentionStatus422Schema
 
-export const postApplicationIntentionBodySchema = applicationIntentionInputSchema.describe('Application request to stop a scheduler job and prevent later retries.').meta({ examples: [{"reason":"reason","job_id":"job_id","desired_state":"CANCELLED"}] })
+/**
+ * ApplicationIntentionInput
+ * Application request to stop a scheduler job and prevent later retries.
+ * @example {"reason":"reason","job_id":"job_id","desired_state":"CANCELLED"}
+ */
+export const postApplicationIntentionBodySchema = applicationIntentionInputSchema

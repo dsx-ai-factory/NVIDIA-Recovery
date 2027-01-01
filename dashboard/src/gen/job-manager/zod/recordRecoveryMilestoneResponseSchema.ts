@@ -4,8 +4,18 @@
 
 import * as z from 'zod'
 
+/**
+ * RecordRecoveryMilestoneResponse
+ * @example {"duplicate":true,"endToEndDurationSeconds":0.08008281904610115,"sequenceCompleted":true}
+ */
 export const recordRecoveryMilestoneResponseSchema = z.object({
+  /**
+   * Duplicate
+   */
   duplicate: z.boolean(),
+  /**
+   * Sequencecompleted
+   */
   sequenceCompleted: z.boolean(),
   endToEndDurationSeconds: z.number().min(0).nullish(),
-}).meta({ examples: [{"duplicate":true,"endToEndDurationSeconds":0.08008281904610115,"sequenceCompleted":true}] })
+})

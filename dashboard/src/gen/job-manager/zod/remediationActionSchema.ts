@@ -6,12 +6,23 @@ import * as z from 'zod'
 import { resourceDetailSchema } from './resourceDetailSchema'
 
 /**
+ * RemediationAction
  * Describes a specific action to take to remediate an issue.
  * This model is compatible with the NVIDIA Recovery Advice CRD and matches the Go client schema.
+ * @example {"actionType":"actionType","reason":"reason","resourceDetails":[{"resourceId":"resourceId","details":"details","resourceType":"resourceType"},{"resourceId":"resourceId","details":"details","resourceType":"resourceType"}],"timestamp":"2000-01-23T04:56:07.000+00:00"}
  */
 export const remediationActionSchema = z.object({
+  /**
+   * Actiontype
+   */
   actionType: z.string(),
+  /**
+   * Timestamp
+   */
   timestamp: z.iso.datetime(),
+  /**
+   * Reason
+   */
   reason: z.string(),
   resourceDetails: z.array(resourceDetailSchema).nullish(),
-}).describe('Describes a specific action to take to remediate an issue.\n\nThis model is compatible with the NVIDIA Recovery Advice CRD and matches the Go client schema.').meta({ examples: [{"actionType":"actionType","reason":"reason","resourceDetails":[{"resourceId":"resourceId","details":"details","resourceType":"resourceType"},{"resourceId":"resourceId","details":"details","resourceType":"resourceType"}],"timestamp":"2000-01-23T04:56:07.000+00:00"}] })
+})
