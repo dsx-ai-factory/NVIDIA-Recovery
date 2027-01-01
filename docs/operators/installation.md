@@ -351,12 +351,33 @@ Optional telemetry is described in [operations](operations.md#optional-external-
 
 Job Manager, Watcher, and ADI discover the default Notifications Service in the
 same Helm release. Job Manager uses that URL for recovery notifications and,
-unless overridden, `/v1/audit/events` for audit delivery. A custom Notifications
-name or port requires explicit URLs: `job-manager.service_config.notification_service_url`,
-`watcher.config.service.audit_trail.destination`, and
-`anomaly-detection-isolator.audit_trail.destination`. Job Manager's separate
-`service_config.audit_trail.destination` may override only its audit receiver;
-an explicit empty destination (`""`) selects logging-only audit output.
+unless overridden, `/v1/audit/events` for audit delivery. API Gateway defaults
+to `http://notifications:8080`. Set `api-gateway.audit.endpoint` to the actual
+Notifications base URL even with default chart values if the names differ.
+For example, release `prod` uses `http://prod-notifications:8080`.
+
+For a custom Notifications name or port, also set
+`job-manager.service_config.notification_service_url` to that base URL. Set
+`watcher.config.service.audit_trail.destination` and
+`anomaly-detection-isolator.audit_trail.destination` to the full URL including
+`/v1/audit/events`. Match `dashboard.app.notificationsPort` to the Service port.
+For a Service named `<release>-<suffix>`, set
+`dashboard.app.notificationsHostPostfix` to `<suffix>`. For other names, use
+`dashboard.app.notificationsHost` only if your Dashboard chart exposes that
+setting. On postfix-only versions, keep a compatible Service name or provide
+a matching DNS alias. The bundled Notifications schema rejects
+`notifications.fullnameOverride`. Use the actual rendered Service name when
+configuring clients for this chart.
+
+Job Manager's separate `service_config.audit_trail.destination` overrides only
+its audit receiver. An explicit empty destination (`""`) selects logging-only
+audit output.
+
+The Notifications chart sets `HTTP_PORT` in the mounted `settings.toml` from
+`notifications.port`. During an upgrade, deploy the updated Notifications
+image on port `8080` before switching to a custom port. Earlier images always
+listen on `8080`. Return the Service and clients to `8080` before rolling back
+to an earlier image. Custom startup commands must bind the selected port.
 
 The MySQL PVC contains persistent state and may survive uninstall. Review its
 StorageClass, sizing, retention, and backup policy before retaining useful data.

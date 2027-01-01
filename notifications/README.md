@@ -23,6 +23,11 @@ uv run --locked uvicorn notifications.main:app --host 0.0.0.0 --port 8080
 
 and open your browser at `http://localhost:8080/docs/` to see the docs.
 
+The packaged `notifications` command reads `HTTP_PORT` from `settings.toml`
+and defaults to `8080`. Set it to an integer between 1 and 65535. The Helm
+chart writes this setting from `notifications.port` in the umbrella chart.
+When launching Uvicorn directly, use its `--port` argument as shown above.
+
 ## Running with Docker Compose
 
 ### Run the service
