@@ -54,7 +54,7 @@ data:
     {{ end }}
     NODE_TLS_REJECT_UNAUTHORIZED=0
 
-    JOB_MANAGER_HOST=http://job-manager:8080
+    JOB_MANAGER_HOST=http://job-manager:{{ .Values.app.jobManagerPort | default 8080 }}
     {{ if .Values.app.agent.enabled }}
     AGENT_API_URL={{ .Values.app.agent.apiURL | quote }}
     AGENT_WEB_URL={{ .Values.app.agent.webURL | quote }}
