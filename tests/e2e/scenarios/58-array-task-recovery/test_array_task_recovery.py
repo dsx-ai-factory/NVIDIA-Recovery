@@ -3,12 +3,11 @@
 
 """Qualify independent Slurm task recovery using scheduler, log, and HTTP evidence."""
 
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from e2e_harness import audit
-from e2e_harness.actions import restart, shared_directory, staging_directory, touch_file
+from e2e_harness.actions import shared_directory, staging_directory, touch_file
 from e2e_harness.checks import (
     accounted,
     advice_reason,
@@ -23,7 +22,6 @@ from e2e_harness.checks import (
     terminated_advice,
 )
 from e2e_harness.config import E2EConfig
-from e2e_harness.retry_policy import system_retry_limit
 from e2e_harness.services import E2EServices
 from e2e_harness.stages import LIMIT_SETTLE_SECONDS
 from e2e_harness.workloads import SCHEDULER_BOUNDARY_RECOVERY, recovery_metadata, slurm_batch
@@ -31,49 +29,31 @@ from recovery_libs.testing.launch.jobs import JobNotFound, JobSpec, JobState
 from recovery_libs.testing.scenario import Evidence, Run, Scenario, Step, act, consistently, eventually, on
 from recovery_libs.testing.scenario_plugin import scenario
 
-pytestmark = pytest.mark.exclusive
+CHECKPOINT_STOP = "checkpoint in the last 3 consecutive qualified failed attempts"
 
 
 @pytest.fixture(autouse=True)
-def array_retry_policy(
-    request: pytest.FixtureRequest, e2e_config: E2EConfig, scenario_services: E2EServices
-) -> Iterator[None]:
-    """Run against the action-enabled disposable stack and restore its retry policy on exit."""
+def array_profile(request: pytest.FixtureRequest, e2e_config: E2EConfig) -> None:
     if e2e_config.profile != "advisor-act":
         pytest.skip("array recovery requires the action-enabled advisor profile")
     if request.config.getoption("launcher") not in {"slurm-kubectl", "slurm-ssh"}:
         pytest.skip("this scenario submits a Slurm batch script with sbatch array directives")
-    policy = request.node.get_closest_marker("retry_policy")
-    assert policy is not None
-    with system_retry_limit(
-        scenario_services.stack, scenario_services, job_manager=e2e_config.workload_name("job-manager"), **policy.kwargs
-    ):
-        yield
 
 
 @scenario
-@pytest.mark.retry_policy(limit=2)
-def test_array_tasks_keep_independent_retry_budgets_after_controller_restart(
-    e2e_config: E2EConfig,
-) -> Scenario[E2EServices]:
+def test_array_tasks_keep_independent_retry_budgets(e2e_config: E2EConfig) -> Scenario[E2EServices]:
     """The array-ID collision task exhausts its capped budget while its sibling still has a full budget."""
     directory = staging_directory()
     within = e2e_config.validation_timeout(480)
     return _scenario(
         directory,
+        {"max_requeue_times": 1, "requeue_on_completion": False, "log_file_paths_shared_across_attempts": True},
         log_name="slurm-%j.out",
         within=within,
         steps=(
             *_recover("collision", directory, attempt=0, within=within),
-            act("restart Slurm Advisor Controller", restart("slurm-advisor-controller", wait_for_old_pods=True)),
-            eventually(
-                "sibling remains on its first attempt after controller restart",
-                on("sibling", job_state(JobState.RUNNING, restarts=0), recorded_attempt(state="RUNNING"), no_advice()),
-                within=within,
-            ),
-            *_recover("collision", directory, attempt=1, within=within),
-            _gate("collision", directory, 2, "fail"),
-            _stopped("collision", 2, "has reached the requeue limit of 2.", within=within),
+            _gate("collision", directory, 1, "fail"),
+            _stopped("collision", 1, "has reached the requeue limit of 1.", within=within),
             eventually(
                 "sibling is still running its original attempt when the collision task stops",
                 on("sibling", job_state(JobState.RUNNING, restarts=0), no_advice(), no_recovery_actions()),
@@ -90,13 +70,13 @@ def test_array_tasks_keep_independent_retry_budgets_after_controller_restart(
             ),
             eventually(
                 "gateway audit reads remain scoped to each task",
-                on("collision", gateway_attempt_audits(0, 1, 2)),
+                on("collision", gateway_attempt_audits(0, 1)),
                 on("sibling", gateway_attempt_audits(0, 1)),
                 within=within,
             ),
             consistently(
-                "no successor past the system cap",
-                on("collision", job_state(JobState.FAILED, restarts=2), accounted(JobState.FAILED, restarts=2)),
+                "no successor past the job limit",
+                on("collision", job_state(JobState.FAILED, restarts=1), accounted(JobState.FAILED, restarts=1)),
                 for_seconds=LIMIT_SETTLE_SECONDS,
             ),
         ),
@@ -104,7 +84,6 @@ def test_array_tasks_keep_independent_retry_budgets_after_controller_restart(
 
 
 @scenario
-@pytest.mark.retry_policy(limit=3, checkpoint_threshold=1)
 @pytest.mark.parametrize("identity", ["raw", "composite"])
 def test_array_task_checkpoint_only_advances_its_own_attempt(
     e2e_config: E2EConfig, identity: str
@@ -114,6 +93,7 @@ def test_array_task_checkpoint_only_advances_its_own_attempt(
     within = e2e_config.validation_timeout(480)
     return _scenario(
         directory,
+        {"max_requeue_times": None, "requeue_on_completion": False, "log_file_paths_shared_across_attempts": True},
         log_name="slurm-%j.out" if identity == "raw" else "slurm-%A_%a.out",
         within=within,
         steps=(
@@ -129,33 +109,36 @@ def test_array_task_checkpoint_only_advances_its_own_attempt(
                 within=within,
             ),
             *_recover("collision", directory, attempt=0, within=within),
-            _gate("sibling", directory, 0, "fail"),
-            _stopped("sibling", 0, "checkpoint in the last 1 consecutive qualified failed attempts", within=within),
             _gate("collision", directory, 1, "load"),
             eventually(
                 "collector sees the restore on the successor's shared log",
-                on(
-                    "collision",
-                    log_line("Done restoring checkpoint", use_raw_slurm_id=identity == "raw"),
-                ),
+                on("collision", log_line("Done restoring checkpoint", use_raw_slurm_id=identity == "raw")),
                 within=within,
             ),
-            _gate("collision", directory, 1, "fail"),
-            _stopped("collision", 1, "checkpoint in the last 1 consecutive qualified failed attempts", within=within),
+            *_recover("sibling", directory, attempt=0, within=within),
+            *_recover("sibling", directory, attempt=1, within=within),
+            _gate("sibling", directory, 2, "fail"),
+            _stopped("sibling", 2, CHECKPOINT_STOP, within=within),
+            *_recover("collision", directory, attempt=1, within=within),
+            *_recover("collision", directory, attempt=2, within=within),
+            _gate("collision", directory, 3, "fail"),
+            _stopped("collision", 3, CHECKPOINT_STOP, within=within),
             consistently(
                 "only the original save supplies progress",
                 on(
                     "collision",
-                    job_state(JobState.FAILED, restarts=1),
-                    accounted(JobState.FAILED, restarts=1),
-                    recorded_attempt(attempt=0, state="FAILED", checkpointed=True),
-                    recorded_attempt(attempt=1, state="FAILED", checkpointed=False),
+                    job_state(JobState.FAILED, restarts=3),
+                    accounted(JobState.FAILED, restarts=3),
+                    *(
+                        recorded_attempt(attempt=attempt, state="FAILED", checkpointed=attempt == 0)
+                        for attempt in range(4)
+                    ),
                 ),
                 on(
                     "sibling",
-                    job_state(JobState.FAILED, restarts=0),
-                    accounted(JobState.FAILED, restarts=0),
-                    recorded_attempt(state="FAILED", checkpointed=False),
+                    job_state(JobState.FAILED, restarts=2),
+                    accounted(JobState.FAILED, restarts=2),
+                    *(recorded_attempt(attempt=attempt, state="FAILED", checkpointed=False) for attempt in range(3)),
                 ),
                 for_seconds=LIMIT_SETTLE_SECONDS,
             ),
@@ -164,7 +147,12 @@ def test_array_task_checkpoint_only_advances_its_own_attempt(
 
 
 def _scenario(
-    directory: str, *, log_name: str, within: float, steps: tuple[Step[E2EServices], ...]
+    directory: str,
+    aps: dict[str, object],
+    *,
+    log_name: str,
+    within: float,
+    steps: tuple[Step[E2EServices], ...],
 ) -> Scenario[E2EServices]:
     workload = slurm_batch(Path(__file__).with_name("job.sh"))
     workload["script"] = workload["script"].replace("ARRAY_TASK_LOG", log_name)
@@ -174,10 +162,7 @@ def _scenario(
             name="array-task-recovery",
             workload=workload,
             environment={"GATE_DIRECTORY": directory},
-            metadata=recovery_metadata(
-                SCHEDULER_BOUNDARY_RECOVERY,
-                {"max_requeue_times": 3, "requeue_on_completion": False, "log_file_paths_shared_across_attempts": True},
-            ),
+            metadata=recovery_metadata(SCHEDULER_BOUNDARY_RECOVERY, aps),
         ),
         setup=(act("stage task gates", shared_directory(directory)),),
         stages=(

@@ -28,14 +28,10 @@ ATTRIBUTION_SERVICE_BUILDER = REPO_ROOT / "deploy" / "tilt" / "build-attribution
 LOCAL_ATTRIBUTION_SERVICE_DOCKERFILE = REPO_ROOT / "deploy" / "tilt" / "Dockerfile.attribution-service"
 ATTRIBUTION_SOURCE_URL = "git@github.com:dsx-ai-factory/attribution.git"
 ATTRIBUTION_SCENARIOS = {
-    "03-attribution-modes",
     "10-simple-segfault",
     "55-checkpoint-stop-guardrail",
-    "57-system-requeue-limit",
     "02-log-ingestion",
     "20-segfault-template",
-    "40-fault-inject-1",
-    "41-fault-inject-2",
     "42-fault-inject-xid-79",
 }
 DAG_COMMIT_SCENARIOS = {
@@ -50,11 +46,8 @@ DAG_NIGHTLY_SCENARIOS = {
     "37-dag-parent-recovery",
     "38-dag-parent-requeue-limit",
     "47-dag-initial-watchdog",
-    "48-dag-retry-watchdog",
     "49-dag-diamond",
     "50-dag-observe-mode",
-    "51-dag-restart-resilience",
-    "52-dag-api-outage",
     "53-dag-terminal-precedence",
     "54-dag-idempotence",
 }

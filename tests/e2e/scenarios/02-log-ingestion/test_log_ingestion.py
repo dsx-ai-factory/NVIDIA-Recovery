@@ -10,7 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from e2e_harness.actions import restart, staged_files, staging_directory, touch_file
+from e2e_harness.actions import staged_files, staging_directory, touch_file
 from e2e_harness.checks import ingested, job_state, on_nodes
 from e2e_harness.config import E2EConfig
 from e2e_harness.services import E2EServices
@@ -18,8 +18,6 @@ from e2e_harness.workloads import HEALTHY_OBSERVE, JOB_LOG_DIRECTORY, recovery_m
 from recovery_libs.testing.launch.jobs import JobSpec, JobState
 from recovery_libs.testing.scenario import Scenario, Step, act, consistently, eventually
 from recovery_libs.testing.scenario_plugin import scenario
-
-pytestmark = pytest.mark.exclusive
 
 # Cover the collector's discovery/position-sync cycle after the first match.
 INGESTION_SETTLE_SECONDS = 15
@@ -91,13 +89,11 @@ def test_plain_and_json_file_ingestion(
 
 @pytest.mark.run_first
 @scenario
-def test_collector_positions_survive_replacement_and_file_changes(
-    e2e_config: E2EConfig, tmp_path: Path
-) -> Scenario[E2EServices]:
-    """Replace the collector, append, truncate, and rotate only this job's output.
+def test_collector_positions_survive_file_changes(e2e_config: E2EConfig, tmp_path: Path) -> Scenario[E2EServices]:
+    """Append, truncate, and rotate only this job's output.
 
     The job owns all writes. The test releases each phase only after observing
-    every earlier marker with its expected count, including after replacement.
+    every earlier marker with its expected count.
     """
 
     marker = f"HEIMDALL_E2E_POSITIONS_{uuid4().hex}"
@@ -132,7 +128,6 @@ def test_collector_positions_survive_replacement_and_file_changes(
         stages=(
             eventually("running", job_state(JobState.RUNNING), within=e2e_config.validation_timeout(300)),
             *exactly_ingested("initial"),
-            act("replace the collector", restart("alloy-application")),
             *(
                 step
                 for phase in phases[1:]

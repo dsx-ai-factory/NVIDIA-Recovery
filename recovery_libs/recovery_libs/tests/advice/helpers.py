@@ -11,7 +11,7 @@ from recovery_libs.schema.anomaly_isolator.attribution import (
 )
 from recovery_libs.schema.aps_spec.spec import ApsSlurmJobSpec, AutoResumeModeEnum
 from recovery_libs.schema.event_type import EventType
-from recovery_libs.schema.job_manager.models import SlurmJobExecutionStatus
+from recovery_libs.schema.job_manager.models import JobCheckpointInfo, SlurmJobExecutionStatus
 from recovery_libs.storage.node_events import ErrorAttribution, ErrorAttributionType, ExclusionType
 
 
@@ -21,6 +21,8 @@ def random_job_execution_status(
     job_attempt_index: int = 0,
     sticky_exclusion_node_list: list[str] | None = None,
     auto_resume_mode: AutoResumeModeEnum = AutoResumeModeEnum.REQUEUE,
+    max_requeue_times: int | None = None,
+    checkpoints: list[JobCheckpointInfo] | None = None,
 ) -> SlurmJobExecutionStatus:
     return SlurmJobExecutionStatus(
         job_id=job_id,
@@ -32,7 +34,8 @@ def random_job_execution_status(
         allocated_node_list=["rank0_hostname"],
         sticky_exclusion_node_list=sticky_exclusion_node_list,
         user="test_user",
-        aps_spec=ApsSlurmJobSpec(auto_resume_mode=auto_resume_mode),
+        aps_spec=ApsSlurmJobSpec(auto_resume_mode=auto_resume_mode, max_requeue_times=max_requeue_times),
+        checkpoints=checkpoints,
     )
 
 

@@ -163,6 +163,56 @@ func TestNewControllerWiresObserver(t *testing.T) {
 	}
 }
 
+func TestNewControllerWiresLogLinkNaming(t *testing.T) {
+	for _, tc := range []struct {
+		enabled, renameEnabled, wantRename bool
+	}{
+		{enabled: true, renameEnabled: true, wantRename: true},
+		{enabled: true, renameEnabled: false, wantRename: false},
+		{enabled: false, renameEnabled: true, wantRename: false},
+	} {
+		t.Run(fmt.Sprintf("enabled=%t/rename=%t", tc.enabled, tc.renameEnabled), func(t *testing.T) {
+			mocks := gomock.NewController(t)
+			logLinks := config.LogLinksConfig{
+				Enabled:       tc.enabled,
+				RenameEnabled: tc.renameEnabled,
+				Destination:   canonicalTempDir(t),
+				SourceRoots:   []string{canonicalTempDir(t), canonicalTempDir(t)},
+				MaxPathLength: 1024,
+			}
+			controller := newController(
+				config.Config{Mode: config.ModeObserve, LogLinks: logLinks},
+				heimdallmock.NewMockHeimdallClient(mocks),
+				clustermock.NewMockJobReader(mocks),
+				nil,
+				clustermock.NewMockJobMutator(mocks),
+				state.NewMemorySeenJobStore(),
+				nil,
+				reconcile.NopObserver{},
+				reconcile.NopAuditObserver{},
+				zap.NewNop(),
+			)
+
+			naming := controller.LogLinkNaming
+			if naming == nil {
+				t.Fatal("LogLinkNaming = nil, want configured naming")
+			}
+			if naming.RenameEnabled != tc.wantRename {
+				t.Fatalf("RenameEnabled = %t, want %t", naming.RenameEnabled, tc.wantRename)
+			}
+			if naming.Destination != logLinks.Destination {
+				t.Fatalf("Destination = %q, want %q", naming.Destination, logLinks.Destination)
+			}
+			if !slices.Equal(naming.SourceRoots, logLinks.SourceRoots) {
+				t.Fatalf("SourceRoots = %v, want %v", naming.SourceRoots, logLinks.SourceRoots)
+			}
+			if naming.MaxPathLength != logLinks.MaxPathLength {
+				t.Fatalf("MaxPathLength = %d, want %d", naming.MaxPathLength, logLinks.MaxPathLength)
+			}
+		})
+	}
+}
+
 func TestNewLogLinkMaterializerDisabledDoesNotValidateFilesystemSettings(t *testing.T) {
 	materializer, recovery, err := newLogLinkMaterializer(config.Config{
 		LogLinks: config.LogLinksConfig{

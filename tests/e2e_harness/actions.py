@@ -6,13 +6,11 @@
 from __future__ import annotations
 
 import functools
-import re
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from recovery_libs.testing.launch.launcher import SlurmLauncher
-from recovery_libs.testing.scenario import JOB, Action, Run, unsafe
+from recovery_libs.testing.scenario import JOB, Action, Run
 
 from e2e_harness.dag import parse_job_status_response
 from e2e_harness.recovery_client import RecoveryClient
@@ -32,87 +30,6 @@ def cancel_job(role: str = JOB) -> Action[RecoveryClient]:
 
     def action(run: Run[RecoveryClient]) -> None:
         run.launcher.cancel(job_id=run.jobs[role].job_id)
-
-    return action
-
-
-def requeue_hold_job(role: str = JOB) -> Action[RecoveryClient]:
-    """Stop the job launched as `role` and requeue it held, as an operator would."""
-
-    def action(run: Run[RecoveryClient]) -> None:
-        _slurm_launcher(run).requeue_hold(job_id=run.jobs[role].job_id)
-
-    return action
-
-
-@unsafe
-def scale_to_zero(deployment: str) -> Action[E2EServices]:
-    """Stop every pod of `deployment`; the scenario restores it with `restore_scale`, or on the way out."""
-
-    def action(run: Run[E2EServices]) -> Run[E2EServices]:
-        stack = run.services.stack
-        replicas = stack.replicas(deployment)
-        if replicas < 1:
-            raise AssertionError(f"deployment {deployment} starts with {replicas} replicas")
-        undo = functools.partial(stack.scale, deployment, replicas)
-        try:
-            stack.scale(deployment, 0)
-        except BaseException:
-            undo()
-            raise
-        return run.with_cleanup(f"scale {deployment}", undo)
-
-    return action
-
-
-@unsafe
-def restore_scale(deployment: str) -> Action[E2EServices]:
-    """Restore a deployment that `scale_to_zero` stopped, to its earlier replica count."""
-
-    def action(run: Run[E2EServices]) -> Run[E2EServices]:
-        name = f"scale {deployment}"
-        run.cleanups[name]()
-        return run.without_cleanup(name)
-
-    return action
-
-
-@unsafe
-def disable_attribution(deployment: str) -> Action[E2EServices]:
-    """Turn attribution off in the anomaly isolator's settings and restart it; the scenario restores the exact
-    settings on the way out."""
-
-    def action(run: Run[E2EServices]) -> Run[E2EServices]:
-        stack = run.services.stack
-        volumes = stack.get("deployment", deployment)["spec"]["template"]["spec"]["volumes"]
-        config_map = next(volume["configMap"]["name"] for volume in volumes if volume["name"] == "config")
-        original = stack.get("configmap", config_map)["data"]["settings.env"]
-        disabled, replacements = re.subn(r"(?m)^attribution_enabled=true$", "attribution_enabled=false", original)
-        if replacements != 1:
-            raise AssertionError("protected stack must start with attribution_enabled=true exactly once")
-
-        def apply(settings: str) -> None:
-            stack.patch("configmap", config_map, {"data": {"settings.env": settings}})
-            # Ready replacement pods can coexist with terminating workers that still have attribution on.
-            stack.restart(deployment, wait_for_old_pods=True)
-
-        undo = functools.partial(apply, original)
-        try:
-            apply(disabled)
-        except BaseException:
-            undo()
-            raise
-        return run.with_cleanup(f"attribution {deployment}", undo)
-
-    return action
-
-
-@unsafe
-def restart(deployment: str, *, wait_for_old_pods: bool = False) -> Action[E2EServices]:
-    """Wait for the new deployment pods, and optionally for the old pods to exit."""
-
-    def action(run: Run[E2EServices]) -> None:
-        run.services.stack.restart(deployment, wait_for_old_pods=wait_for_old_pods)
 
     return action
 
@@ -189,9 +106,3 @@ def post_job_state(role: str, *, state: str, reason: str, attempt: int = 0) -> A
             raise AssertionError(f"{state} production ingress did not persist: {persisted.text}")
 
     return action
-
-
-def _slurm_launcher(run: Run[RecoveryClient]) -> SlurmLauncher:
-    if not isinstance(run.launcher, SlurmLauncher):
-        raise TypeError(f"this scenario acts on Slurm holds and needs a Slurm launcher, not {run.launcher!r}")
-    return run.launcher

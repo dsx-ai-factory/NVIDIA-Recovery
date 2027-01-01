@@ -242,26 +242,24 @@ Use the following targets to find and rerun scenarios:
 Each rerun replaces the report, so repeating `make e2e-rerun-failed` narrows to
 the scenarios that still fail. Set `E2E_REPORT` to read a different report.
 
-Scenarios run on four pytest-xdist workers. Set `E2E_PYTEST_WORKERS` to change
+Scenarios run on 32 pytest-xdist workers. Set `E2E_PYTEST_WORKERS` to change
 that, or to `0` to run serially:
 
 ```bash
 E2E_PYTEST_WORKERS=0 make e2e-rerun
 ```
 
-Scenarios marked `exclusive` still run alone: they wait for running scenarios
-to finish, and others wait for them. Mark a scenario module with
-`pytestmark = pytest.mark.exclusive` when it restarts, scales, or reconfigures a
-shared service, or injects node-level faults.
+All scenarios run at the same time. A scenario must not restart, scale, or
+reconfigure a shared service. Put those checks in unit or integration tests. A
+job that writes node-level faults uses `sbatch --exclusive` to get a full node.
 
 Decorate an action factory with `@unsafe` when its actions change shared stack
 state. Actions that change only the scenario's own jobs or files are safe. A
 scenario that uses an unsafe action prints a yellow warning when it starts.
 
 E2E uses Advice-only recovery. Scenario `32-requeue-limit-guardrail`
-checks the job-level limit; `57-system-requeue-limit` checks a lower system cap.
-Scenarios 55 (checkpoint stopping) and 57 temporarily change JM policy and must
-run serially on a dedicated test stack.
+checks that a requeue limit stops recovery. Unit tests check the system limit.
+Scenario 55 uses the stack's default checkpoint threshold of 3.
 
 For direct pytest iteration on that same ready stack:
 
