@@ -52,6 +52,18 @@ It prints one JSON-shaped stdout line with conflicting identity fields and
 requires Loki to return it unchanged, at its source timestamp, under the Pod's
 metadata.
 
+The same DaemonSet reads `/run/log/journal` read-only and ships unparsed entries
+at source timestamp under `cluster` (`recovery.cluster`, set to the Kind cluster
+name; Pod logs omit `cluster` for now), `component="journal"`, and `node_name`
+(`spec.nodeName`), with ephemeral cursors (`1h` replay on restart).
+
+Run `make dev-k8s-test K8S_TEST_ARGS="-k node_journal_entry"` (pulls the Kind
+node image on first run). A non-privileged Pod runs as UID 0 with no
+capabilities and writes to the host journal through the read-only socket mount.
+The test checks the exact message, source timestamp, and system labels in Loki.
+See [the logging guide §6.5](../ops/loki-slurm-runai-logging.md#65-kubernetes-node-journal)
+for persistent-journal and file-only hosts, which the automated test omits.
+
 Cluster creation and controller readiness are outside pytest. The test wrapper
 waits for JobSet, the mock gateway, Advice Operator, Alloy, and Loki, then opens a temporary
 loopback-only port-forward to the mock fixture API. It closes the port-forward

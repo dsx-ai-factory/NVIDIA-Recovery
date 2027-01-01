@@ -12,6 +12,7 @@ export KUBERNETES_DEV_CLUSTER="${KUBERNETES_DEV_CLUSTER:-nvr-kubernetes-dev}"
 state="$repo_root/deploy/tilt/tmp/$KUBERNETES_DEV_CLUSTER"
 export KUBECONFIG="$state/kubeconfig"
 export LAUNCHER_KUBERNETES_JOBSET_CONTEXT="kind-$KUBERNETES_DEV_CLUSTER"
+export KUBERNETES_JOURNAL_INJECTOR_IMAGE="${KUBERNETES_JOURNAL_INJECTOR_IMAGE:-kindest/node:v1.35.0@sha256:4613778f3cfcd10e615029370f5786704559103cf27bef934597ba562b269661}"
 
 require_owned() {
   [[ -s "$state/owned" && -f "$KUBECONFIG" ]] || {
@@ -35,7 +36,7 @@ case "${1:-}" in
       rm -f "$state/owned"
       create_status=0
       kind create cluster --name "$KUBERNETES_DEV_CLUSTER" \
-        --kubeconfig "$KUBECONFIG" --image kindest/node:v1.35.0 \
+        --kubeconfig "$KUBECONFIG" --image "$KUBERNETES_JOURNAL_INJECTOR_IMAGE" \
         --config "${KUBERNETES_DEV_KIND_CONFIG:-$script_dir/kind.yaml}" --wait 180s \
         || create_status=$?
       # A readiness failure can leave a usable API server. Record its identity

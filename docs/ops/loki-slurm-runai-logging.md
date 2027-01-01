@@ -801,6 +801,11 @@ requires preserving its positions directory. Test the site's rotation policy:
 an exact-file hostPath binds the mounted file, so replacement by rename may
 require replacing the collector pod to follow the new file.
 
+**Source time.** In Alloy v1.17.1, `loki.source.file` stamps read time rather
+than host log time; add a site-specific syslog timestamp-parsing stage and
+verify stored Loki timestamps match source time (only §6.5's journal source
+qualifies source time here).
+
 #### 6.4.2 Shared application reader
 
 This example uses the Advisor Controller's link destination at `/home/log-links`
@@ -996,6 +1001,64 @@ Production Slurm compute pods must not receive a writable syslog hostPath. The
 disposable E2E profile may grant an exact-file writable mount to its trusted
 fault fixture, but the independently deployed Alloy mount stays read-only and
 the fixture never receives backend credentials.
+
+### 6.5 Kubernetes node journal
+
+The [Recovery Alloy values](../../deploy/tilt/kubernetes/alloy-values.yaml)
+read each node's journal via `loki.source.journal` (unparsed `MESSAGE` at
+`__REALTIME_TIMESTAMP`, `job` dropped) with `cluster`, `component="journal"`,
+and `node_name` (`spec.nodeName`). For Slinky, map `node_name` to Slurm
+`NodeName` (§6.4.1). Only journal streams carry `cluster` so far; Pod logs
+(`appName="kubernetes-app-log"`) do not yet.
+
+**Install.** Pin upstream `grafana/alloy` `1.10.1` (Alloy v1.17.1) and supply
+all three required settings (paths relative to repo root):
+
+```bash
+helm upgrade --install recovery-node-logs alloy --repo https://grafana.github.io/helm-charts \
+  --version 1.10.1 --namespace recovery-telemetry --create-namespace \
+  -f deploy/tilt/kubernetes/alloy-values.yaml \
+  --set-string recovery.cluster=site-a \
+  --set-string recovery.lokiPushURL=https://loki.example.com/loki/api/v1/push \
+  --set-string 'controller.volumes.extra[0].hostPath.path=/var/log/journal' \
+  --wait --timeout 5m
+```
+
+Use `journalctl --header` to confirm that every node selected by the release
+uses the same active journal directory.
+Set the host path to that directory. Alloy mounts it read-only at
+`/run/log/journal`:
+
+| Host journal | `controller.volumes.extra[0].hostPath.path` | Verification |
+| --- | --- | --- |
+| Volatile (incl. Kind) | `/run/log/journal` | Regular automated Kind test |
+| Persistent | `/var/log/journal` | Live arm64 Kind run (2026-12-28, post-flush) |
+
+- **Overrides & `Directory`:** Helm replaces lists across `-f` files; use the
+  indexed `--set-string` override above or restate the full `node-journal` entry
+  and matching read-only mount. Keep `hostPath.type: Directory` so a missing
+  `/var/log/journal` never flips `Storage=auto` hosts to persistent storage.
+- **Credentials & tenancy:** No auth, custom CA, or `X-Scope-OrgID` is set; use
+  single-tenant Loki or a tenant-setting gateway and never embed credentials in
+  `lokiPushURL` (rendered into a plain-text ConfigMap).
+- **Duplicate installs & shared startup:** Use a distinct release name
+  (cluster-scoped RBAC) and avoid another node-log collector on the same nodes
+  (duplicate streams). This dev profile shares one DaemonSet and queue with Pod
+  logs—a missing journal directory blocks Alloy startup and Pod logs on that
+  node—and keeps cursors ephemeral (`1h` replay on restart).
+- **Production & file-only hosts:** For production, run a separate non-root
+  release (with the host's `systemd-journal` GID) and persistent per-node
+  `alloy.storagePath` per §6.4.1 so restarts resume cursors (unqualified; dev
+  runs as root). By default the upstream chart mounts a ServiceAccount token
+  with cluster-wide get/list/watch access, including Secrets. Narrow RBAC to
+  the enabled sources before production use. On hosts without journald, use
+  `loki.source.file` (§6.4.1) and never collect the same records with both sources.
+
+**Qualification.** The Kind fixture is a non-privileged Pod running as UID 0
+with no capabilities. Its read-only socket mount lets it write to the host
+journal. Both Kind checks verified exact source timestamps in Loki. The
+persistent run first flushed journald into `/var/log/journal`. To check a node
+manually, run `logger` there and compare `journalctl -o json` against Loki.
 
 ---
 
